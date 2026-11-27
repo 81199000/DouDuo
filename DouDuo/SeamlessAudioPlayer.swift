@@ -587,6 +587,8 @@ final class DDSeamlessController {
     nonisolated static var engineWanted: Bool { false }
     /// 变速时是否把声音交给独立引擎。关 = 长按加速也一直用原生声音（AVPlayer 自己变速，音质原样，换速时有一下极短的淡出淡入）
     nonisolated static var handoffWanted: Bool { false }
+    /// 原生声音变速时不做淡出淡入，直接改速率（对比原始效果用）
+    nonisolated static var plainNativeRate: Bool { true }
 
     /// - Parameter engineHandoff: 原生声音时，变速是否允许就地交给独立引擎（画中画要原生声音，不允许）
     func bind(player: AVPlayer, initialPosition: Double?, isActive: Bool, isPlaying: Bool, rate: Float, muted: Bool,
@@ -741,7 +743,9 @@ final class DDSeamlessController {
                 return
             }
             if vp.rate > 0, abs(vp.rate - newRate) < 0.001 { return }
-            if handoffAllowed, vp.rate > 0 { beginEngineHandoff() } else { vp.softRate(newRate) }
+            if handoffAllowed, vp.rate > 0 { beginEngineHandoff() }
+            else if Self.plainNativeRate { vp.rate = newRate }
+            else { vp.softRate(newRate) }
         }
     }
 
