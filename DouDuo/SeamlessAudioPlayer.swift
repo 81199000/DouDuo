@@ -718,7 +718,9 @@ final class DDSeamlessController {
             if wantPlaying { videoPlayer?.rate = targetRate }
         case .fallbackAVPlayer:
             videoPlayer?.isMuted = muted
-            if wantPlaying { videoPlayer?.rate = targetRate }
+            // 已经 playImmediately 按目标速率起播的不要再写 rate：写 rate 会让 AVPlayer 重新进入「为减少卡顿而等待」，
+            // 缓冲明明够也停 0.2–0.3 秒（之前要等 DDUNSTALL 回调再踢一下）
+            if wantPlaying, let vp = videoPlayer, abs(vp.rate - targetRate) > 0.001 { vp.rate = targetRate }
         }
     }
 

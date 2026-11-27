@@ -50,8 +50,20 @@ struct DYFeedLivePage: View {
 
     var body: some View {
         ZStack {
-            // 不铺封面：先封面再切到直播画面会「闪一下」，没出画前就是黑底
             Color.black
+            // 出画前先垫着：预先截到的这间直播的画面，没有就用封面；真画面出来后盖在上面
+            if isCurrent {
+                if let frame = DYFeedLiveWarm.shared.frame(for: live.roomID) {
+                    Image(uiImage: frame).resizable().aspectRatio(contentMode: live.portrait ? .fill : .fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                        .allowsHitTesting(false)
+                } else if let cover = live.cover, let url = URL(string: cover) {
+                    CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: live.portrait ? .fill : .fit) }
+                        placeholder: { Color.black }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                        .allowsHitTesting(false)
+                }
+            }
             // 环境光：画面没铺满（横屏直播 / 竖屏直播在折叠屏外屏）时四周跟着画面颜色变，同视频页
             if isCurrent, ambientLevel > 0 {
                 DYLiveAmbientBackdrop(controller: warm?.controller ?? player, active: isCurrent,

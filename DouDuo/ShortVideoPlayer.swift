@@ -1610,7 +1610,9 @@ struct PlayerPage: View {
         stallReasonGuard?.invalidate()
         stallGuard = p.observe(\.timeControlStatus, options: [.new]) { pl, _ in
             guard pl.timeControlStatus == .waitingToPlayAtSpecifiedRate, Self.isOverCautious(pl) else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { unstall(pl) }
+            // 缓冲已经够的直接踢，不再等 0.2 秒
+            let delay = DYPlaybackTelemetry.bufferedAhead(pl) >= 2 ? 0 : 0.2
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { unstall(pl) }
         }
         // 但 timeControlStatus 一直是 waiting 没变 → 上面那个监听不触发，没人踢，干等到看门狗重建
         stallReasonGuard = p.observe(\.reasonForWaitingToPlay, options: [.new]) { pl, _ in
