@@ -30,8 +30,11 @@ final class DYFeedLiveWarm {
     static let maxWarm: TimeInterval = 60
 
     /// 省流量模式用流量时不预热；设置里关了「推荐里插入直播间」也不预热
+    /// 原样模式：不预热、不延迟停播、出声不走分页器交接，划到才连，划走立刻停
+    static let plain = true
+
     static var allowed: Bool {
-        DYFeedExtras.liveEnabled && !DYStream.saving
+        !plain && DYFeedExtras.liveEnabled && !DYStream.saving
             // 有 VLC 停播卡在后台（≥2 个）或进程线程已经很多：先不预热，划到直播时再现连
             && VLCPlayerCensus.releaseBacklog < 2 && !DYThreadGuard.pressured
     }
@@ -138,6 +141,13 @@ final class DYFeedLiveWarm {
     /// 页面自己连的那一路：先静音，0.6 秒后再停播；停完再留 10 秒才放（同 dispose 的说明，防主线程析构卡死）
     static func stopLater(_ c: VLCPlayerController) {
         c.onError = nil
+        if plain {
+            c.stop()
+            DDAudioSessionGate.noteVLCStopping()
+            lingering.append(c)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { lingering.removeAll { $0 === c } }
+            return
+        }
         silenceNow(c)
         let key = ObjectIdentifier(c)
         pendingStops[key]?.cancel()
