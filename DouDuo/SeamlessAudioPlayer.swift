@@ -586,7 +586,7 @@ final class DDSeamlessController {
     /// 交接后这条视频剩下的时间留在引擎上（切回原生会再断一下声），滑到下一条重新用原生声音。
     nonisolated static var engineWanted: Bool { false }
     /// 变速时是否把声音交给独立引擎。关 = 长按加速也一直用原生声音（AVPlayer 自己变速，音质原样，换速时有一下极短的淡出淡入）
-    nonisolated static var handoffWanted: Bool { false }
+    nonisolated static var handoffWanted: Bool { true }
 
     /// - Parameter engineHandoff: 原生声音时，变速是否允许就地交给独立引擎（画中画要原生声音，不允许）
     func bind(player: AVPlayer, initialPosition: Double?, isActive: Bool, isPlaying: Bool, rate: Float, muted: Bool,
@@ -720,8 +720,89 @@ final class DDSeamlessController {
         }
     }
 
+    // MARK: 渐变变速（长按加速 / 松手）
+
+    private var rampTimer: Timer?
+    private var rampFrom: Float = 1
+    private var rampTo: Float = 1
+    private var rampStart: CFTimeInterval = 0
+    private var rampDuration: Double = 0.45
+    private var rampRequested: CFTimeInterval = 0
+    private var rampVideoRate: Float = 1
+    private var ramping: Bool { rampTimer != nil }
+
+    private func stopRamp() {
+        rampTimer?.invalidate()
+        rampTimer = nil
+    }
+
+    /// 速度在 duration 秒内平滑过渡到 target（1.0 → 1.1 → 1.2 … → 2.0）。
+    /// 声音先在当前速度下交给独立引擎（交接本身不断声），交接完成后引擎速度逐帧过渡；
+    /// 画面速度按 0.25 一档跟上，减少改速次数。原生声音变速每次都会断一下，所以没有引擎时直接跳到目标速度。
+    func rampRate(to target: Float, duration: Double) {
+        stopRamp()
+        guard target > 0, wantPlaying, let vp = videoPlayer else { setRate(target); return }
+        let current: Float = mode == .engaged ? targetRate : max(0.25, vp.rate > 0 ? vp.rate : targetRate)
+        guard abs(current - target) > 0.01 else { setRate(target); return }
+        switch mode {
+        case .engaged:
+            break
+        case .fallbackAVPlayer where handoffAllowed:
+            if !handoffPending {
+                targetRate = current
+                beginEngineHandoff()
+            }
+        default:
+            setRate(target)
+            return
+        }
+        rampFrom = current
+        rampTo = target
+        rampDuration = duration
+        rampStart = 0
+        rampRequested = CACurrentMediaTime()
+        rampVideoRate = mode == .engaged ? vp.rate : current
+        rampTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rampTick() }
+        }
+    }
+
+    private func rampTick() {
+        guard wantPlaying, let vp = videoPlayer else { stopRamp(); return }
+        if mode != .engaged {
+            // 还在交接：最多等 0.8 秒，等不到就直接按原生方式变速
+            if handoffPending, CACurrentMediaTime() - rampRequested < 0.8 { return }
+            let to = rampTo
+            stopRamp()
+            setRate(to)
+            return
+        }
+        let now = CACurrentMediaTime()
+        if rampStart == 0 {
+            rampStart = now
+            rampFrom = targetRate
+            rampVideoRate = vp.rate
+        }
+        let p = min(1, (now - rampStart) / max(0.05, rampDuration))
+        let eased = Float(p * p * (3 - 2 * p))
+        let r = rampFrom + (rampTo - rampFrom) * eased
+        targetRate = r
+        DDAudioEngineHub.shared.setRate(r, owner: ownerID)
+        let videoStep: Float = p >= 1 ? rampTo : (r * 4).rounded() / 4
+        if abs(videoStep - rampVideoRate) > 0.001 {
+            rampVideoRate = videoStep
+            vp.rate = videoStep
+        }
+        if p >= 1 {
+            targetRate = rampTo
+            stopRamp()
+            DYLiveModel.log("DDRAMP done to=\(rampTo) wait=\(Int((rampStart - rampRequested) * 1000))ms dur=\(Int(rampDuration * 1000))ms")
+        }
+    }
+
     /// 长按 2x / 松手恢复 / 菜单切换倍速：0ms 瞬时无损切换
     func setRate(_ newRate: Float) {
+        stopRamp()
         guard newRate > 0 else {
             pause()
             return
@@ -963,6 +1044,7 @@ final class DDSeamlessController {
 
     func pause() {
         wantPlaying = false
+        stopRamp()
         cancelHandoff()
         syncTimer?.invalidate()
         DDAudioEngineHub.shared.pause(owner: ownerID)
@@ -1142,7 +1224,7 @@ final class DDSeamlessController {
 
         // 画面速率保持不动：每 0.18s 改一次 AVPlayer 速率会让画面掉帧（抽帧感）。
         // 改成声音跟画面：TimePitch 速率在 ±3% 内微调，耳朵听不出来
-        if abs(vp.rate - targetRate) > 0.002 { vp.rate = targetRate }
+        if !ramping, abs(vp.rate - targetRate) > 0.002 { vp.rate = targetRate }
         if abs(drift) > 0.5 {
             // 偏太多（弱网卡顿恢复等）：把声音重新定位到画面所在位置
             prepareForSeek()
@@ -1166,6 +1248,7 @@ final class DDSeamlessController {
     func reset() {
         bindGen &+= 1
         wantPlaying = false
+        stopRamp()
         stopEngineOutput()
         itemStatusObs?.invalidate(); itemStatusObs = nil
         itemTracksObs?.invalidate(); itemTracksObs = nil

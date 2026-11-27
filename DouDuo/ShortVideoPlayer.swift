@@ -1035,10 +1035,10 @@ struct PlayerPage: View {
         guard let p = player else { return }
         DYBoostProbe.begin(pressing ? "on" : "off", mode: "\(seamAudio.mode)", player: p)
         // 之后这一条留在引擎上，松手/再按都是 0ms 变速。所以这里统一走 seamAudio.setRate，不再直接调 AVPlayer.softRate。
-        if pressing { rateBoost = true; seamAudio.setRate(2) }
+        if pressing { rateBoost = true; seamAudio.rampRate(to: 2, duration: 0.5) }
         else if rateBoost {
             rateBoost = false
-            if isPlaying { seamAudio.setRate(Float(effectiveRate)) } else { seamAudio.pause() }
+            if isPlaying { seamAudio.rampRate(to: Float(effectiveRate), duration: 0.3) } else { seamAudio.pause() }
         }
     }
 
