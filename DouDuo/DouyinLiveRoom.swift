@@ -2515,7 +2515,7 @@ private struct DYLiveRoomPage: View {
                                 Image(uiImage: frame).resizable().aspectRatio(contentMode: .fill)
                             } else if let cover = room.cover, let url = URL(string: cover) {
                                 CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) }
-                                    placeholder: { Color.clear }
+                                    placeholder: { Color.black }
                             }
                         }
                         .frame(width: box.width, height: box.height).clipped()
