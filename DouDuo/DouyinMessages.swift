@@ -3919,6 +3919,42 @@ struct DYForwardOfficialScreen: View {
             loading = false
         } else { openPanel() }
     }
+    private var captchaAsked = false
+    private func onCaptchaPage() async -> Bool {
+        guard let web else { return false }
+        let title = (try? await web.evaluateJavaScript("document.title") as? String) ?? ""
+        return title.contains("验证码")
+    }
+    private func passCaptcha(generation: UUID, account: String, work: String) async {
+        guard let url = web?.url, !captchaAsked else {
+            loading = false; readyForSend = false; bridgeFailed = true
+            message = "抖音要求安全验证，请稍后再试"
+            DYLiveModel.log("DDFORWARD captcha skip asked=\(captchaAsked)")
+            return
+        }
+        captchaAsked = true
+        message = "抖音要求先完成安全验证"
+        DYLiveModel.log("DDFORWARD captcha present")
+        var lastReload = Date()
+        let ok = await DYCaptchaPage.run(url: url, reason: "读取转发朋友", probe: { [weak self] in
+            guard let self, let web = self.web else { return false }
+            if await self.onCaptchaPage() {
+                if !web.isLoading, Date().timeIntervalSince(lastReload) > 8 { lastReload = Date(); web.reload() }
+                return false
+            }
+            let n = (try? await web.evaluateJavaScript("document.querySelectorAll('[data-e2e]').length") as? Int) ?? 0
+            return n > 0
+        })
+        DYLiveModel.log("DDFORWARD captcha ok=\(ok)")
+        guard navigationGeneration == generation, accountScope == account, expectedID == work else { return }
+        if ok {
+            if await onCaptchaPage() { web?.reload() }
+            openPanel()
+        } else {
+            loading = false; readyForSend = false; bridgeFailed = true
+            message = "需要先完成抖音安全验证才能读取朋友"
+        }
+    }
     private func openPanel() {
         opening?.cancel()
         guard !fullPage else { return }
@@ -3942,6 +3978,10 @@ struct DYForwardOfficialScreen: View {
                 if state != lastState || ms > 1500 {
                     DYLiveModel.log("DDFORWARD open-state round=\(round) state=\(state) jsMs=\(ms) url=\(web.url?.path ?? "-") inWindow=\(web.window != nil)")
                     lastState = state
+                }
+                if state != "ready", state != "login", round % 3 == 2, await self.onCaptchaPage() {
+                    await self.passCaptcha(generation: generation, account: account, work: work)
+                    return
                 }
                 if let raw,
                    let data = raw.data(using: .utf8),
@@ -3978,6 +4018,7 @@ struct DYForwardOfficialScreen: View {
                             if let revision = snapshot.revision {
                                 _ = try? await web.callAsyncJavaScript("return window.__ddNativeForward.ack(revision);", arguments: ["revision": revision], contentWorld: .page)
                             }
+                            self.captchaAsked = false
                             DYLiveModel.log("DDFORWARD native-contacts=\(self.contacts.count) changed=\(snapshot.items.count) removed=\(snapshot.removed?.count ?? 0)")
                             return
                         }
