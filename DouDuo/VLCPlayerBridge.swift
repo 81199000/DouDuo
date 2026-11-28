@@ -25,10 +25,12 @@ struct VLCPlayerSurface: UIViewRepresentable {
     }
     /// 页面被拆掉时把 drawable 摘掉：直播切房间后旧页的视图已离屏，不能让新流画到它上面
     static func dismantleUIView(_ uiView: VLCPlayerUIView, coordinator: ()) {
+        guard !uiView.handedOff else { return }
         if let c = uiView.controller, c.mediaPlayer.drawable as? UIView === uiView { c.mediaPlayer.drawable = nil }
         if uiView.controller?.boundSurface === uiView { uiView.controller?.boundSurface = nil }
     }
     func updateUIView(_ uiView: VLCPlayerUIView, context: Context) {
+        guard !uiView.handedOff else { return }
         // ⚠️ 不要每次 updateUIView 都重设 drawable（@State 0.25s 变一次会反复触发，
         // 频繁 attach/detach 视频输出 → 画面冻结）。仅在 drawable 丢失时补挂。
         controller.boundSurface = uiView
@@ -47,6 +49,8 @@ struct VLCPlayerSurface: UIViewRepresentable {
 
 final class VLCPlayerUIView: UIView {
     weak var controller: VLCPlayerController?
+    /// 已整只交给直播间：原来那个 SwiftUI 外壳拆掉时不能再摘 drawable、不能再把它搬回去
+    var handedOff = false
     var fillWidth = true
     var alwaysFill = false { didSet { if alwaysFill != oldValue { applyFill() } } }
     override init(frame: CGRect) {

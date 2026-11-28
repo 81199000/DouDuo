@@ -26,6 +26,35 @@ final class DYFeedLiveWarm {
 
     private var warm: Handle?
     private var startedAt: CFTimeInterval = 0
+
+    /// 推荐直播卡点进直播间时交出来的那一路（正在出画），直播间 open 时接过去
+    struct EnterHandoff {
+        let roomID: String
+        let source: DYLiveStream
+        let controller: VLCPlayerController
+        let view: VLCPlayerUIView
+    }
+    private var entering: EnterHandoff?
+    func handOff(_ h: EnterHandoff) {
+        if let old = entering { Self.dispose(Handle(roomID: old.roomID, controller: old.controller, view: old.view)) }
+        entering = h
+        DYLiveModel.log("DDFEEDLIVE handoff room=\(h.roomID.suffix(6)) q=\(h.source.quality)")
+        let c = h.controller
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, let e = self.entering, e.controller === c else { return }
+            self.entering = nil
+            Self.dispose(Handle(roomID: e.roomID, controller: e.controller, view: e.view))
+        }
+    }
+    func takeEntering(_ roomID: String) -> EnterHandoff? {
+        guard let e = entering else { return nil }
+        entering = nil
+        guard e.roomID == roomID else {
+            Self.dispose(Handle(roomID: e.roomID, controller: e.controller, view: e.view))
+            return nil
+        }
+        return e
+    }
     private var cap: Task<Void, Never>?
     /// 预热期间一直按住音量 0（见 update 里的说明），还在看上一条时不能漏出直播的声音
     private var muteKeeper: Task<Void, Never>?
@@ -285,6 +314,7 @@ struct DYWarmLiveSurface: UIViewRepresentable {
         return box
     }
     func updateUIView(_ box: UIView, context: Context) {
+        guard !view.handedOff else { return }
         if view.superview !== box {
             view.removeFromSuperview(); view.frame = box.bounds; box.addSubview(view)
         }

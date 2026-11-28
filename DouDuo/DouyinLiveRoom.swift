@@ -1108,6 +1108,11 @@ final class DYLiveModel: ObservableObject {
         entered = true
         clean = false
         fetchedAt = Date()
+        if let h = DYFeedLiveWarm.shared.takeEntering(room.id) {
+            warm = WarmSlot(roomID: room.id, source: h.source, controller: h.controller, view: h.view,
+                            startedAt: CACurrentMediaTime(), preview: false)
+            Self.log("DDLIVE_ENTER handoff room=\(room.id.suffix(6))")
+        }
         play(room)
     }
 

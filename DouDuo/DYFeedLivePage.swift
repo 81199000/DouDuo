@@ -29,7 +29,9 @@ struct DYFeedLivePage: View {
     let isCurrent: Bool
     let insets: EdgeInsets
     let onEnter: (DYLiveRoom) -> Void
-    @StateObject private var player = VLCPlayerController()
+    @StateObject private var holder = DYFeedLivePlayerHolder()
+    private var player: VLCPlayerController { holder.player }
+    @State private var playingSource: DYLiveStream?
     @State private var started = false
     @State private var sourceIndex = 0
     @State private var failed = false
@@ -207,14 +209,29 @@ struct DYFeedLivePage: View {
     }
 
     private func enter() {
-        stop()
+        handOffOrStop()
         DYLiveModel.log("DDFEEDLIVE enter room=\(live.roomID) rid=\(live.webRid)")
         onEnter(room)
+    }
+
+    /// 进直播间：已经在出画的这一路连同画面视图整个交给直播间接着播，不停、不重连、不闪
+    private func handOffOrStop() {
+        let c = warm?.controller ?? player
+        guard started, let source = playingSource, c.mediaPlayer.hasVideoOut, c.videoSize.width > 0,
+              let view = warm?.view ?? (c.boundSurface as? VLCPlayerUIView) else { stop(); return }
+        started = false
+        shownAt = 0
+        restoreTask?.cancel(); restoreTask = nil
+        c.onError = nil
+        view.handedOff = true
+        if warm != nil { warm = nil } else { holder.detach() }
+        DYFeedLiveWarm.shared.handOff(.init(roomID: live.roomID, source: source, controller: c, view: view))
     }
 
     private func start() {
         if warm == nil, let h = DYFeedLiveWarm.shared.take(live.roomID) {
             warm = h
+            playingSource = live.room.liveStreams.first
             started = true
             failed = false
             shownAt = CACurrentMediaTime()
@@ -259,6 +276,7 @@ struct DYFeedLivePage: View {
             }
         }
         if shownAt == 0 { shownAt = CACurrentMediaTime() }
+        playingSource = s
         DYLiveModel.log("DDFEEDLIVE play room=\(live.roomID) q=\(s.quality) flv=\(s.isFLV) title=\(live.title.prefix(20))")
         player.play(url: s.url, headers: DYMedia.liveHeaders, cachingMs: s.cacheMS)
         Self.traceAudio(player, room: live.roomID, tag: "cold")
@@ -324,4 +342,17 @@ struct DYFeedLivePage: View {
             return Int(c.mediaPlayer.media?.statistics.playedAudioBuffers ?? 0) > base
         }
     }
+}
+
+/// 推荐直播卡自己连的那一路。进直播间时整只交出去，这里换一只新的（用到时才建）
+@MainActor
+final class DYFeedLivePlayerHolder: ObservableObject {
+    private var current: VLCPlayerController?
+    var player: VLCPlayerController {
+        if let current { return current }
+        let p = VLCPlayerController()
+        current = p
+        return p
+    }
+    func detach() { current = nil }
 }
