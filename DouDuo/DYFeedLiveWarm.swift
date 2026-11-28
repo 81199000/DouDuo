@@ -301,6 +301,7 @@ struct DYFeedLiveVideo: View {
     let portrait: Bool
     var fillWidth = true
     let onFirstFrame: () -> Void
+    @Environment(\.dyHingeClosed) private var hingeClosed
     var body: some View {
         // 画面没铺满时把画面层缩到画面本身大小、居中：VLC 渲染层的留边不一定透明，
         // 铺满整屏会把下面的环境光盖成黑边（同视频页 contentSize 的做法）
@@ -314,10 +315,10 @@ struct DYFeedLiveVideo: View {
                 else { VLCPlayerSurface(controller: controller, fillWidth: fillWidth, letterbox: .clear) }
             }
             .frame(width: fitted.width, height: fitted.height)
-            .position(x: g.size.width / 2, y: g.size.height / 2)
-            .modifier(DYClosedPortraitAlignment(viewport: g.size,
-                                               videoAspect: vs.width > 1 && vs.height > 1 ? vs.width / vs.height : 0,
-                                               fills: fillWidth))
+            .position(x: g.size.width / 2 + DYDuoMetrics.closedPortraitVideoOffset(
+                          viewport: g.size, videoAspect: vs.width > 1 && vs.height > 1 ? vs.width / vs.height : 0,
+                          fills: fillWidth, isDuo: DYDuoMetrics.isDuoHardware, isClosed: hingeClosed),
+                      y: g.size.height / 2)
         }
         .opacity(controller.videoSize.width > 0 ? 1 : 0)
         .allowsHitTesting(false)

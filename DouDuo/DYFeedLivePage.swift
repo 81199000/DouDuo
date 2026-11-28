@@ -49,6 +49,7 @@ struct DYFeedLivePage: View {
     @State private var liveLikes: Int?
     @State private var liveViewers: String?
     @State private var liveTotal: String?
+    @Environment(\.dyHingeClosed) private var hingeClosed
 
     private var room: DYLiveRoom { live.room }
     private var fg: Color { theme.media.onMedia.color(for: scheme) }
@@ -61,17 +62,21 @@ struct DYFeedLivePage: View {
                     let mode: ContentMode = fillWidth && live.portrait == (g.size.height >= g.size.width) ? .fill : .fit
                     let frame = DYFeedLiveWarm.shared.frame(for: live.roomID)
                     let aspect = frame.map { $0.size.width / max($0.size.height, 1) } ?? (live.portrait ? 9.0 / 16 : 16.0 / 9)
+                    let box = mode == .fill ? g.size
+                        : DYVideoFit.contentSize(container: g.size, videoAspect: aspect, fillWidth: false)
                     Group {
                         if let frame {
-                            Image(uiImage: frame).resizable().aspectRatio(contentMode: mode)
-                                .frame(width: g.size.width, height: g.size.height).clipped()
+                            Image(uiImage: frame).resizable().aspectRatio(contentMode: .fill)
                         } else if let cover = live.cover, let url = URL(string: cover) {
-                            CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: mode) }
-                                placeholder: { Color.black }
-                                .frame(width: g.size.width, height: g.size.height).clipped()
+                            CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) }
+                                placeholder: { Color.clear }
                         }
                     }
-                    .modifier(DYClosedPortraitAlignment(viewport: g.size, videoAspect: aspect, fills: mode == .fill))
+                    .frame(width: box.width, height: box.height).clipped()
+                    .position(x: g.size.width / 2 + DYDuoMetrics.closedPortraitVideoOffset(
+                                  viewport: g.size, videoAspect: aspect, fills: mode == .fill,
+                                  isDuo: DYDuoMetrics.isDuoHardware, isClosed: hingeClosed),
+                              y: g.size.height / 2)
                 }
                 .allowsHitTesting(false)
             }
@@ -92,6 +97,7 @@ struct DYFeedLivePage: View {
                 }
                 .id(warm?.roomID ?? "cold")
             }
+            if isCurrent, room.isAudioOnly { DYLiveAudioOnlyCover(room: room) }
             // 同抖音 App：「点击进入直播间」放在下方居中、紧挨左下信息上面，不挡画面中间
             VStack(spacing: 14) {
                 Spacer()

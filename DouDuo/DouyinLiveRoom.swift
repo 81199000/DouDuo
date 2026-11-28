@@ -1562,6 +1562,7 @@ struct DYLiveFeed: View {
     @State private var viewportMaxY: CGFloat = 0
     @AppStorage("douyin_danmaku_v1") private var danmakuOn = true
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
+    @Environment(\.dyHingeClosed) private var hingeClosedRoot
     /// 系统只通过 onHingeChange 给出开合。没收到回调前保持不支持，继续整屏。
     @State private var hingeStatus: DYLiveHingeStatus = .unsupported
     @State private var layoutMemory = DYLiveAdaptiveMemory.empty
@@ -1613,12 +1614,14 @@ struct DYLiveFeed: View {
                 DYLiveVideoHost(controller: model.vlc, view: model.videoView, fillWidth: fillWidth,
                                 letterbox: shown.layout == .existing ? (ambientLevel > 0 ? .clear : .black) : .black)
                     .frame(width: videoFrame.width, height: videoFrame.height)
-                    .position(x: videoFrame.midX, y: videoFrame.midY)
-                    .modifier(DYClosedPortraitAlignment(viewport: videoFrame.size,
-                                                       videoAspect: model.playbackVideoSize.height > 1
-                                                           ? model.playbackVideoSize.width / model.playbackVideoSize.height : 0,
-                                                       fills: fillWidth))
+                    .position(x: videoFrame.midX + DYDuoMetrics.closedPortraitVideoOffset(
+                                  viewport: videoFrame.size,
+                                  videoAspect: model.playbackVideoSize.height > 1
+                                      ? model.playbackVideoSize.width / model.playbackVideoSize.height : 0,
+                                  fills: fillWidth, isDuo: DYDuoMetrics.isDuoHardware, isClosed: hingeClosedRoot),
+                              y: videoFrame.midY)
                     .allowsHitTesting(false)
+                    .opacity(currentRoom?.isAudioOnly == true ? 0 : 1)
                 if model.rooms.isEmpty { emptyState }
                 else {
                     pages(video: shown.video, interaction: shown.interaction,
@@ -2456,6 +2459,7 @@ private struct DYLiveRoomPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var hSize
     @AppStorage(DYLiveBackgroundSound.storageKey) private var backgroundSound = false
+    @Environment(\.dyHingeClosed) private var hingeClosed
     let room: DYLiveRoom
     @ObservedObject var model: DYLiveModel
     let isCurrent: Bool
@@ -2504,20 +2508,27 @@ private struct DYLiveRoomPage: View {
                         let frame = model.previewFrame(for: room.id)
                         let fills = model.fillScreen && room.portrait == (geo.size.height >= geo.size.width)
                         let aspect = frame.map { $0.size.width / max($0.size.height, 1) } ?? (room.portrait ? 9.0 / 16 : 16.0 / 9)
+                        let box = fills ? geo.size
+                            : DYVideoFit.contentSize(container: geo.size, videoAspect: aspect, fillWidth: false)
                         Group {
                             if let frame {
-                                Image(uiImage: frame).resizable().aspectRatio(contentMode: fills ? .fill : .fit)
-                                    .frame(width: geo.size.width, height: geo.size.height).clipped()
+                                Image(uiImage: frame).resizable().aspectRatio(contentMode: .fill)
                             } else if let cover = room.cover, let url = URL(string: cover) {
-                                CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: fills ? .fill : .fit) }
-                                    placeholder: { Color.black }
-                                    .frame(width: geo.size.width, height: geo.size.height).clipped()
+                                CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) }
+                                    placeholder: { Color.clear }
                             }
                         }
-                        .modifier(DYClosedPortraitAlignment(viewport: geo.size, videoAspect: aspect, fills: fills))
+                        .frame(width: box.width, height: box.height).clipped()
+                        .position(x: geo.size.width / 2 + DYDuoMetrics.closedPortraitVideoOffset(
+                                      viewport: geo.size, videoAspect: aspect, fills: fills,
+                                      isDuo: DYDuoMetrics.isDuoHardware, isClosed: hingeClosed),
+                                  y: geo.size.height / 2)
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
                     .allowsHitTesting(false)
+                }
+                if isCurrent, room.isAudioOnly {
+                    DYLiveAudioOnlyCover(room: room).placed(in: video)
                 }
                 if isCurrent && !model.entered {
                     Color.clear.contentShape(Rectangle()).onTapGesture { model.enterRoom() }

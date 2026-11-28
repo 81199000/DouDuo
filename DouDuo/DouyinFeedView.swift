@@ -193,6 +193,12 @@ struct DYLiveRoom: Identifiable, Decodable, Equatable {
     /// 有没有 VLC 能快速起播的 H.264 FLV（compatibleLiveFLV 只留明确标成 H.264 的）
     var hasFLV: Bool { !(flv ?? [:]).isEmpty }
 
+    /// 语音直播（电台）：流里只有一张 256×256 的纯色占位画面，真正内容只有声音
+    var isAudioOnly: Bool {
+        let urls = Array(hls.values) + Array((flv ?? [:]).values)
+        return !urls.isEmpty && urls.allSatisfy { $0.contains("/radio/") }
+    }
+
     var bestHLS: URL? {
         for k in ["HD1", "FULL_HD1", "SD2", "SD1"] { if let s = hls[k], let u = URL(string: s) { return u } }
         return hls.values.first.flatMap(URL.init(string:))
