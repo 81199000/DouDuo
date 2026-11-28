@@ -44,6 +44,8 @@ struct DYFeedLivePage: View {
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dyRootRailTab) private var rootRailTab
+    @Environment(\.horizontalSizeClass) private var hSize
 
     private var room: DYLiveRoom { live.room }
     private var fg: Color { theme.media.onMedia.color(for: scheme) }
@@ -148,7 +150,57 @@ struct DYFeedLivePage: View {
         }
 
         .onDisappear { stop() }
+        .preference(key: DYFeedRailPreference.self, value: railEntry)
         .accessibilityIdentifier("douyin.feed.live")
+    }
+
+    private var railEntry: [DYFeedRailEntry] {
+        guard isCurrent, let rootRailTab else { return [] }
+        return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(railActions))]
+    }
+
+    private var railActions: some View {
+        let w: CGFloat = hSize == .compact ? 50 : 54
+        return VStack(spacing: theme.media.actionGroupSpacing) {
+            VStack(spacing: theme.media.actionItemSpacing) {
+                railIcon("heart", "douyin.feed.live.like", width: w)
+                railIcon("ellipsis.bubble", "douyin.feed.live.comments", width: w)
+                railIcon("star", "douyin.feed.live.collect", width: w)
+            }
+            .padding(.vertical, 8)
+            .frame(width: w)
+            .ddMediaGlassCapsule()
+            .frame(width: 54)
+            Menu {
+                Button("进入直播间", systemImage: "dot.radiowaves.left.and.right") { enter() }
+                DYSettingsButton()
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
+                    .foregroundStyle(fg)
+                    .frame(width: 50, height: 50)
+                    .contentShape(Circle())
+                    .ddMediaGlassCircle()
+                    .frame(width: 54)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("douyin.feed.live.more")
+        }
+        .themeShadow(.mediaLabel)
+    }
+
+    private func railIcon(_ icon: String, _ id: String, width: CGFloat) -> some View {
+        Button(action: enter) {
+            Image(systemName: icon)
+                .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
+                .foregroundStyle(fg)
+                .frame(width: 34, height: 34)
+                .frame(width: width, height: 36, alignment: .top)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     private var enterButton: some View {

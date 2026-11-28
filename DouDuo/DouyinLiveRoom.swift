@@ -2242,7 +2242,8 @@ struct DYLiveFeed: View {
                                    ambientAxis: model.currentID == room.id ? ambientAxis : nil,
                                    splitRole: splitRole, splitAction: splitAction,
                                    isolationID: "\(bridge.followSession):\(room.id)",
-                                   bridge: bridge, onAuthor: { liveAuthor = $0 })
+                                   bridge: bridge, onAuthor: { liveAuthor = $0 },
+                                   showsPreviewFill: classicPreviewChrome)
                         .containerRelativeFrame([.horizontal, .vertical])
                         .contentShape(Rectangle())
                         .accessibilityHidden(model.currentID != room.id)
@@ -2442,6 +2443,7 @@ private struct DYLiveRoomPage: View {
     @ObservedObject var bridge: DouyinBridge
     /// 点主播头像/昵称：打开原生主播主页
     var onAuthor: (DYAweme.Author) -> Void = { _ in }
+    var showsPreviewFill = true
     @State private var followBusy = false
     @State private var followMsg: String?
     private var foreground: Color { theme.media.onMedia.color(for: scheme) }
@@ -2575,8 +2577,11 @@ private struct DYLiveRoomPage: View {
                             .frame(maxWidth: 420, alignment: .leading)
                             if closeOnBottom {
                                 Spacer(minLength: 12)
-                                closeX(action: model.leaveRoom, id: "live.room.close")
-                                    .modifier(DYRailReservedNudge())
+                                HStack(spacing: 4) {
+                                    fillButton
+                                    closeX(action: model.leaveRoom, id: "live.room.close")
+                                }
+                                .modifier(DYRailReservedNudge())
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2623,7 +2628,7 @@ private struct DYLiveRoomPage: View {
                     .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 28)
                     .overlay(alignment: .topTrailing) {
                         // 预览也一直有铺满按钮；右边距让开外屏右侧的时间 / 信号和摄像头
-                        if isCurrent {
+                        if isCurrent, showsPreviewFill {
                             fillButton
                                 .padding(.top, topInset)
                                 .padding(.trailing, hSize == .compact ? 82 : 18)
@@ -2710,10 +2715,11 @@ private struct DYLiveRoomPage: View {
                     Color.clear.frame(width: 0, height: 0)
                 }
             }
-            fillButton
-            // 退出直播间：官方同款右上角小 ×（外屏右边距让开摄像头）
             if showsClose {
-                closeX(action: model.leaveRoom, id: "live.room.close")
+                HStack(spacing: 0) {
+                    fillButton
+                    closeX(action: model.leaveRoom, id: "live.room.close")
+                }
             }
         }
     }

@@ -1879,6 +1879,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             if railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen {
                 if tab == .live, layoutAModuleAnchor.active, feedHost.width > 1 {
                     layoutAModuleButton.modifier(DYRailInputLock())
+                } else if tab == .live, !live.entered {
+                    rootActionRail(DYFeedRailEntry(id: "live-channel", tab: .live, actions: AnyView(liveChannelActions)), selector: true)
                 } else {
                     rootActionRail(nil, selector: true)
                 }
@@ -2534,6 +2536,82 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @ViewBuilder
     private func moduleMenu(edge: HorizontalEdge, opensUpward: Bool = false) -> some View {
         minimalModuleButton(edge: edge, opensUpward: opensUpward)
+    }
+
+    private var liveChannelActions: some View {
+        let fg = theme.media.onMedia.color(for: scheme)
+        let w: CGFloat = hSize == .compact ? 50 : 54
+        return VStack(spacing: theme.media.actionGroupSpacing) {
+            VStack(spacing: theme.media.actionItemSpacing) {
+                liveChannelItem("play.rectangle", "推荐", fg: fg, width: w, id: "douyin.live.rail.recommend") {
+                    tapChannel(.recommend, switchTab: selectTab)
+                }
+                liveChannelItem("person.2", "我的关注", fg: fg, width: w, id: "douyin.live.rail.follow") {
+                    queueLiveModule(.followedLive)
+                }
+                liveChannelItem("square.grid.2x2", "发现更多", fg: fg, width: w, id: "douyin.live.rail.discover") {
+                    queueLiveModule(.discover)
+                }
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { live.fillScreen.toggle() }
+                } label: {
+                    VStack(spacing: 2) {
+                        DYFitCornerGlyph(inward: !live.fillScreen)
+                            .stroke(fg, style: StrokeStyle(lineWidth: theme.media.actionGlyphStroke, lineCap: .round, lineJoin: .round))
+                            .frame(width: theme.media.actionGlyphSize, height: theme.media.actionGlyphSize)
+                            .frame(width: 34, height: 34)
+                        Text(live.fillScreen ? "还原" : "铺满").font(.caption2.weight(.medium))
+                            .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(width: w, height: 50, alignment: .top)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(live.fillScreen ? "还原画面" : "铺满全屏")
+                .accessibilityIdentifier("douyin.live.rail.fill")
+            }
+            .padding(.vertical, 8)
+            .frame(width: w)
+            .ddMediaGlassCapsule()
+            .frame(width: 54)
+            Menu {
+                Button("搜索", systemImage: "magnifyingglass") { openSearch() }
+                Toggle("静音", systemImage: "speaker.slash", isOn: $live.muted)
+                Button("重新连接", systemImage: "arrow.clockwise") { live.retry() }
+                DYSettingsButton()
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
+                    .foregroundStyle(fg)
+                    .frame(width: 50, height: 50)
+                    .contentShape(Circle())
+                    .ddMediaGlassCircle()
+                    .frame(width: 54)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("douyin.live.rail.more")
+        }
+        .themeShadow(.mediaLabel)
+    }
+
+    private func liveChannelItem(_ icon: String, _ title: String, fg: Color, width: CGFloat, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                    .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
+                    .foregroundStyle(fg)
+                    .frame(width: 34, height: 34)
+                Text(title).font(.caption2.weight(.medium))
+                    .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .frame(width: width, height: 50, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     /// 布局 A：同一颗模块圆钮改到下窗格右下。清空层不接点击，只有圆钮自己可点。
@@ -6445,7 +6523,7 @@ extension DYFeedModel {
 }
 
 /// 铺满/还原：两枚对角框，统一圆头笔画，不使用粗箭头。
-private struct DYFitCornerGlyph: Shape {
+struct DYFitCornerGlyph: Shape {
     var inward: Bool
     func path(in rect: CGRect) -> Path {
         var p = Path()
