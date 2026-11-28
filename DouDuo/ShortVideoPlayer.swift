@@ -2509,8 +2509,27 @@ final class PlayerUIView: UIView {
     /// 自适应（仅同向时）：竖屏看竖屏铺满宽度；横屏看横屏铺满高度。竖屏看横屏保持原样。
     /// presentationSize 要等 readyToPlay 才有值，所以 layoutSubviews + KVO 都刷一次。
     private var lastLoggedSize = CGSize.zero
+    private var lastScreen: ObjectIdentifier?
+    private var lastWindowSize = CGSize.zero
+    /// 内外屏切换（窗口换到另一块屏）后 AVPlayerLayer 会停在最后一帧不再出新画面（声音、进度照走）。
+    /// 换屏 / 窗口尺寸大变时把 player 摘下再挂回，画面层重新接上渲染。
+    private func reattachIfDisplayChanged() {
+        guard let w = window else { return }
+        let screen = ObjectIdentifier(w.windowScene?.screen ?? w.screen)
+        let size = w.bounds.size
+        defer { lastScreen = screen; lastWindowSize = size }
+        guard let oldScreen = lastScreen, lastWindowSize != .zero else { return }
+        let screenChanged = oldScreen != screen
+        let rotatedOnly = abs(size.width - lastWindowSize.height) < 2 && abs(size.height - lastWindowSize.width) < 2
+        guard screenChanged || (size != lastWindowSize && !rotatedOnly) else { return }
+        guard detached == nil, let p = playerLayer.player else { return }
+        DYLiveModel.log("DDROTATE reattach screenChanged=\(screenChanged) window=\(Int(lastWindowSize.width))x\(Int(lastWindowSize.height))->\(Int(size.width))x\(Int(size.height))")
+        playerLayer.player = nil
+        playerLayer.player = p
+    }
     override func layoutSubviews() {
         super.layoutSubviews()
+        reattachIfDisplayChanged()
         if bounds.size != lastLoggedSize, lastLoggedSize != .zero, window != nil {
             let from = lastLoggedSize, layer = playerLayer, p = layer.player
             DYLiveModel.log("DDROTATE video from=\(Int(from.width))x\(Int(from.height)) to=\(Int(bounds.width))x\(Int(bounds.height)) player=\(p != nil) detached=\(detached != nil) ready=\(layer.isReadyForDisplay) rate=\(p?.rate ?? -1) status=\(p?.currentItem?.status.rawValue ?? -1) hidden=\(isHidden) alpha=\(String(format: "%.2f", alpha))")
