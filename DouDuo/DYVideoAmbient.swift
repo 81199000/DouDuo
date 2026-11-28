@@ -18,6 +18,7 @@ enum DYVideoAmbient {
 }
 
 struct DYAmbientBackdrop: UIViewRepresentable {
+    @Environment(\.dyHingeClosed) private var hingeClosed
     let player: AVPlayer
     var active: Bool
     var dim: Double
@@ -27,6 +28,7 @@ struct DYAmbientBackdrop: UIViewRepresentable {
         v.player = player
         v.dim = dim
         v.fillWidth = fillWidth
+        v.hingeClosed = hingeClosed
         v.active = active
     }
 }
@@ -36,9 +38,14 @@ final class DYAmbientFrameView: UIView {
     /// 只有当前页取帧；预加载页、滑走的页停掉，不白耗电
     var active = false { didSet { if active != oldValue { updateLink() } } }
     var dim: Double = 0.45 { didSet { dimView.backgroundColor = UIColor.black.withAlphaComponent(dim) } }
-    var fillWidth = true
+    var fillWidth = true { didSet { if fillWidth != oldValue { setNeedsLayout() } } }
+    var hingeClosed = false { didSet { if hingeClosed != oldValue { setNeedsLayout() } } }
     private let imageView = UIImageView()
     private let dimView = UIView()
+    private let mirrors = (0..<2).map { _ in DYAmbientMirror() }
+    private var videoAspect: CGFloat = 0
+    private var lastFrame: CIImage?
+    private var shown = false
     private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
     private weak var attachedItem: AVPlayerItem?
@@ -62,6 +69,7 @@ final class DYAmbientFrameView: UIView {
         dimView.backgroundColor = UIColor.black.withAlphaComponent(dim)
         addSubview(imageView)
         addSubview(dimView)
+        for m in mirrors { m.alpha = 0; addSubview(m) }
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { link?.invalidate(); attachedItem?.remove(output) }
@@ -70,6 +78,31 @@ final class DYAmbientFrameView: UIView {
         super.layoutSubviews()
         imageView.frame = bounds
         dimView.frame = bounds
+        layoutMirrors()
+    }
+
+    private var videoRect: CGRect? {
+        guard videoAspect > 0, bounds.width > 1, bounds.height > 1 else { return nil }
+        let fitted = DYVideoFit.contentSize(container: bounds.size, videoAspect: Double(videoAspect), fillWidth: fillWidth)
+        let dx = DYDuoMetrics.closedPortraitVideoOffset(viewport: bounds.size, videoAspect: Double(videoAspect), fills: fillWidth,
+                                                        isDuo: DYDuoMetrics.isDuoHardware, isClosed: hingeClosed)
+        return CGRect(x: (bounds.width - fitted.width) / 2 + dx, y: (bounds.height - fitted.height) / 2,
+                      width: fitted.width, height: fitted.height)
+    }
+
+    private func layoutMirrors() {
+        guard let v = videoRect else { for m in mirrors { m.isHidden = true }; return }
+        let horizontal = v.minX > 2 || bounds.maxX - v.maxX > 2
+        let vertical = v.minY > 2 || bounds.maxY - v.maxY > 2
+        if horizontal && !(vertical && (bounds.height - v.height) > (bounds.width - v.width)) {
+            mirrors[0].place(.left, video: v, gap: CGRect(x: 0, y: v.minY, width: v.minX, height: v.height))
+            mirrors[1].place(.right, video: v, gap: CGRect(x: v.maxX, y: v.minY, width: bounds.maxX - v.maxX, height: v.height))
+        } else if vertical {
+            mirrors[0].place(.top, video: v, gap: CGRect(x: v.minX, y: 0, width: v.width, height: v.minY))
+            mirrors[1].place(.bottom, video: v, gap: CGRect(x: v.minX, y: v.maxY, width: v.width, height: bounds.maxY - v.maxY))
+        } else {
+            for m in mirrors { m.isHidden = true }
+        }
     }
 
     override func didMoveToWindow() {
@@ -130,26 +163,117 @@ final class DYAmbientFrameView: UIView {
         // 缩图 + 模糊 + 生成图片放到后台队列（真机：环境光占主线程约 1 成），主线程只换图
         working = true
         let desk = DYDeskLightHub.wanted
+        let previous = lastFrame
         Self.queue.async { [weak self] in
             let src = CIImage(cvPixelBuffer: pb)
-            let scale = 48 / max(src.extent.width, 1)
-            let small = src.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            let blurred = small.clampedToExtent().applyingGaussianBlur(sigma: 3).cropped(to: small.extent)
-                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.85])
-            let cg = Self.ci.createCGImage(blurred, from: small.extent)
-            // 桌面投影（与 GuoDuo 同一套；只有投影视图在屏幕上时才算）
+            let scale = 64 / max(src.extent.width, 1)
+            var small = src.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            small = small.transformed(by: CGAffineTransform(translationX: -small.extent.minX, y: -small.extent.minY))
+            if let previous, previous.extent.size == small.extent.size {
+                small = small.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: small, kCIInputImageKey: previous, kCIInputTimeKey: 0.35])
+                    .cropped(to: small.extent)
+            }
+            let smoothed = Self.ci.createCGImage(small, from: small.extent).map { CIImage(cgImage: $0) }
+            let base = smoothed ?? small
+            let glow = base.clampedToExtent().applyingGaussianBlur(sigma: 4).cropped(to: base.extent)
+                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.8])
+            let mirror = base.clampedToExtent().applyingGaussianBlur(sigma: 1.6).cropped(to: base.extent)
+                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1.4])
+                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.05])
+            let cg = Self.ci.createCGImage(glow, from: base.extent)
+            let mg = Self.ci.createCGImage(mirror, from: base.extent)
             let proj = desk ? DYDeskProjection.render(src, ci: Self.ci) : nil
             let aspect = src.extent.width / max(src.extent.height, 1)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.working = false
-                if let cg { self.imageView.image = UIImage(cgImage: cg) }
+                self.lastFrame = smoothed
+                if abs(aspect - self.videoAspect) > 0.01 { self.videoAspect = aspect; self.setNeedsLayout() }
+                if let cg { self.swap(self.imageView, UIImage(cgImage: cg)) }
+                if let mg { for m in self.mirrors { m.show(UIImage(cgImage: mg), animated: self.shown) } }
                 if let proj { DYDeskLightHub.publish(proj.image, glow: proj.glow, aspect: aspect) }
-                if self.imageView.alpha == 0, cg != nil {
-                    UIView.animate(withDuration: 0.25) { self.imageView.alpha = 1; self.dimView.alpha = 1 }
+                if !self.shown, cg != nil {
+                    self.shown = true
+                    UIView.animate(withDuration: 0.6, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                        self.imageView.alpha = 0.55; self.dimView.alpha = 1
+                        for m in self.mirrors { m.alpha = 1 }
+                    }
                 }
             }
         }
+    }
+
+    private func swap(_ view: UIImageView, _ image: UIImage) {
+        if shown {
+            let t = CATransition()
+            t.type = .fade
+            t.duration = 0.3
+            view.layer.add(t, forKey: "ambient")
+        }
+        view.image = image
+    }
+}
+
+final class DYAmbientMirror: UIView {
+    enum Side { case left, right, top, bottom }
+    private let box = UIView()
+    private let imageView = UIImageView()
+    private let fade = CAGradientLayer()
+    private var side: Side = .left
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        clipsToBounds = true
+        imageView.contentMode = .scaleToFill
+        imageView.layer.magnificationFilter = .linear
+        box.addSubview(imageView)
+        addSubview(box)
+        layer.mask = fade
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func place(_ side: Side, video: CGRect, gap: CGRect) {
+        self.side = side
+        isHidden = gap.width < 2 || gap.height < 2
+        guard !isHidden else { return }
+        frame = gap
+        fade.frame = bounds
+        let strong = UIColor(white: 1, alpha: 0.6).cgColor, mid = UIColor(white: 1, alpha: 0.22).cgColor, none = UIColor(white: 1, alpha: 0).cgColor
+        switch side {
+        case .left: fade.startPoint = CGPoint(x: 1, y: 0.5); fade.endPoint = CGPoint(x: 0, y: 0.5)
+        case .right: fade.startPoint = CGPoint(x: 0, y: 0.5); fade.endPoint = CGPoint(x: 1, y: 0.5)
+        case .top: fade.startPoint = CGPoint(x: 0.5, y: 1); fade.endPoint = CGPoint(x: 0.5, y: 0)
+        case .bottom: fade.startPoint = CGPoint(x: 0.5, y: 0); fade.endPoint = CGPoint(x: 0.5, y: 1)
+        }
+        fade.colors = [strong, mid, none]
+        fade.locations = [0, 0.4, 1]
+        let w = video.width, h = video.height
+        box.transform = .identity
+        switch side {
+        case .left:
+            box.frame = CGRect(x: gap.width - w, y: 0, width: w, height: h)
+            box.transform = CGAffineTransform(scaleX: -1, y: 1)
+        case .right:
+            box.frame = CGRect(x: 0, y: 0, width: w, height: h)
+            box.transform = CGAffineTransform(scaleX: -1, y: 1)
+        case .top:
+            box.frame = CGRect(x: 0, y: gap.height - h, width: w, height: h)
+            box.transform = CGAffineTransform(scaleX: 1, y: -1)
+        case .bottom:
+            box.frame = CGRect(x: 0, y: 0, width: w, height: h)
+            box.transform = CGAffineTransform(scaleX: 1, y: -1)
+        }
+        imageView.frame = box.bounds
+    }
+
+    func show(_ image: UIImage, animated: Bool) {
+        if animated {
+            let t = CATransition()
+            t.type = .fade
+            t.duration = 0.3
+            imageView.layer.add(t, forKey: "ambient")
+        }
+        imageView.image = image
     }
 }
 
