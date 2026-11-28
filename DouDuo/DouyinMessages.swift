@@ -3991,6 +3991,9 @@ struct DYForwardOfficialScreen: View {
                 try? await Task.sleep(for: .milliseconds(350))
             }
             guard !Task.isCancelled, let self, self.navigationGeneration == generation, self.accountScope == account, self.expectedID == work else { return }
+            if let diag2 = try? await self.web?.evaluateJavaScript("JSON.stringify({ready:document.readyState,title:document.title.slice(0,30),n:document.querySelectorAll('[data-e2e]').length,scripts:document.scripts.length,bodyLen:document.body?document.body.innerHTML.length:-1,text:document.body?document.body.innerText.slice(0,120):'',vw:innerWidth,vh:innerHeight,vis:document.visibilityState})") as? String {
+                DYLiveModel.log("DDFORWARD page=\(diag2) webFrame=\(Int(self.web?.frame.width ?? -1))x\(Int(self.web?.frame.height ?? -1)) inWindow=\(self.web?.window != nil) loading=\(self.web?.isLoading ?? false)")
+            }
             if let diag = try? await self.web?.evaluateJavaScript("JSON.stringify({path:location.pathname,entries:[...document.querySelectorAll('[data-e2e]')].map(e=>e.getAttribute('data-e2e')).filter(s=>/share/.test(s)),props:(()=>{const e=document.querySelector('[data-e2e=video-player-share]');const k=e&&Object.keys(e).find(k=>k.startsWith('__reactProps'));return k?Object.keys(e[k]):[]})(),panel:!!document.querySelector('[data-e2e=video-share-container]')})") as? String {
                 DYLiveModel.log("DDFORWARD diag=\(diag)")
             }
