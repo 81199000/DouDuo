@@ -108,10 +108,6 @@ final class DYPagingSpeedHost: UIView {
         #endif
     }
     func reconcileAfterLayout() { proxy?.reconcileAfterLayout() }
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        proxy?.checkSize(via: "layout")
-    }
     func snapToCurrent() { proxy?.snapToCurrent() }
     func listChanged() { proxy?.listChanged() }
     func detach() { proxy?.detach(); proxy = nil }
@@ -224,16 +220,10 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         displayTarget.owner = self
         scroll.panGestureRecognizer.addTarget(self, action: #selector(panChanged(_:)))
         boundsObservation = scroll.observe(\.bounds, options: [.new]) { [weak self] view, _ in
-            self?.checkSize(view, via: "kvo")
+            guard let self, view.bounds.size != self.size else { return }
+            self.size = view.bounds.size
+            self.reconcileAfterLayout()
         }
-    }
-    /// 滚动视图换尺寸（转屏 / 开合）：bounds 的 KVO 不一定触发（frame 变化不走 bounds setter），
-    /// 内容视图 layoutSubviews 时也查一次
-    func checkSize(_ view: UIScrollView? = nil, via: String) {
-        guard let view = view ?? scroll, view.bounds.size != size, view.bounds.height > 0 else { return }
-        DYLiveModel.log("DDROTATE bounds via=\(via) \(Int(size.width))x\(Int(size.height))->\(Int(view.bounds.width))x\(Int(view.bounds.height))")
-        size = view.bounds.size
-        reconcileAfterLayout()
     }
     override func responds(to selector: Selector!) -> Bool {
         super.responds(to: selector) || original?.responds(to: selector) == true
@@ -414,30 +404,13 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         // 只有本分页器自己的收尾被打断才算回弹（别的分页器——关注页 / 离线库——布局变化不能取消推荐流的交接）
         if link != nil { DDAudioFloor.cancel("reconcile") }
         stop()
-        // 转屏 / 开合后 SwiftUI 会分几轮重排（内容高度先按旧尺寸估、再改），只对齐一次会停在两条中间，
-        // 上下两个播放器各露一截。换尺寸后 0.7 秒内连续对齐几次，直到停在当前条整页上。
-        realignGeneration &+= 1
-        let gen = realignGeneration
-        for delay in [0.0, 0.05, 0.15, 0.3, 0.5, 0.8] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, gen == self.realignGeneration else { return }
-                self.realign(tag: "reconcile+\(Int(delay * 1000))ms")
-            }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let scroll = self.scroll, scroll.delegate === self,
+                  !scroll.isDragging, let id = self.currentID(),
+                  let index = self.ids().firstIndex(of: id) else { return }
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
+                y: CGFloat(index) * scroll.bounds.height - scroll.adjustedContentInset.top), animated: false)
         }
-    }
-    private var realignGeneration = 0
-    /// 停到当前条整页。手指还按着（isTracking）不动；系统转屏时残留的 isDragging 不算
-    private func realign(tag: String) {
-        if let scroll {
-            let idx = currentID().flatMap { ids().firstIndex(of: $0) }
-            DYLiveModel.log("DDROTATE check \(tag) link=\(link != nil) owner=\(scroll.delegate === self) track=\(scroll.isTracking) idx=\(idx.map(String.init) ?? "-") ids=\(ids().count) h=\(Int(scroll.bounds.height)) off=\(Int(scroll.contentOffset.y)) content=\(Int(scroll.contentSize.height)) inset=\(Int(scroll.adjustedContentInset.top))")
-        }
-        guard link == nil, let scroll, scroll.delegate === self, !scroll.isTracking,
-              let id = currentID(), let index = ids().firstIndex(of: id), scroll.bounds.height > 0 else { return }
-        let want = CGFloat(index) * scroll.bounds.height - scroll.adjustedContentInset.top
-        guard abs(scroll.contentOffset.y - want) > 0.5 else { return }
-        DYLiveModel.log("DDROTATE realign \(tag) size=\(Int(scroll.bounds.width))x\(Int(scroll.bounds.height)) content=\(Int(scroll.contentSize.height)) off=\(Int(scroll.contentOffset.y)) want=\(Int(want)) drag=\(scroll.isDragging) decel=\(scroll.isDecelerating)")
-        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: want), animated: false)
     }
     func snapToCurrent() {
         DispatchQueue.main.async { [weak self] in
