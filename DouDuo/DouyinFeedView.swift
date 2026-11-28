@@ -1740,6 +1740,7 @@ private struct DYFeedHostFrameKey: PreferenceKey {
 
 extension EnvironmentValues {
     @Entry var duoSystemBars = false
+    @Entry var dyClassicBottomBar: CGFloat = 0
     @Entry var dyOfflineVideoPlayback: DYOfflinePlaybackContext? = nil
     /// 全屏播放器打开时的遮罩层级（见 DDPlayback.coverLevels）；首页为 0
     @Entry var ddCoverLevel = 0
@@ -3529,13 +3530,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                         .environment(\.duoInlineVideoNavigation, sidePanelOpen || hidesCommentStatus)
                         .environment(\.duoVisibleVideo, $visibleVideo)
                         .environment(\.duoCleanScreen, cleanScreen)
-                        .overlayPreferenceValue(DYActiveVideoActionsKey.self) { actions in
-                            DYNativeVideoActions(actions: hidesVideoChrome ? nil : actions,
-                                                 isClean: cleanScreen,
-                                                 onToggleClean: { cleanScreen.toggle() },
-                                                 inlineTopInset: headerTopInset)
-                                .id(horizontalCommentStatus || hidesCommentStatus)
-                        }
+                        .environment(\.dyClassicBottomBar, hidesVideoChrome || cleanScreen ? 0 : DYClassicBottomBarHeight)
                         // Non-folding devices use the custom header. An empty native
                         // navigation bar would intercept its taps and cover Search.
                         .toolbarVisibility(liveRoomOpen || !DYDuoMetrics.isDuoHardware ? .hidden : .visible, for: .navigationBar)
@@ -3820,16 +3815,12 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             GeometryReader { header in
                 let headerInsets = compactDuoHeader && showComments ? compactHeaderInsets : insets
                 // This is a sibling of the pager, never a child of a video page.
-                HStack(spacing: 0) {
-                    topBar
-                    headerSearch.frame(maxWidth: .infinity)
-                }
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity)
+                topBar
+                    .frame(maxWidth: 440)
+                    .frame(maxWidth: .infinity)
                 .buttonStyle(.plain)
                 .foregroundStyle(.white)
-                .padding(.leading, 8 + (sidePanelOpen && !compactDuoHeader ? 0 : headerInsets.leading))
-                .padding(.trailing, 8 + (sidePanelOpen && !compactDuoHeader ? 0 : max(headerInsets.trailing,
+                .padding(.horizontal, 8 + (sidePanelOpen && !compactDuoHeader ? 0 : max(headerInsets.leading, headerInsets.trailing,
                     hingeClosed && !showComments ? DYDuoMetrics.trailingOcclusionInset(header,
                         pane: CGRect(x: 0, y: 0, width: header.size.width, height: 96)) : 0)))
                 // The adjacent pane owns the horizontal status bar in landscape.
@@ -3905,6 +3896,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 .accessibilityValue(channel == .recommend && refreshing ? "正在刷新" : tab == channel ? "已选择" : "")
                 .accessibilityHint(channel == .recommend && tab == .recommend ? "再次点击刷新推荐" : "切换频道")
             }
+            headerSearch.frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("douduo.feed")) } action: { topChrome = $0 }
@@ -4470,6 +4462,7 @@ struct DYClassicVideoPage: View {
     @Environment(\.duoCleanScreen) private var cleanScreen
     @Environment(\.duoSystemBars) private var systemBars
     @Environment(\.toolbarVerticalEdge) private var verticalBarEdge
+    @Environment(\.dyClassicBottomBar) private var bottomBar
     @Environment(\.duoInlineVideoNavigation) private var inlineNavigation
     @Environment(\.dyStacksLandscapeComments) private var stacksLandscapeComments
     @Environment(\.dyHingeClosed) private var hingeClosed
@@ -4478,7 +4471,7 @@ struct DYClassicVideoPage: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     private var lowersActionRail: Bool {
-        systemBars && ((stacksLandscapeComments && !hingeClosed)
+        bottomBar > 0 || systemBars && ((stacksLandscapeComments && !hingeClosed)
             || (!DYDuoMetrics.isDuoHardware && vSize == .regular))
     }
     private var railWidth: CGFloat { hSize == .compact ? 50 : 54 }
@@ -4506,14 +4499,15 @@ struct DYClassicVideoPage: View {
         // A vertical system toolbar already occupies the side column. After
         // rotation NavigationStack can retain its previous bottom-bar inset;
         // only the physical home-indicator inset belongs below this video.
-        systemBars && verticalBarEdge != nil ? DYDuoMetrics.windowBottomInset : insets.bottom
+        bottomBar > 0 ? DYDuoMetrics.windowBottomInset + bottomBar
+            : systemBars && verticalBarEdge != nil ? DYDuoMetrics.windowBottomInset : insets.bottom
     }
     private var contentInsets: EdgeInsets {
         guard systemBars else { return EdgeInsets() }
         let left = DYDuoMetrics.windowLeftInset   // 缓存值，body 里别同步问窗口（AttributeGraph 环）
         // The 24 pt edge tuck is for the trailing Duo column. Restore the
         // complete system bottom inset when tabs become horizontal in portrait.
-        let bottom = verticalBarEdge == nil && !inlineNavigation ? min(insets.bottom, 24) : 0
+        let bottom = bottomBar > 0 ? 0 : verticalBarEdge == nil && !inlineNavigation ? min(insets.bottom, 24) : 0
         return EdgeInsets(top: 0, leading: max(insets.leading, left),
                           bottom: bottom, trailing: inlineNavigation ? 0 : max(systemColumnInset, railWidth + chromeSidePadding))
     }
@@ -4660,7 +4654,7 @@ struct DYClassicVideoPage: View {
             }
         }
         .overlay(alignment: .trailing) {
-            if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil) {
+            if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
                 let rail = actionCapsule(fg)
                     .modifier(DYRailReservedNudge())
                     .padding(.trailing, actionRailTrailingPadding)
@@ -4669,7 +4663,7 @@ struct DYClassicVideoPage: View {
                         let viewportBottom = viewport.frame(in: .global).maxY
                         let windowBottom = videoWindow?.bounds.maxY ?? viewportBottom
                         // Keep the rail beside the description and clear of the home dock.
-                        let bottomPadding = max(0, viewportBottom - windowBottom + 96)
+                        let bottomPadding = max(0, viewportBottom - windowBottom + 96) + bottomBar
                         rail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.bottom, bottomPadding)
                     }
