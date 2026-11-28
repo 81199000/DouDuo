@@ -3624,10 +3624,7 @@ struct DYForwardScreen: View {
         return AnyView(DYForwardCompose(contact: selected, item: item, note: $shareNote, sending: model.sending,
             requiresVerification: model.requiresVerification(selected, itemURL: item.webURL)) {
             Task {
-                let result = model.usesNativeSend
-                    ? await model.sendNative(to: selected, item: item, note: shareNote)
-                    : await model.send(to: selected, itemURL: item.webURL, note: shareNote)
-                if let receipt = result {
+                if let receipt = await model.send(to: selected, itemURL: item.webURL, note: shareNote) {
                     shareCompleted?(receipt)
                     shareNote = ""
                     if panelVisible { dismiss() }
@@ -3848,43 +3845,6 @@ struct DYForwardOfficialScreen: View {
             }
         }
     }
-    func sendNative(to contact: DYForwardContact, item: DYAweme, note: String = "") async -> DYForwardReceipt? {
-        let account = accountScope, target = item.id
-        guard !sending, !requiresVerification(contact, itemURL: item.webURL) else { return nil }
-        guard let conversationID = nativeConversationIDs[contact.id] else {
-            message = "朋友列表已变化，请重新打开转发"; return nil
-        }
-        sendIssue = nil; preparationCancelled = false; dispatched = true
-        sending = true; message = "正在发送，请稍候…可关闭面板"
-        var confirmed = false
-        defer { if accountScope == account { sending = false; dispatched = false; if !confirmed { sendIssue = message } } }
-        do {
-            let sid = try await DYNativeIM.shared.sendVideoCard(item, to: conversationID)
-            DYLiveModel.log("DDFORWARD native-send ok server=\(sid > 0)")
-            let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                do { _ = try await DYNativeIM.shared.sendText(trimmed, to: conversationID) } catch {
-                    DYLiveModel.log("DDFORWARD native-note fail \(error)")
-                    message = "视频已分享，但捎句话未发送成功，请到消息中核对"
-                    unconfirmedShares.insert(account + "|" + target + "|" + contact.id)
-                    return nil
-                }
-            }
-            guard let receipt = DYForwardReceipt(state: "sent", source: "callback", contact: contact, workID: target, accountScope: account) else { return nil }
-            confirmed = true
-            message = "分享成功"
-            return receipt
-        } catch DYIMError.rejected(let why) {
-            DYLiveModel.log("DDFORWARD native-send rejected \(why)")
-            message = "抖音未接受本次转发（\(why)），请稍后重试"
-        } catch {
-            DYLiveModel.log("DDFORWARD native-send unconfirmed \(error)")
-            unconfirmedShares.insert(account + "|" + target + "|" + contact.id)
-            message = "发送未确认，请到抖音消息核对，勿重复发送"
-        }
-        return nil
-    }
-    var usesNativeSend: Bool { false }
     func send(to contact: DYForwardContact, itemURL: URL, note: String = "") async -> DYForwardReceipt? {
         #if DEBUG && targetEnvironment(simulator)
         if layoutFixture && DYMessageFixture.enabled && ProcessInfo.processInfo.environment["DOUDUO_SHARE_LAYOUT"] == "1" {
