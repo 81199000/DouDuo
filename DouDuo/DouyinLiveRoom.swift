@@ -113,7 +113,8 @@ enum DYLiveEnterClient {
 
 enum DDLogWriter {
     static let queue = DispatchQueue(label: "douduo.log", qos: .utility)
-    nonisolated(unsafe) static let formatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
+    /// 带月-日：问题反馈附带日志时能和提交时间对上（以前只有时分秒，跨天分不清）
+    nonisolated(unsafe) static let formatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm:ss"; return f }()
     nonisolated(unsafe) private static var handle: FileHandle?
     /// 储存空间页「清理缓存」：删掉诊断日志 ddlog.txt，下次写日志时重建
     static func clear() async -> Bool {
