@@ -48,6 +48,7 @@ struct DYFeedLivePage: View {
     @AppStorage(DYVideoFit.preferenceKey) private var fillWidth = true
     @State private var liveLikes: Int?
     @State private var liveViewers: String?
+    @State private var liveTotal: String?
 
     private var room: DYLiveRoom { live.room }
     private var fg: Color { theme.media.onMedia.color(for: scheme) }
@@ -155,8 +156,8 @@ struct DYFeedLivePage: View {
         .preference(key: DYFeedRailPreference.self, value: railEntry)
         .task(id: isCurrent ? live.webRid : "") {
             guard isCurrent, !live.webRid.isEmpty else { return }
-            if let c = DYLiveEnterClient.cachedStats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers; return }
-            if let c = await DYLiveEnterClient.stats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers }
+            if let c = DYLiveEnterClient.cachedStats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers; liveTotal = c.total; return }
+            if let c = await DYLiveEnterClient.stats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers; liveTotal = c.total }
         }
         .accessibilityIdentifier("douyin.feed.live")
     }
@@ -170,7 +171,7 @@ struct DYFeedLivePage: View {
         DYRailColumn(slots: [
             DYRailSlot(id: "douyin.like", icon: "heart", text: liveLikes.map(DYFormat.count) ?? "", tint: fg, label: "本场点赞", reservesText: true, action: enter),
             DYRailSlot(id: "douyin.comments", icon: "person.2", text: liveViewers ?? live.viewers, tint: fg, label: "在看人数", reservesText: true, iconScale: 0.78, action: enter),
-            DYRailSlot(id: "douyin.collect", icon: "star", text: DYFormat.count(item.stats.collect), tint: fg, label: "收藏", reservesText: true, action: enter),
+            DYRailSlot(id: "douyin.collect", icon: "eye", text: liveTotal ?? "", tint: fg, label: "本场看过", reservesText: true, action: enter),
             DYRailSlot.fit(fill: fillWidth, tint: fg) { fillWidth.toggle() },
         ], tint: fg, moreID: "douyin.feed.live.more") {
             Button("进入直播间", systemImage: "dot.radiowaves.left.and.right") { enter() }

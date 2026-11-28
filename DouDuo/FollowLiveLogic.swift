@@ -558,6 +558,7 @@ struct DYLiveEnterStreams: Equatable {
     var def: String?
     var likeCount: Int? = nil
     var viewers: String? = nil
+    var totalViewers: String? = nil
 
     static func parse(_ data: Data) -> DYLiveEnterStreams? {
         guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -592,7 +593,8 @@ struct DYLiveEnterStreams: Equatable {
         return DYLiveEnterStreams(id: id, flv: flvAll.filter { avc.contains($0.value) }, hls: hls,
                                   def: su["default_resolution"] as? String,
                                   likeCount: (room["like_count"] as? NSNumber)?.intValue,
-                                  viewers: viewers?.isEmpty == false ? viewers : nil)
+                                  viewers: viewers?.isEmpty == false ? viewers : nil,
+                                  totalViewers: (stats?["total_user_str"] as? String).flatMap { $0.isEmpty ? nil : $0 })
     }
 }
 
