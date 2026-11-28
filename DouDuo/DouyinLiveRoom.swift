@@ -161,8 +161,9 @@ final class DYLiveModel: ObservableObject {
     @Published var clean = false
     /// 「铺满」：开着时画面和屏幕同方向就裁剪铺满（横对横、竖对竖），关掉一律完整显示。
     /// 默认开（跟以前竖屏直播在竖屏上默认铺满一致）；记住偏好，预览、进房、换直播间都沿用
-    @Published var fillScreen: Bool = UserDefaults.standard.object(forKey: "douduo_live_fill_v1") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(fillScreen, forKey: "douduo_live_fill_v1") }
+    /// 铺满跟推荐视频共用同一个设置（DYVideoFit.preferenceKey）：一处开，处处开
+    @Published var fillScreen: Bool = DYVideoFit.storedFillWidth(in: .standard) {
+        didSet { if DYVideoFit.storedFillWidth(in: .standard) != fillScreen { DYVideoFit.setFillWidth(fillScreen, in: .standard) } }
     }
     @Published var entered = false
     /// 「发现更多」面板展开（在挑直播间）：不播任何直播，免得后台挂着一个还在出声
@@ -283,6 +284,13 @@ final class DYLiveModel: ObservableObject {
 
     init() {
         bind(vlc)
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let v = DYVideoFit.storedFillWidth(in: .standard)
+                if self.fillScreen != v { self.fillScreen = v }
+            }
+        }
         // 低电量模式 / 发热状态变了：马上按新方式重新安排下一间（两路同时播 ↔ 只截一帧）
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in

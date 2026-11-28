@@ -2579,7 +2579,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     private var moduleCircleLabel: some View {
         let ringOn = chromeMode.usesRail && tab != .live
-        // 有进度环时，玻璃圆缩进环里面（环内侧留 4pt）；没有环（直播）时保持原来的 50pt 圆。
+        // 有进度环时，玻璃圆缩进环里面（环内侧留 4pt）；没有环（直播）时跟胶囊、更多同宽。
         let glass: CGFloat = ringOn ? DDRailMetrics.entryDiameter - 8 : DDRailMetrics.entryDiameter
         return ZStack {
             Image(systemName: tab.symbol)
@@ -2829,7 +2829,7 @@ private struct DDRailProgressRing: View {
 }
 
 enum DDRailMetrics {
-    static let entryDiameter: CGFloat = 50
+    static let entryDiameter: CGFloat = DYRailCapsule.width
 }
 
 /// 按住 ≥ threshold 秒算「长按」，抬手前一直保持；不满 threshold 抬手算「单击」。
@@ -4335,7 +4335,7 @@ struct DYUpstreamVideoPage: View {
                         Image(systemName: "chevron.backward")
                             .font(.title2.weight(.medium))
                             .foregroundStyle(fg)
-                            .frame(width: 50, height: 50)
+                            .frame(width: DDRailMetrics.entryDiameter, height: DDRailMetrics.entryDiameter)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
