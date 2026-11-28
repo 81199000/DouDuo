@@ -3895,7 +3895,10 @@ struct DYForwardOfficialScreen: View {
         navigationGeneration = UUID(); readyForSend = false; bridgeFailed = false; opening?.cancel()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard webView.url?.lastPathComponent == expectedID else { return }
+        guard webView.url?.lastPathComponent == expectedID else {
+            DYLiveModel.log("DDFORWARD finish-mismatch url=\(webView.url?.path ?? "-") expected=\(expectedID.suffix(6))")
+            return
+        }
         lastRemoteRefresh = Date(); openPanel()
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail() }
@@ -3903,6 +3906,7 @@ struct DYForwardOfficialScreen: View {
         if (error as NSError).code != NSURLErrorCancelled { fail() }
     }
     private func fail() {
+        DYLiveModel.log("DDFORWARD web-fail url=\(web?.url?.path ?? "-")")
         readyForSend = false; bridgeFailed = true; loading = false
         message = contacts.isEmpty ? "官网加载失败，请关闭后重试" : "已显示朋友缓存，后台同步暂时失败"
     }
@@ -3922,27 +3926,46 @@ struct DYForwardOfficialScreen: View {
         loginRequired = false; bridgeFailed = false
         if !sending { message = nativeOnly && !contacts.isEmpty ? "已显示朋友缓存，后台同步变化" : nativeOnly ? "正在加载分享联系人…" : "正在打开抖音官方分享面板…" }
         let generation = navigationGeneration, account = accountScope, work = expectedID
+        DYLiveModel.log("DDFORWARD open-start work=\(work.suffix(6)) web=\(web != nil) inWindow=\(web?.window != nil) url=\(web?.url?.path ?? "-") scope=\(account.isEmpty ? "empty" : "ok") cache=\(DYPeopleCache.shared.scope == account)")
         opening = Task { [weak self] in
-            for _ in 0..<80 {
+            var lastState = ""
+            for round in 0..<80 {
                 guard !Task.isCancelled, let self, let web = self.web,
-                      self.navigationGeneration == generation, self.accountScope == account, self.expectedID == work else { return }
-                if let raw = try? await web.evaluateJavaScript(Self.openPanelJS) as? String,
+                      self.navigationGeneration == generation, self.accountScope == account, self.expectedID == work else {
+                    DYLiveModel.log("DDFORWARD open-abort round=\(round) cancelled=\(Task.isCancelled) web=\(self?.web != nil) gen=\(self?.navigationGeneration == generation) scope=\(self?.accountScope == account) work=\(self?.expectedID == work)")
+                    return
+                }
+                let t0 = CACurrentMediaTime()
+                let raw = try? await web.evaluateJavaScript(Self.openPanelJS) as? String
+                let ms = Int((CACurrentMediaTime() - t0) * 1000)
+                let state = raw.flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }?["state"] ?? "nil"
+                if state != lastState || ms > 1500 {
+                    DYLiveModel.log("DDFORWARD open-state round=\(round) state=\(state) jsMs=\(ms) url=\(web.url?.path ?? "-") inWindow=\(web.window != nil)")
+                    lastState = state
+                }
+                if let raw,
                    let data = raw.data(using: .utf8),
                    let response = try? JSONSerialization.jsonObject(with: data) as? [String: String],
                    let state = response["state"], state == "ready" || state == "login" {
                     guard !Task.isCancelled, self.navigationGeneration == generation, self.accountScope == account, self.expectedID == work else { return }
                     if self.nativeOnly {
                         if state == "login" {
+                            DYLiveModel.log("DDFORWARD native login-required")
                             self.readyForSend = false; self.loginRequired = true; self.loading = false
                             self.message = self.contacts.isEmpty ? "登录抖音后显示可转发的朋友" : "已显示朋友缓存，登录抖音后可转发"
                             return
                         }
-                        if let json = try? await web.callAsyncJavaScript("return JSON.stringify(window.__ddNativeForward.read(expected, true));", arguments: ["expected": work], contentWorld: .page) as? String,
-                           let bytes = json.data(using: .utf8), let snapshot = try? JSONDecoder().decode(Snapshot.self, from: bytes),
+                        let json = try? await web.callAsyncJavaScript("return JSON.stringify(window.__ddNativeForward.read(expected, true));", arguments: ["expected": work], contentWorld: .page) as? String
+                        let parsed = json.flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
+                        if parsed?.state != lastState {
+                            DYLiveModel.log("DDFORWARD read state=\(parsed?.state ?? (json == nil ? "js-nil" : "decode-fail")) items=\(parsed?.items.count ?? -1)")
+                            lastState = parsed?.state ?? "nil"
+                        }
+                        if let snapshot = parsed,
                            snapshot.state == "ready" || snapshot.state == "empty" {
                             guard !Task.isCancelled, self.navigationGeneration == generation, self.accountScope == account, self.expectedID == work else { return }
                             let cache = DYPeopleCache.shared
-                            guard cache.scope == account else { return }
+                            guard cache.scope == account else { DYLiveModel.log("DDFORWARD drop scope-mismatch"); return }
                             if snapshot.isDelta == true, let removed = snapshot.removed, !removed.isEmpty {
                                 let deleted = Set(removed)
                                 cache.mergeContacts(cache.contacts.filter { !deleted.contains($0.id) } + snapshot.items, scope: account, complete: true)

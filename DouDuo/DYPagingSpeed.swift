@@ -405,11 +405,12 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         if link != nil { DDAudioFloor.cancel("reconcile") }
         stop()
         DispatchQueue.main.async { [weak self] in
-            guard let self, let scroll = self.scroll, scroll.delegate === self,
-                  !scroll.isDragging, let id = self.currentID(),
-                  let index = self.ids().firstIndex(of: id) else { return }
-            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
-                y: CGFloat(index) * scroll.bounds.height - scroll.adjustedContentInset.top), animated: false)
+            guard let self, let scroll = self.scroll else { return }
+            let index = self.currentID().flatMap { self.ids().firstIndex(of: $0) }
+            let want = index.map { CGFloat($0) * scroll.bounds.height - scroll.adjustedContentInset.top }
+            DYLiveModel.log("DDROTATE pager size=\(Int(scroll.bounds.width))x\(Int(scroll.bounds.height)) content=\(Int(scroll.contentSize.height)) off=\(Int(scroll.contentOffset.y)) want=\(want.map { String(Int($0)) } ?? "-") owner=\(scroll.delegate === self) drag=\(scroll.isDragging)")
+            guard scroll.delegate === self, !scroll.isDragging, let want else { return }
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: want), animated: false)
         }
     }
     func snapToCurrent() {

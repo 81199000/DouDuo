@@ -2508,8 +2508,19 @@ final class PlayerUIView: UIView {
 
     /// 自适应（仅同向时）：竖屏看竖屏铺满宽度；横屏看横屏铺满高度。竖屏看横屏保持原样。
     /// presentationSize 要等 readyToPlay 才有值，所以 layoutSubviews + KVO 都刷一次。
+    private var lastLoggedSize = CGSize.zero
     override func layoutSubviews() {
         super.layoutSubviews()
+        if bounds.size != lastLoggedSize, lastLoggedSize != .zero, window != nil {
+            let from = lastLoggedSize, layer = playerLayer, p = layer.player
+            DYLiveModel.log("DDROTATE video from=\(Int(from.width))x\(Int(from.height)) to=\(Int(bounds.width))x\(Int(bounds.height)) player=\(p != nil) detached=\(detached != nil) ready=\(layer.isReadyForDisplay) rate=\(p?.rate ?? -1) status=\(p?.currentItem?.status.rawValue ?? -1) hidden=\(isHidden) alpha=\(String(format: "%.2f", alpha))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self else { return }
+                let l = self.playerLayer
+                DYLiveModel.log("DDROTATE video+1s size=\(Int(self.bounds.width))x\(Int(self.bounds.height)) player=\(l.player != nil) ready=\(l.isReadyForDisplay) rate=\(l.player?.rate ?? -1) inWindow=\(self.window != nil) hidden=\(self.isHidden) alpha=\(String(format: "%.2f", self.alpha)) layerHidden=\(l.isHidden) layerOpacity=\(l.opacity)")
+            }
+        }
+        lastLoggedSize = bounds.size
         applyGravity()
     }
     private var sizeObs: NSKeyValueObservation?
