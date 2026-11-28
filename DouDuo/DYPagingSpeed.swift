@@ -414,6 +414,7 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         stop()
         realignGeneration &+= 1
         let gen = realignGeneration
+        realign(tag: "sync")
         for delay in [0.0, 0.05, 0.15, 0.3, 0.5, 0.8] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, gen == self.realignGeneration else { return }
