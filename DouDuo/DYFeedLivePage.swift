@@ -171,7 +171,7 @@ struct DYFeedLivePage: View {
         DYRailColumn(slots: [
             DYRailSlot(id: "douyin.like", icon: "heart", text: liveLikes.map(DYFormat.count) ?? "", tint: fg, label: "本场点赞", reservesText: true, action: enter),
             DYRailSlot(id: "douyin.comments", icon: "person.2", text: liveViewers ?? live.viewers, tint: fg, label: "在看人数", reservesText: true, iconScale: 0.78, action: enter),
-            DYRailSlot(id: "douyin.collect", icon: "eye", text: liveTotal ?? "", tint: fg, label: "本场看过", reservesText: true, action: enter),
+            DYRailSlot(id: "douyin.collect", icon: "eye", text: liveTotal ?? "", tint: fg, label: "本场看过", reservesText: true, iconScale: 0.8, action: enter),
             DYRailSlot.fit(fill: fillWidth, tint: fg) { fillWidth.toggle() },
         ], tint: fg, moreID: "douyin.feed.live.more") {
             Button("进入直播间", systemImage: "dot.radiowaves.left.and.right") { enter() }

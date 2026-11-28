@@ -37,8 +37,8 @@ struct DYRailCapsule: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var hSize
     static let columnWidth: CGFloat = 54
-    /// 同 GuoDuo：外屏内屏一律 48，开合屏不变
-    static let width: CGFloat = 48
+    /// 同 GuoDuo：外屏内屏一律 44（量 GuoDuo 推荐页截图：胶囊、更多都是 44pt，图标 26pt），开合屏不变
+    static let width: CGFloat = 44
     static func width(_ hSize: UserInterfaceSizeClass?) -> CGFloat { width }
 
     private var railWidth: CGFloat { Self.width(hSize) }
