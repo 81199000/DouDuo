@@ -43,6 +43,7 @@ final class DYAmbientFrameView: UIView {
     private let imageView = UIImageView()
     private let dimView = UIView()
     private let mirrors = (0..<2).map { _ in DYAmbientMirror() }
+    private let spread = CAGradientLayer()
     private var videoAspect: CGFloat = 0
     private var lastFrame: CIImage?
     private var shown = false
@@ -70,6 +71,7 @@ final class DYAmbientFrameView: UIView {
         addSubview(imageView)
         addSubview(dimView)
         for m in mirrors { m.alpha = 0; addSubview(m) }
+        imageView.layer.mask = spread
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { link?.invalidate(); attachedItem?.remove(output) }
@@ -90,11 +92,35 @@ final class DYAmbientFrameView: UIView {
                       width: fitted.width, height: fitted.height)
     }
 
+    private func layoutSpread(_ v: CGRect, horizontal: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spread.frame = imageView.bounds
+        let full = UIColor.white.cgColor, none = UIColor(white: 1, alpha: 0).cgColor
+        if horizontal {
+            spread.startPoint = CGPoint(x: 0, y: 0.5); spread.endPoint = CGPoint(x: 1, y: 0.5)
+            let a = v.minX / max(bounds.width, 1), b = v.maxX / max(bounds.width, 1)
+            spread.locations = [0, NSNumber(value: Double(a)), NSNumber(value: Double(b)), 1]
+        } else {
+            spread.startPoint = CGPoint(x: 0.5, y: 0); spread.endPoint = CGPoint(x: 0.5, y: 1)
+            let a = v.minY / max(bounds.height, 1), b = v.maxY / max(bounds.height, 1)
+            spread.locations = [0, NSNumber(value: Double(a)), NSNumber(value: Double(b)), 1]
+        }
+        spread.colors = [none, full, full, none]
+        CATransaction.commit()
+    }
+
     private func layoutMirrors() {
-        guard let v = videoRect else { for m in mirrors { m.isHidden = true }; return }
+        guard let v = videoRect else {
+            for m in mirrors { m.isHidden = true }
+            spread.frame = imageView.bounds; spread.colors = [UIColor.white.cgColor, UIColor.white.cgColor]
+            return
+        }
         let horizontal = v.minX > 2 || bounds.maxX - v.maxX > 2
         let vertical = v.minY > 2 || bounds.maxY - v.maxY > 2
-        if horizontal && !(vertical && (bounds.height - v.height) > (bounds.width - v.width)) {
+        let sideways = horizontal && !(vertical && (bounds.height - v.height) > (bounds.width - v.width))
+        layoutSpread(v, horizontal: sideways)
+        if sideways {
             mirrors[0].place(.left, video: v, gap: CGRect(x: 0, y: v.minY, width: v.minX, height: v.height))
             mirrors[1].place(.right, video: v, gap: CGRect(x: v.maxX, y: v.minY, width: bounds.maxX - v.maxX, height: v.height))
         } else if vertical {
@@ -178,7 +204,7 @@ final class DYAmbientFrameView: UIView {
             let glow = base.clampedToExtent().applyingGaussianBlur(sigma: 4).cropped(to: base.extent)
                 .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.8])
             let mirror = base.clampedToExtent().applyingGaussianBlur(sigma: 3.2).cropped(to: base.extent)
-                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1.7])
+                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1.3])
                 .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.05])
             let cg = Self.ci.createCGImage(glow, from: base.extent)
             let mg = Self.ci.createCGImage(mirror, from: base.extent)
