@@ -1740,6 +1740,7 @@ private struct DYFeedHostFrameKey: PreferenceKey {
 
 extension EnvironmentValues {
     @Entry var duoSystemBars = false
+    @Entry var dyClassicBottomBar: CGFloat = 0
     @Entry var dyOfflineVideoPlayback: DYOfflinePlaybackContext? = nil
     /// 全屏播放器打开时的遮罩层级（见 DDPlayback.coverLevels）；首页为 0
     @Entry var ddCoverLevel = 0
@@ -2730,12 +2731,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                             Button("打开网页版") { web = DYWebTarget(url: DouyinWeb.home) }
                                 .buttonStyle(.bordered)
                         }
+                        DYHashtagFilterButton(tags: []).buttonStyle(.bordered)
                     } else {
                         ProgressView().tint(.primary)
-                        Text(bridge.ready ? "加载推荐…" : "连接抖音…").font(.footnote)
-                            .foregroundStyle(Color.secondary)
                     }
-                    DYHashtagFilterButton(tags: []).buttonStyle(.bordered)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2954,7 +2953,7 @@ struct DYClassicChannelDrag: Equatable {
     var authorEdge: Bool
 
     /// 只给经典模式用。枚举本身仍是关注、推荐、直播，避免改到简洁和极简。
-    static let order: [DYTab] = [.live, .follow, .recommend]
+    static let order: [DYTab] = [.follow, .live, .recommend]
 
     static func update(tab: DYTab, translation: CGFloat, width: CGFloat, order: [DYTab] = DYClassicChannelDrag.order) -> DYClassicChannelDrag {
         let width = max(width, 1)
@@ -3531,13 +3530,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                         .environment(\.duoInlineVideoNavigation, sidePanelOpen || hidesCommentStatus)
                         .environment(\.duoVisibleVideo, $visibleVideo)
                         .environment(\.duoCleanScreen, cleanScreen)
-                        .overlayPreferenceValue(DYActiveVideoActionsKey.self) { actions in
-                            DYNativeVideoActions(actions: hidesVideoChrome ? nil : actions,
-                                                 isClean: cleanScreen,
-                                                 onToggleClean: { cleanScreen.toggle() },
-                                                 inlineTopInset: headerTopInset)
-                                .id(horizontalCommentStatus || hidesCommentStatus)
-                        }
+                        .environment(\.dyClassicBottomBar, hidesVideoChrome || cleanScreen ? 0 : DYClassicBottomBarHeight)
                         // Non-folding devices use the custom header. An empty native
                         // navigation bar would intercept its taps and cover Search.
                         .toolbarVisibility(liveRoomOpen || !DYDuoMetrics.isDuoHardware ? .hidden : .visible, for: .navigationBar)
@@ -3548,7 +3541,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                         // Hide the underlying native selector for compact
                         // sheets too, so dismissing comments does not restore
                         // a previously expanded tab picker over the video rail.
-                        .modifier(DYSystemTabBar(hidden: hidesVideoChrome || cleanScreen))
+                        .modifier(DYSystemTabBar(hidden: hidesVideoChrome, owner: .home))
                         .modifier(DYCommentBarPolicy(hidesStatus: hidesCommentStatus,
                                                      usesHorizontalStatus: horizontalCommentStatus))
                 }
@@ -3559,6 +3552,18 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             forwardedChat = receipt
             mainTab = .messages
         })
+        .overlay(alignment: .bottom) {
+            if !DYClassicBarState.shared.hidden.contains(mainTab) {
+                DYClassicBottomBarHost(tab: mainTab, unread: noticeUnread, immersive: cleanScreen && mainTab == .home,
+                                   onSelect: { target in
+                                       mainTab = target
+                                   },
+                                   onImmersive: {
+                                       if mainTab != .home { mainTab = .home }
+                                       cleanScreen.toggle()
+                                   }) { moreExtrasMenu }
+            }
+        }
         // Only the tab selector inherits this accent. Every tab restores the
         // existing default tint; explicitly styled buttons keep their colors.
         .tint(theme.accent.color(for: scheme))
@@ -3809,27 +3814,12 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             GeometryReader { header in
                 let headerInsets = compactDuoHeader && showComments ? compactHeaderInsets : insets
                 // This is a sibling of the pager, never a child of a video page.
-                ZStack {
-                    HStack {
-                        DYVideoMoreMenu(extras: AnyView(moreExtrasMenu))
-                        Spacer(minLength: 0)
-                        if !innerPortrait { headerSearch }
-                    }
-                    if innerPortrait {
-                        // Leave the system controls at the trailing edge and keep the tabs centered.
-                        HStack(spacing: 8) {
-                            Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
-                            topBar
-                            headerSearch
-                        }
-                    } else {
-                        topBar.offset(x: titleCentersOnScreen ? (headerInsets.trailing - headerInsets.leading) / 2 : 0)
-                    }
-                }
+                topBar
+                    .frame(maxWidth: 440)
+                    .frame(maxWidth: .infinity)
                 .buttonStyle(.plain)
                 .foregroundStyle(.white)
-                .padding(.leading, 8 + (sidePanelOpen && !compactDuoHeader ? 0 : headerInsets.leading))
-                .padding(.trailing, 8 + (sidePanelOpen && !compactDuoHeader ? 0 : max(headerInsets.trailing,
+                .padding(.horizontal, 8 + (sidePanelOpen && !compactDuoHeader ? 0 : max(headerInsets.leading, headerInsets.trailing,
                     hingeClosed && !showComments ? DYDuoMetrics.trailingOcclusionInset(header,
                         pane: CGRect(x: 0, y: 0, width: header.size.width, height: 96)) : 0)))
                 // The adjacent pane owns the horizontal status bar in landscape.
@@ -3888,7 +3878,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
 
     /// 保留原版频道切换；两侧操作及安全区由系统导航栏管理。
     private var topBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 0) {
             ForEach(DYClassicChannelDrag.order, id: \.self) { channel in
                 Button { tapChannel(channel) } label: {
                     VStack(spacing: 3) {
@@ -3897,15 +3887,17 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                         Capsule().fill(.white).frame(width: 16, height: 3)
                             .opacity(tab == channel ? 1 : 0)
                     }
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                     .accessibilityIdentifier("douyin.channel.\(channel == .follow ? "follow" : channel == .recommend ? "recommend" : "live")")
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
                 .accessibilityValue(channel == .recommend && refreshing ? "正在刷新" : tab == channel ? "已选择" : "")
                 .accessibilityHint(channel == .recommend && tab == .recommend ? "再次点击刷新推荐" : "切换频道")
             }
+            headerSearch.frame(maxWidth: .infinity)
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("douduo.feed")) } action: { topChrome = $0 }
         .themeShadow(.mediaLabel)
     }
@@ -3959,12 +3951,10 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                             Button("打开网页版") { web = DYWebTarget(url: DouyinWeb.home) }
                                 .buttonStyle(.bordered)
                         }
+                        DYHashtagFilterButton(tags: []).buttonStyle(.bordered)
                     } else {
                         ProgressView().tint(.primary)
-                        Text(bridge.ready ? "加载推荐…" : "连接抖音…").font(.footnote)
-                            .foregroundStyle(Color.secondary)
                     }
-                    DYHashtagFilterButton(tags: []).buttonStyle(.bordered)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -4471,6 +4461,7 @@ struct DYClassicVideoPage: View {
     @Environment(\.duoCleanScreen) private var cleanScreen
     @Environment(\.duoSystemBars) private var systemBars
     @Environment(\.toolbarVerticalEdge) private var verticalBarEdge
+    @Environment(\.dyClassicBottomBar) private var bottomBar
     @Environment(\.duoInlineVideoNavigation) private var inlineNavigation
     @Environment(\.dyStacksLandscapeComments) private var stacksLandscapeComments
     @Environment(\.dyHingeClosed) private var hingeClosed
@@ -4479,7 +4470,7 @@ struct DYClassicVideoPage: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     private var lowersActionRail: Bool {
-        systemBars && ((stacksLandscapeComments && !hingeClosed)
+        bottomBar > 0 || systemBars && ((stacksLandscapeComments && !hingeClosed)
             || (!DYDuoMetrics.isDuoHardware && vSize == .regular))
     }
     private var railWidth: CGFloat { hSize == .compact ? 50 : 54 }
@@ -4497,7 +4488,7 @@ struct DYClassicVideoPage: View {
         max(insets.trailing, videoWindow?.safeAreaInsets.right ?? 0)
     }
     private var actionRailTrailingPadding: CGFloat {
-        guard !inlineNavigation else { return chromeSidePadding }
+        guard !inlineNavigation, bottomBar == 0 else { return chromeSidePadding }
         // Follow the runtime system column, including the existing optical inset
         // used by Duo chrome. The column midpoint includes the outer side margin.
         return max(chromeSidePadding, systemColumnInset / 2 - railWidth / 2
@@ -4507,14 +4498,16 @@ struct DYClassicVideoPage: View {
         // A vertical system toolbar already occupies the side column. After
         // rotation NavigationStack can retain its previous bottom-bar inset;
         // only the physical home-indicator inset belongs below this video.
-        systemBars && verticalBarEdge != nil ? DYDuoMetrics.windowBottomInset : insets.bottom
+        bottomBar > 0 ? bottomBar + 4
+            : systemBars && verticalBarEdge != nil ? DYDuoMetrics.windowBottomInset : insets.bottom
     }
     private var contentInsets: EdgeInsets {
         guard systemBars else { return EdgeInsets() }
         let left = DYDuoMetrics.windowLeftInset   // 缓存值，body 里别同步问窗口（AttributeGraph 环）
         // The 24 pt edge tuck is for the trailing Duo column. Restore the
         // complete system bottom inset when tabs become horizontal in portrait.
-        let bottom = verticalBarEdge == nil && !inlineNavigation ? min(insets.bottom, 24) : 0
+        let bottom = bottomBar > 0 ? 0 : verticalBarEdge == nil && !inlineNavigation ? min(insets.bottom, 24) : 0
+        if bottomBar > 0 { return EdgeInsets(top: 0, leading: max(insets.leading, left), bottom: 0, trailing: 0) }
         return EdgeInsets(top: 0, leading: max(insets.leading, left),
                           bottom: bottom, trailing: inlineNavigation ? 0 : max(systemColumnInset, railWidth + chromeSidePadding))
     }
@@ -4599,7 +4592,7 @@ struct DYClassicVideoPage: View {
                 let url = usesOfflineFile ? source : (DYVideoCache.localURL(item.id) ?? source)
                 // 复用播放器：左右切换作者/关注、双击点赞、分区长按、竖滑切视频、底部拖动进度及 VLC 兜底
                 PlayerPage.external(id: item.id, title: item.desc, url: url, durationSec: item.duration,
-                                    isActive: isCurrent, topInset: insets.top, bottomInset: mediaBottomInset,
+                                    isActive: isCurrent, topInset: insets.top, bottomInset: mediaBottomInset + (bottomBar > 0 ? 14 : 0),
                                     resumePosition: resume, compactChrome: true,
                                     preparedPlayer: usesOfflineFile ? nil : { preloader.take(item.id) },
                                     returnPlayer: usesOfflineFile ? nil : { preloader.giveBack(item.id, $0) },
@@ -4655,13 +4648,16 @@ struct DYClassicVideoPage: View {
 
             if !cleanScreen && !inlineCommentVisible {
                 info(fg)
+                    .frame(maxWidth: bottomBar > 0 ? 560 : .infinity, alignment: .leading)
+                    .padding(.trailing, bottomBar > 0 ? railWidth + chromeSidePadding * 2 : 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, chromeSidePadding)
                     .padding(contentInsets)
-                    .padding(.bottom, DYDuoMetrics.mediaBottomPadding(mediaBottomInset) + (item.images.isEmpty ? 16 * ui : 16))
+                    .padding(.bottom, DYDuoMetrics.mediaBottomPadding(mediaBottomInset) + (item.images.isEmpty ? 16 * ui : 16) + (bottomBar > 0 ? 14 : 0))
             }
         }
         .overlay(alignment: .trailing) {
-            if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil) {
+            if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
                 let rail = actionCapsule(fg)
                     .modifier(DYRailReservedNudge())
                     .padding(.trailing, actionRailTrailingPadding)
@@ -4670,7 +4666,7 @@ struct DYClassicVideoPage: View {
                         let viewportBottom = viewport.frame(in: .global).maxY
                         let windowBottom = videoWindow?.bounds.maxY ?? viewportBottom
                         // Keep the rail beside the description and clear of the home dock.
-                        let bottomPadding = max(0, viewportBottom - windowBottom + 96)
+                        let bottomPadding = max(0, viewportBottom - windowBottom + 96) + bottomBar
                         rail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.bottom, bottomPadding)
                     }
@@ -4773,7 +4769,7 @@ struct DYClassicVideoPage: View {
     private var authorButton: some View {
         DYAuthorAvatarControl(image: authorImage, name: item.author.name,
                               onAuthor: guardedAuthor, follow: followBadge)
-            .frame(width: railWidth)
+            .frame(width: DYRailCapsule.width)
     }
 
     private var followBadge: AnyView? {
@@ -4802,10 +4798,10 @@ struct DYClassicVideoPage: View {
 
     private func actionCapsule(_ foreground: Color) -> some View {
         actions(foreground)
-            .frame(width: railWidth)
-            .padding(.vertical, 7)
-            .glassEffect(.regular, in: .capsule)
-            .environment(\.colorScheme, .dark)
+            .padding(.vertical, 8)
+            .frame(width: DYRailCapsule.width)
+            .ddMediaGlassCapsule()
+            .frame(width: DYRailCapsule.columnWidth)
             .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
     }
 
@@ -4840,7 +4836,7 @@ struct DYClassicVideoPage: View {
     /// One set of actions for the current work. Home hosts it above the native
     /// tab selector; standalone work players retain their per-page controls.
     private func actions(_ fg: Color) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: theme.media.actionItemSpacing) {
             authorButton
             railItem(liked ? "heart.fill" : "heart", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
                      tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", onLike)
@@ -4861,17 +4857,16 @@ struct DYClassicVideoPage: View {
         Button(action: { if !boost.blocksTap { act() } }) {
             VStack(spacing: 2) {
                 Image(systemName: icon)
-                    .resizable().scaledToFit()
-                    .frame(width: 27, height: 27)
+                    .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
                     .foregroundStyle(tint)
-                    .frame(height: 30)
+                    .frame(width: 34, height: 34)
                 if !text.isEmpty {
                     Text(text).font(.caption2.weight(.medium)).monospacedDigit()
                         .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
-            .frame(width: railWidth, height: text.isEmpty ? 44 : 46)
+            .frame(width: DYRailCapsule.width, height: text.isEmpty ? 36 : 50, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
