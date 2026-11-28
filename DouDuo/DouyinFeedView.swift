@@ -3554,9 +3554,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         })
         .overlay(alignment: .bottom) {
             if !DYClassicBarState.shared.hidden.contains(mainTab) {
-                DYClassicBottomBar(tab: mainTab, unread: noticeUnread, immersive: cleanScreen && mainTab == .home,
+                DYClassicBottomBarHost(tab: mainTab, unread: noticeUnread, immersive: cleanScreen && mainTab == .home,
                                    onSelect: { target in
-                                       if target == .home && mainTab == .home { tapChannel(.recommend) }
                                        mainTab = target
                                    },
                                    onImmersive: {
@@ -4489,7 +4488,7 @@ struct DYClassicVideoPage: View {
         max(insets.trailing, videoWindow?.safeAreaInsets.right ?? 0)
     }
     private var actionRailTrailingPadding: CGFloat {
-        guard !inlineNavigation else { return chromeSidePadding }
+        guard !inlineNavigation, bottomBar == 0 else { return chromeSidePadding }
         // Follow the runtime system column, including the existing optical inset
         // used by Duo chrome. The column midpoint includes the outer side margin.
         return max(chromeSidePadding, systemColumnInset / 2 - railWidth / 2
@@ -4508,6 +4507,7 @@ struct DYClassicVideoPage: View {
         // The 24 pt edge tuck is for the trailing Duo column. Restore the
         // complete system bottom inset when tabs become horizontal in portrait.
         let bottom = bottomBar > 0 ? 0 : verticalBarEdge == nil && !inlineNavigation ? min(insets.bottom, 24) : 0
+        if bottomBar > 0 { return EdgeInsets(top: 0, leading: max(insets.leading, left), bottom: 0, trailing: 0) }
         return EdgeInsets(top: 0, leading: max(insets.leading, left),
                           bottom: bottom, trailing: inlineNavigation ? 0 : max(systemColumnInset, railWidth + chromeSidePadding))
     }
@@ -4592,7 +4592,7 @@ struct DYClassicVideoPage: View {
                 let url = usesOfflineFile ? source : (DYVideoCache.localURL(item.id) ?? source)
                 // 复用播放器：左右切换作者/关注、双击点赞、分区长按、竖滑切视频、底部拖动进度及 VLC 兜底
                 PlayerPage.external(id: item.id, title: item.desc, url: url, durationSec: item.duration,
-                                    isActive: isCurrent, topInset: insets.top, bottomInset: mediaBottomInset,
+                                    isActive: isCurrent, topInset: insets.top, bottomInset: mediaBottomInset + (bottomBar > 0 ? 14 : 0),
                                     resumePosition: resume, compactChrome: true,
                                     preparedPlayer: usesOfflineFile ? nil : { preloader.take(item.id) },
                                     returnPlayer: usesOfflineFile ? nil : { preloader.giveBack(item.id, $0) },
@@ -4648,9 +4648,12 @@ struct DYClassicVideoPage: View {
 
             if !cleanScreen && !inlineCommentVisible {
                 info(fg)
+                    .frame(maxWidth: bottomBar > 0 ? 560 : .infinity, alignment: .leading)
+                    .padding(.trailing, bottomBar > 0 ? railWidth + chromeSidePadding * 2 : 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, chromeSidePadding)
                     .padding(contentInsets)
-                    .padding(.bottom, DYDuoMetrics.mediaBottomPadding(mediaBottomInset) + (item.images.isEmpty ? 16 * ui : 16))
+                    .padding(.bottom, DYDuoMetrics.mediaBottomPadding(mediaBottomInset) + (item.images.isEmpty ? 16 * ui : 16) + (bottomBar > 0 ? 14 : 0))
             }
         }
         .overlay(alignment: .trailing) {
@@ -4663,7 +4666,7 @@ struct DYClassicVideoPage: View {
                         let viewportBottom = viewport.frame(in: .global).maxY
                         let windowBottom = videoWindow?.bounds.maxY ?? viewportBottom
                         // Keep the rail beside the description and clear of the home dock.
-                        let bottomPadding = max(0, viewportBottom - windowBottom + 96) + bottomBar
+                        let bottomPadding = max(0, viewportBottom - windowBottom + 96) + bottomBar + (bottomBar > 0 ? 90 : 0)
                         rail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.bottom, bottomPadding)
                     }

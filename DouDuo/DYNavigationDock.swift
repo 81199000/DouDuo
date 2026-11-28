@@ -156,11 +156,13 @@ struct DYClassicBottomBar<More: View>: View {
         }
         .frame(height: Self.height)
         .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity)
+        .ignoresSafeArea(.container, edges: .horizontal)
         .background {
             if immersive {
                 Color.clear
             } else if overVideo {
-                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                Color.black.opacity(0.88)
                     .ignoresSafeArea(edges: .bottom)
             } else {
                 Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom)
@@ -479,5 +481,26 @@ struct DYAuthorFollowMark: View {
         .overlay {
             if busy { ProgressView().controlSize(.mini).tint(.white) }
         }
+    }
+}
+
+@available(iOS 27.1, *)
+struct DYClassicBottomBarHost<More: View>: View {
+    let tab: DYMainTab
+    let unread: Int
+    let immersive: Bool
+    let onSelect: (DYMainTab) -> Void
+    let onImmersive: () -> Void
+    @ViewBuilder let more: () -> More
+    var body: some View {
+        GeometryReader { g in
+            DYClassicBottomBar(tab: tab, unread: unread, immersive: immersive, onSelect: onSelect,
+                               onImmersive: onImmersive, more: more)
+                .padding(.leading, g.safeAreaInsets.leading)
+                .frame(width: g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing)
+                .offset(x: -g.safeAreaInsets.leading)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .frame(height: DYClassicBottomBarHeight)
     }
 }
