@@ -11,12 +11,14 @@ struct DYRailSlot {
     var label: String? = nil
     /// 这一格固定留出数字那一行（数字还没拿到时高度也不变，胶囊不跳）
     var reservesText = false
+    /// 图标相对标准字号的比例（宽图标如双人头要小一点才和心形视觉一样大）
+    var iconScale: CGFloat = 1
     let action: () -> Void
 
     init(id: String, icon: String, text: String = "", tint: Color, label: String? = nil, reservesText: Bool = false,
-         action: @escaping () -> Void) {
+         iconScale: CGFloat = 1, action: @escaping () -> Void) {
         self.id = id; glyph = .symbol(icon); self.text = text; self.tint = tint; self.label = label
-        self.reservesText = reservesText; self.action = action
+        self.reservesText = reservesText; self.iconScale = iconScale; self.action = action
     }
     init(id: String, glyph: Glyph, text: String = "", tint: Color, label: String? = nil, action: @escaping () -> Void) {
         self.id = id; self.glyph = glyph; self.text = text; self.tint = tint; self.label = label; self.action = action
@@ -35,8 +37,10 @@ struct DYRailCapsule: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var hSize
     static let columnWidth: CGFloat = 54
+    /// 同 GuoDuo：外屏 48（实测系统标签栏胶囊宽），展开 54
+    static func width(_ hSize: UserInterfaceSizeClass?) -> CGFloat { hSize == .compact ? 48 : 54 }
 
-    private var railWidth: CGFloat { hSize == .compact ? 50 : 54 }
+    private var railWidth: CGFloat { Self.width(hSize) }
 
     var body: some View {
         VStack(spacing: theme.media.actionItemSpacing) {
@@ -60,7 +64,7 @@ struct DYRailCapsule: View {
                             .frame(width: theme.media.actionGlyphSize, height: theme.media.actionGlyphSize)
                     case .symbol(let name):
                         Image(systemName: name)
-                            .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
+                            .font(.system(size: theme.media.actionGlyphSize * slot.iconScale, weight: .regular, design: .rounded))
                             .foregroundStyle(slot.tint)
                     }
                 }
@@ -95,11 +99,13 @@ private struct DYRailSlotLabel: ViewModifier {
 struct DYRailMoreLabel: View {
     let tint: Color
     @Environment(\.appTheme) private var theme
+    @Environment(\.horizontalSizeClass) private var hSize
     var body: some View {
+        let d = DYRailCapsule.width(hSize)
         Image(systemName: "ellipsis")
             .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
             .foregroundStyle(tint)
-            .frame(width: 50, height: 50)
+            .frame(width: d, height: d)
             .contentShape(Circle())
             .ddMediaGlassCircle()
             .frame(width: DYRailCapsule.columnWidth)

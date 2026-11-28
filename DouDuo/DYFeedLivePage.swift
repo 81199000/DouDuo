@@ -169,7 +169,7 @@ struct DYFeedLivePage: View {
     private var railActions: some View {
         DYRailColumn(slots: [
             DYRailSlot(id: "douyin.like", icon: "heart", text: liveLikes.map(DYFormat.count) ?? "", tint: fg, label: "本场点赞", reservesText: true, action: enter),
-            DYRailSlot(id: "douyin.comments", icon: "person.2", text: liveViewers ?? live.viewers, tint: fg, label: "在看人数", reservesText: true, action: enter),
+            DYRailSlot(id: "douyin.comments", icon: "person.2", text: liveViewers ?? live.viewers, tint: fg, label: "在看人数", reservesText: true, iconScale: 0.78, action: enter),
             DYRailSlot(id: "douyin.collect", icon: "star", text: DYFormat.count(item.stats.collect), tint: fg, label: "收藏", reservesText: true, action: enter),
             DYRailSlot.fit(fill: fillWidth, tint: fg) { fillWidth.toggle() },
         ], tint: fg, moreID: "douyin.feed.live.more") {

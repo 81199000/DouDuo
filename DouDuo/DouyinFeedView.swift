@@ -2544,10 +2544,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             DYRailSlot(id: "douyin.live.rail.recommend", icon: DYTab.recommend.symbol, text: "推荐", tint: fg, label: "推荐") {
                 tapChannel(.recommend, switchTab: selectTab)
             },
-            DYRailSlot(id: "douyin.live.rail.follow", icon: "person.2", text: "我的关注", tint: fg, label: "我的关注") {
+            DYRailSlot(id: "douyin.live.rail.follow", icon: "person.2", text: "关注", tint: fg, label: "关注", iconScale: 0.78) {
                 queueLiveModule(.followedLive)
             },
-            DYRailSlot(id: "douyin.live.rail.discover", icon: "square.grid.2x2", text: "发现更多", tint: fg, label: "发现更多") {
+            DYRailSlot(id: "douyin.live.rail.discover", icon: "square.grid.2x2", text: "发现", tint: fg, label: "发现") {
                 queueLiveModule(.discover)
             },
             DYRailSlot.fit(fill: live.fillScreen, tint: fg, id: "douyin.live.rail.fill") {
