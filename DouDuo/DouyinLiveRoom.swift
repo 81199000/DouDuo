@@ -1561,6 +1561,7 @@ struct DYLiveFeed: View {
     @State private var viewportMinY: CGFloat = 0
     @State private var viewportMaxY: CGFloat = 0
     @AppStorage("douyin_danmaku_v1") private var danmakuOn = true
+    @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     /// 系统只通过 onHingeChange 给出开合。没收到回调前保持不支持，继续整屏。
     @State private var hingeStatus: DYLiveHingeStatus = .unsupported
     @State private var layoutMemory = DYLiveAdaptiveMemory.empty
@@ -1600,8 +1601,17 @@ struct DYLiveFeed: View {
                     safeTop: inset(geo.safeAreaInsets.top, screenInsets.top))
                 : shown.video
             ZStack {
-                (shown.layout == .existing ? Color.ddBackground : Color.black)
-                DYLiveVideoHost(controller: model.vlc, view: model.videoView, fillWidth: fillWidth, letterbox: shown.layout == .existing ? nil : .black)
+                (shown.layout == .existing && model.rooms.isEmpty ? Color.ddBackground : Color.black)
+                if shown.layout == .existing, ambientLevel > 0 {
+                    DYLiveAmbientBackdrop(controller: model.vlc, active: active && model.currentID != nil,
+                                          dim: DYVideoAmbient.dim, fillWidth: fillWidth)
+                        .frame(width: videoFrame.width, height: videoFrame.height)
+                        .position(x: videoFrame.midX, y: videoFrame.midY)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("live.ambient")
+                }
+                DYLiveVideoHost(controller: model.vlc, view: model.videoView, fillWidth: fillWidth,
+                                letterbox: shown.layout == .existing ? (ambientLevel > 0 ? .clear : .black) : .black)
                     .frame(width: videoFrame.width, height: videoFrame.height)
                     .position(x: videoFrame.midX, y: videoFrame.midY)
                     .modifier(DYClosedPortraitAlignment(viewport: videoFrame.size,
@@ -2491,14 +2501,20 @@ private struct DYLiveRoomPage: View {
                         // 视频画面区出画前保持纯黑，不随亮色外观变白
                         Color.black
                         // 省电预加载截到的真实画面优先（划的过程中、现连出画前都垫着它），没有才用封面
-                        if let frame = model.previewFrame(for: room.id) {
-                            Image(uiImage: frame).resizable().aspectRatio(contentMode: room.portrait ? .fill : .fit)
-                                .frame(width: geo.size.width, height: geo.size.height).clipped()
-                        } else if let cover = room.cover, let url = URL(string: cover) {
-                            CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: room.portrait ? .fill : .fit) }
-                                placeholder: { Color.black }
-                                .frame(width: geo.size.width, height: geo.size.height).clipped()
+                        let frame = model.previewFrame(for: room.id)
+                        let fills = model.fillScreen && room.portrait == (geo.size.height >= geo.size.width)
+                        let aspect = frame.map { $0.size.width / max($0.size.height, 1) } ?? (room.portrait ? 9.0 / 16 : 16.0 / 9)
+                        Group {
+                            if let frame {
+                                Image(uiImage: frame).resizable().aspectRatio(contentMode: fills ? .fill : .fit)
+                                    .frame(width: geo.size.width, height: geo.size.height).clipped()
+                            } else if let cover = room.cover, let url = URL(string: cover) {
+                                CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: fills ? .fill : .fit) }
+                                    placeholder: { Color.black }
+                                    .frame(width: geo.size.width, height: geo.size.height).clipped()
+                            }
                         }
+                        .modifier(DYClosedPortraitAlignment(viewport: geo.size, videoAspect: aspect, fills: fills))
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
                     .allowsHitTesting(false)

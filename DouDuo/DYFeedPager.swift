@@ -43,6 +43,7 @@ struct DYFeedPager<Page: View>: View {
             .scrollBounceBehavior(.always)
             .ignoresSafeArea()
         }
+        .background(Color.black.ignoresSafeArea())
         .ignoresSafeArea()
         .simultaneousGesture(DragGesture(minimumDistance: 8)
             .onChanged { value in
