@@ -196,7 +196,7 @@ struct DYClassicBottomBar<More: View>: View {
                             .frame(minWidth: 17, minHeight: 17)
                             .background(Capsule().fill(theme.status.danger.color(for: scheme)))
                             .fixedSize()
-                            .offset(x: 21, y: -9)
+                            .offset(x: 12, y: -8)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: Self.height)
