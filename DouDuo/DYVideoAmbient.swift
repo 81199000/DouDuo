@@ -177,8 +177,8 @@ final class DYAmbientFrameView: UIView {
             let base = smoothed ?? small
             let glow = base.clampedToExtent().applyingGaussianBlur(sigma: 4).cropped(to: base.extent)
                 .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.8])
-            let mirror = base.clampedToExtent().applyingGaussianBlur(sigma: 1.6).cropped(to: base.extent)
-                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1.4])
+            let mirror = base.clampedToExtent().applyingGaussianBlur(sigma: 3.2).cropped(to: base.extent)
+                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1.7])
                 .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.05])
             let cg = Self.ci.createCGImage(glow, from: base.extent)
             let mg = Self.ci.createCGImage(mirror, from: base.extent)
@@ -195,7 +195,7 @@ final class DYAmbientFrameView: UIView {
                 if !self.shown, cg != nil {
                     self.shown = true
                     UIView.animate(withDuration: 0.6, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-                        self.imageView.alpha = 0.55; self.dimView.alpha = 1
+                        self.imageView.alpha = 0.4; self.dimView.alpha = 1
                         for m in self.mirrors { m.alpha = 1 }
                     }
                 }
@@ -238,7 +238,7 @@ final class DYAmbientMirror: UIView {
         guard !isHidden else { return }
         frame = gap
         fade.frame = bounds
-        let strong = UIColor(white: 1, alpha: 0.6).cgColor, mid = UIColor(white: 1, alpha: 0.22).cgColor, none = UIColor(white: 1, alpha: 0).cgColor
+        let strong = UIColor(white: 1, alpha: 0.4).cgColor, mid = UIColor(white: 1, alpha: 0.12).cgColor, none = UIColor(white: 1, alpha: 0).cgColor
         switch side {
         case .left: fade.startPoint = CGPoint(x: 1, y: 0.5); fade.endPoint = CGPoint(x: 0, y: 0.5)
         case .right: fade.startPoint = CGPoint(x: 0, y: 0.5); fade.endPoint = CGPoint(x: 1, y: 0.5)
