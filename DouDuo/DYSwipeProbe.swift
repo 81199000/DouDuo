@@ -92,7 +92,6 @@ import UIKit
         ]
     }()
 
-    /// 引擎在这条队列上建和启动：蓝牙耳机下 AVAudioEngine.start() 同步要 300–600ms，放主线程会卡住滑动
     private static let queue = DispatchQueue(label: "douduo.keepalive", qos: .userInitiated)
     private static var starting = false
     private static var generation = 0

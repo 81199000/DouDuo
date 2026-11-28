@@ -51,10 +51,8 @@ struct DYFeedLivePage: View {
     var body: some View {
         ZStack {
             Color.black
-            // 出画前先垫着：预先截到的这间直播的画面，没有就用封面；真画面出来后盖在上面
             if isCurrent {
                 GeometryReader { g in
-                    // 同画面规则：画面和屏幕同向才铺满，竖屏看横屏保持完整
                     let mode: ContentMode = live.portrait == (g.size.height >= g.size.width) ? .fill : .fit
                     if let frame = DYFeedLiveWarm.shared.frame(for: live.roomID) {
                         Image(uiImage: frame).resizable().aspectRatio(contentMode: mode)

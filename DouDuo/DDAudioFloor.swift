@@ -3,7 +3,6 @@ import QuartzCore
 
 /// 推荐流「出声权」：由分页器统一交接，各页不再自己决定什么时候出声。
 ///
-/// - 抬手确定翻页（revoke）：目标页在提交前不许出声，原页继续响到提交那一刻。
 /// - 收尾停住、目标页提交（commit）：新页才获权。
 /// - 回弹 / 手势取消 / 收尾被打断（cancel）：明确事件才把权还给原页（以前靠 900ms 定时器猜「没翻过去」）。
 ///
@@ -47,8 +46,6 @@ enum DDAudioFloor {
     static func revoke(from: String, to: String) {
         epoch += 1
         if leaving == nil { blocked = []; back = from; switchAt = CACurrentMediaTime() }
-        // 正在出声的原页滑动中继续响，到提交那一刻才和新页同时交接（声音不留空档）；
-        // 目标页提交前不许出声；连划时上一下的目标页也继续禁声
         blocked.insert(to)
         if from != back { blocked.insert(from) }
         leaving = (from, to); owner = nil; lastFrom = nil

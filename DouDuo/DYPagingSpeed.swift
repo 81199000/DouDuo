@@ -19,7 +19,6 @@ enum DYPagingSpeed: String, CaseIterable, Identifiable {
 struct DYPagingSpeedBridge: UIViewRepresentable {
     let ids: [String]
     @Binding var currentID: String?
-    /// 变了 = 外部要求滚到 currentID（分页器初次出现、刷新、程序切当前条）
     var jumpToken: Int? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 维护者定稿：固定「更快」（0.10s），不提供菜单。系统开了「减少动态效果」时仍走系统分页。
@@ -38,7 +37,6 @@ struct DYPagingSpeedBridge: UIViewRepresentable {
             guard ids.contains(id), currentID != id else { return }
             currentID = id
         }
-        // 三页分页器没有 scrollPosition 兜底，必须由代理收尾；减少动态效果时只是收尾慢一点
         view.duration = jumpToken != nil ? (reduceMotion ? 0.3 : Self.fixedSpeed.duration) : (reduceMotion ? nil : Self.fixedSpeed.duration)
         view.attachWhenReady()
     }
@@ -197,7 +195,6 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
     /// 提前起播时收尾动画还要走多久：这段时间里别让 SwiftUI 的 scrollPosition 跟着当前条改（会和收尾动画抢位置 → DDJUMPFIX）
     @MainActor static var settleEndsAt: CFTimeInterval = 0
     /// 收尾动画剩最后这么久时就切当前条起播
-    /// 新页开播 + 出声大约要 0.1 秒，提前这么多切，画面停住时声音正好接上
     static let earlyStart: TimeInterval = 0.12
     private var earlyFired = false
     private var writing = false
@@ -415,7 +412,6 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
                 y: CGFloat(index) * scroll.bounds.height - scroll.adjustedContentInset.top), animated: false)
         }
     }
-    /// 外部要求对齐当前条：正在拖 / 正在收尾时不动（收尾停住本来就落在当前条）
     func snapToCurrent() {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.link == nil, let scroll = self.scroll, scroll.delegate === self,

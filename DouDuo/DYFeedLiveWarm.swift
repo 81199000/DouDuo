@@ -33,7 +33,6 @@ final class DYFeedLiveWarm {
     static let maxWarm: TimeInterval = 60
 
     /// 省流量模式用流量时不预热；设置里关了「推荐里插入直播间」也不预热
-    /// 原样模式：不预热、不延迟停播、出声不走分页器交接，划到才连，划走立刻停
     static let plain = true
 
     static var allowed: Bool {
@@ -42,7 +41,6 @@ final class DYFeedLiveWarm {
             && VLCPlayerCensus.releaseBacklog < 2 && !DYThreadGuard.pressured
     }
 
-    // MARK: 截首帧（参考直播间省电预加载）：下一条是直播时后台连上、截一张就停，划到时先垫着这张，真画面出来再盖上
 
     private(set) var frames: [String: UIImage] = [:]
     private var frameAt: [String: Date] = [:]
@@ -55,7 +53,6 @@ final class DYFeedLiveWarm {
         return frames[roomID]
     }
 
-    /// 下一条是直播：截一帧（20 秒内截过的不重复截）。用流量 / 关了推荐直播时不截
     func captureFrame(next: DYAweme?) {
         guard let live = next?.live, DYFeedExtras.liveEnabled, !DYStream.saving,
               VLCPlayerCensus.releaseBacklog < 2, !DYThreadGuard.pressured else { return }
@@ -301,7 +298,6 @@ struct DYFeedLiveVideo: View {
         // 画面没铺满时把画面层缩到画面本身大小、居中：VLC 渲染层的留边不一定透明，
         // 铺满整屏会把下面的环境光盖成黑边（同视频页 contentSize 的做法）
         GeometryReader { g in
-            // 同视频页：竖屏看竖屏铺满宽度、横屏看横屏铺满高度；竖屏看横屏保持完整画面
             let vs = controller.videoSize
             let fitted = vs.width > 1 && vs.height > 1
                 ? DYVideoFit.contentSize(container: g.size, videoAspect: vs.width / vs.height, fillWidth: true)

@@ -1331,7 +1331,6 @@ private struct DouyinBridgeHost: UIViewRepresentable {
 final class DYPreloader {
     /// 提前暖几条 = 设置里的缓存条数（5 条缓存就暖 5 个播放器，上限 10）；
     /// 只有过热/极热才降档省电
-    /// 常驻播放器最多 3 个（数据照样按缓存条数预下，只是不为每条都建播放器）
     static let maxPlayers = 3
     static var ahead: Int {
         min(maxPlayers, DYNetPolicy.current.preload)

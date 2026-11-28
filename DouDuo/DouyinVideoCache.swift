@@ -23,7 +23,6 @@ struct DYFeedSession: Codable {
     private static let pendingLock = NSLock()
     nonisolated(unsafe) private static var pending: DYFeedSession?
 
-    /// 编码整份推荐列表 + 写盘放后台（列表长了在主线程要 10–80ms，每次翻页都会顿一下）；连续几次只写最后一份
     func saveInBackground() {
         Self.pendingLock.lock()
         let scheduled = Self.pending != nil

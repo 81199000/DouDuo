@@ -10,7 +10,6 @@ struct VLCPlayerSurface: UIViewRepresentable {
     let controller: VLCPlayerController
     var fillWidth: Bool = true
     var letterbox: UIColor? = nil
-    /// 不论视频横竖都等比放大铺满整个视图（推荐流里的直播卡）
     var alwaysFill: Bool = false
     func makeUIView(context: Context) -> VLCPlayerUIView {
         let v = VLCPlayerUIView()
