@@ -2730,12 +2730,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                             Button("打开网页版") { web = DYWebTarget(url: DouyinWeb.home) }
                                 .buttonStyle(.bordered)
                         }
+                        DYHashtagFilterButton(tags: []).buttonStyle(.bordered)
                     } else {
                         ProgressView().tint(.primary)
-                        Text(bridge.ready ? "加载推荐…" : "连接抖音…").font(.footnote)
-                            .foregroundStyle(Color.secondary)
                     }
-                    DYHashtagFilterButton(tags: []).buttonStyle(.bordered)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -3959,12 +3957,10 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                             Button("打开网页版") { web = DYWebTarget(url: DouyinWeb.home) }
                                 .buttonStyle(.bordered)
                         }
+                        DYHashtagFilterButton(tags: []).buttonStyle(.bordered)
                     } else {
                         ProgressView().tint(.primary)
-                        Text(bridge.ready ? "加载推荐…" : "连接抖音…").font(.footnote)
-                            .foregroundStyle(Color.secondary)
                     }
-                    DYHashtagFilterButton(tags: []).buttonStyle(.bordered)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

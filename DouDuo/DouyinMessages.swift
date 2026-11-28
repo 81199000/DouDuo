@@ -727,7 +727,7 @@ struct DYMessagesScreen: View {
                                     .axisBehavior(.verticalPreferred)
                                     .visibilityPriority(.high)
                             }
-                            ToolbarItem(placement: .bottomBar) { classicCategoryCapsule }
+                            ToolbarItem(placement: .bottomBar) { DYVerticalBarOnly { classicCategoryCapsule } }
                                 .sharedBackgroundVisibility(.hidden)
                                 .axisBehavior(.verticalPreferred)
                                 .visibilityPriority(.high)
@@ -1910,7 +1910,7 @@ struct DYMessagesScreen: View {
             List {
                 Group {
                     friendStrip
-                    if #unavailable(iOS 27.1) { categoryStrip }
+                    if #unavailable(iOS 27.1) { categoryStrip } else if isClassicChrome { DYHorizontalBarOnly { categoryStrip } }
                     conversationRows
                     if let error, recent.isEmpty {
                         VStack(spacing: 10) {
@@ -4526,5 +4526,23 @@ private extension UIView {
         if isFirstResponder { return String(describing: type(of: self)) }
         for sub in subviews { if let n = sub.dyFirstResponderName { return n } }
         return nil
+    }
+}
+
+@available(iOS 27.1, *)
+private struct DYVerticalBarOnly<Content: View>: View {
+    @Environment(\.toolbarVerticalEdge) private var edge
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        if edge != nil { content() }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct DYHorizontalBarOnly<Content: View>: View {
+    @Environment(\.toolbarVerticalEdge) private var edge
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        if edge == nil { content() }
     }
 }
