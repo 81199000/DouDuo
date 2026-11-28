@@ -19,6 +19,8 @@ enum DYPagingSpeed: String, CaseIterable, Identifiable {
 struct DYPagingSpeedBridge: UIViewRepresentable {
     let ids: [String]
     @Binding var currentID: String?
+    /// 变了 = 外部要求滚到 currentID（分页器初次出现、刷新、程序切当前条）
+    var jumpToken: Int? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 维护者定稿：固定「更快」（0.10s），不提供菜单。系统开了「减少动态效果」时仍走系统分页。
     static let fixedSpeed: DYPagingSpeed = .faster
@@ -28,11 +30,16 @@ struct DYPagingSpeedBridge: UIViewRepresentable {
         view.ids = ids
         view.currentID = currentID
         if listChanged { view.listChanged() }
+        if let jumpToken, view.jumpToken != jumpToken {
+            view.jumpToken = jumpToken
+            view.snapToCurrent()
+        }
         view.didSettle = { id in
             guard ids.contains(id), currentID != id else { return }
             currentID = id
         }
-        view.duration = reduceMotion ? nil : Self.fixedSpeed.duration
+        // 三页分页器没有 scrollPosition 兜底，必须由代理收尾；减少动态效果时只是收尾慢一点
+        view.duration = jumpToken != nil ? (reduceMotion ? 0.3 : Self.fixedSpeed.duration) : (reduceMotion ? nil : Self.fixedSpeed.duration)
         view.attachWhenReady()
     }
     static func dismantleUIView(_ view: DYPagingSpeedHost, coordinator: ()) { view.detach() }
@@ -68,6 +75,7 @@ final class DYPagingSpeedHost: UIView {
     var duration: TimeInterval?
     var ids: [String] = []
     var currentID: String?
+    var jumpToken: Int?
     var didSettle: (String) -> Void = { _ in }
     private var proxy: DYPagingDelegate?
     /// 手指抬起、已知落到哪一页：提前切当前页起播，不等收尾动画
@@ -96,11 +104,13 @@ final class DYPagingSpeedHost: UIView {
         proxy = next
         scroll.delegate = next
         DYPagerAdvance.register(next)
+        if jumpToken != nil { next.snapToCurrent() }
         #if DEBUG
         ddWrite("DDPAGE attach duration=\(duration)")
         #endif
     }
     func reconcileAfterLayout() { proxy?.reconcileAfterLayout() }
+    func snapToCurrent() { proxy?.snapToCurrent() }
     func listChanged() { proxy?.listChanged() }
     func detach() { proxy?.detach(); proxy = nil }
 }
@@ -403,6 +413,17 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
                   let index = self.ids().firstIndex(of: id) else { return }
             scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x,
                 y: CGFloat(index) * scroll.bounds.height - scroll.adjustedContentInset.top), animated: false)
+        }
+    }
+    /// 外部要求对齐当前条：正在拖 / 正在收尾时不动（收尾停住本来就落在当前条）
+    func snapToCurrent() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.link == nil, let scroll = self.scroll, scroll.delegate === self,
+                  !scroll.isDragging, !scroll.isDecelerating, let id = self.currentID(),
+                  let index = self.ids().firstIndex(of: id), scroll.bounds.height > 0 else { return }
+            let y = CGFloat(index) * scroll.bounds.height - scroll.adjustedContentInset.top
+            guard abs(scroll.contentOffset.y - y) > 0.5 else { return }
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: false)
         }
     }
     private func stop() { link?.invalidate(); link = nil; target = nil; targetID = nil; expected = nil }

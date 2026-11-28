@@ -54,11 +54,11 @@ struct DYFeedLivePage: View {
             // 出画前先垫着：预先截到的这间直播的画面，没有就用封面；真画面出来后盖在上面
             if isCurrent {
                 if let frame = DYFeedLiveWarm.shared.frame(for: live.roomID) {
-                    Image(uiImage: frame).resizable().aspectRatio(contentMode: live.portrait ? .fill : .fit)
+                    Image(uiImage: frame).resizable().aspectRatio(contentMode: .fill)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                         .allowsHitTesting(false)
                 } else if let cover = live.cover, let url = URL(string: cover) {
-                    CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: live.portrait ? .fill : .fit) }
+                    CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) }
                         placeholder: { Color.black }
                         .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                         .allowsHitTesting(false)

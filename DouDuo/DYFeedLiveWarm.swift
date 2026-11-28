@@ -270,7 +270,9 @@ final class DYFeedLiveWarm {
 /// 把预热好的直播视图原样搬进页面（不换 drawable，不打断解码）
 struct DYWarmLiveSurface: UIViewRepresentable {
     let view: VLCPlayerUIView
+    var alwaysFill = false
     func makeUIView(context: Context) -> UIView {
+        view.alwaysFill = alwaysFill
         let box = UIView()
         box.backgroundColor = .clear
         box.clipsToBounds = true
@@ -284,6 +286,7 @@ struct DYWarmLiveSurface: UIViewRepresentable {
         if view.superview !== box {
             view.removeFromSuperview(); view.frame = box.bounds; box.addSubview(view)
         }
+        view.alwaysFill = alwaysFill
         view.applyFill()
     }
 }
@@ -298,15 +301,12 @@ struct DYFeedLiveVideo: View {
         // 画面没铺满时把画面层缩到画面本身大小、居中：VLC 渲染层的留边不一定透明，
         // 铺满整屏会把下面的环境光盖成黑边（同视频页 contentSize 的做法）
         GeometryReader { g in
-            let vs = controller.videoSize
-            let fitted = vs.width > 1 && vs.height > 1
-                ? DYVideoFit.contentSize(container: g.size, videoAspect: vs.width / vs.height, fillWidth: portrait)
-                : g.size
+            // 横屏、竖屏直播都等比放大铺满整屏（按高度或宽度，哪边不够就放大哪边）
             Group {
-                if let warmView { DYWarmLiveSurface(view: warmView) }
-                else { VLCPlayerSurface(controller: controller, fillWidth: portrait, letterbox: .clear) }
+                if let warmView { DYWarmLiveSurface(view: warmView, alwaysFill: true) }
+                else { VLCPlayerSurface(controller: controller, fillWidth: portrait, letterbox: .clear, alwaysFill: true) }
             }
-            .frame(width: fitted.width, height: fitted.height)
+            .frame(width: g.size.width, height: g.size.height)
             .position(x: g.size.width / 2, y: g.size.height / 2)
         }
         .opacity(controller.videoSize.width > 0 ? 1 : 0)
