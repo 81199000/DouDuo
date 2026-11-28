@@ -3624,7 +3624,10 @@ struct DYForwardScreen: View {
         return AnyView(DYForwardCompose(contact: selected, item: item, note: $shareNote, sending: model.sending,
             requiresVerification: model.requiresVerification(selected, itemURL: item.webURL)) {
             Task {
-                if let receipt = await model.send(to: selected, itemURL: item.webURL, note: shareNote) {
+                let result = model.usesNativeSend
+                    ? await model.sendNative(to: selected, item: item, note: shareNote)
+                    : await model.send(to: selected, itemURL: item.webURL, note: shareNote)
+                if let receipt = result {
                     shareCompleted?(receipt)
                     shareNote = ""
                     if panelVisible { dismiss() }
@@ -3783,6 +3786,10 @@ struct DYForwardOfficialScreen: View {
         loading = !cache.hasContactsSnapshot
         message = cache.hasContactsSnapshot ? "已恢复朋友缓存，后台同步变化" : "正在加载分享联系人…"
         DYLiveModel.log("DDPEOPLE restore contacts=\(contacts.count) warm=\(retainedWeb != nil)")
+        if nativeOnly, DYNativeChat.enabled, !layoutFixture {
+            refreshNativeContacts(scope: scope)
+            return
+        }
         if let web, !sending {
             // 官网没有好友变更游标：温上下文仅本地差异扫描，最多每5分钟后台校准一次来源快照。
             if lastRemoteRefresh.map({ Date().timeIntervalSince($0) >= 300 }) ?? true { web.reload() }
@@ -3793,6 +3800,91 @@ struct DYForwardOfficialScreen: View {
         let state: String; let items: [DYForwardContact]
         let isDelta: Bool?; let removed: [String]?; let revision: String?
     }
+    private var nativeLoad: Task<Void, Never>?
+    private var nativeConversationIDs: [String: String] = [:]
+    private func refreshNativeContacts(scope: String) {
+        nativeLoad?.cancel()
+        nativeLoad = Task { [weak self] in
+            let t0 = Date()
+            do {
+                let all = try await DYNativeIM.shared.loadConversations(maxPages: 10)
+                guard let self, !Task.isCancelled, self.accountScope == scope else { return }
+                let list = all.filter { !$0.hiddenInMainList && ($0.type == 1 || $0.type == 2) && !$0.onlySystem }
+                    .sorted { ($0.last?.createdMS ?? 0) > ($1.last?.createdMS ?? 0) }
+                var users: [String: DYIMUser] = [:]
+                if let bridge = DouyinBridge.primary {
+                    users = await DYNativeIM.shared.users(list.filter { $0.type == 1 }.map { ($0.peerUID, $0.peerSec) }, bridge: bridge)
+                } else {
+                    for c in list where c.type == 1 { if let u = DYNativeIM.shared.cachedUser(uid: c.peerUID) { users[String(c.peerUID)] = u } }
+                }
+                guard !Task.isCancelled, self.accountScope == scope else { return }
+                var ids: [String: String] = [:]
+                let rows: [DYForwardContact] = list.compactMap { c in
+                    let u = users[String(c.peerUID)]
+                    let name = c.type == 1 ? (u?.name ?? "") : (c.name.isEmpty ? "群聊" : c.name)
+                    guard !name.isEmpty else { return nil }
+                    let id = "\(c.type)|" + (c.type == 1 ? String(c.peerUID) : c.id)
+                    ids[id] = c.id
+                    return DYForwardContact(id: id, name: name, avatar: c.type == 1 ? u?.avatar : (c.avatar.isEmpty ? nil : c.avatar),
+                                            kind: c.type, secUid: c.type == 1 ? (c.peerSec.isEmpty ? u?.sec : c.peerSec) : nil)
+                }
+                self.nativeConversationIDs = ids
+                let cache = DYPeopleCache.shared
+                cache.mergeContacts(rows, scope: scope, complete: true)
+                self.contacts = rows
+                self.loading = false; self.loginRequired = false
+                if !self.sending { self.message = rows.isEmpty ? "还没有可转发的私信朋友" : "选择朋友转发当前作品" }
+                DYLiveModel.log("DDFORWARD native-list n=\(rows.count) convs=\(all.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+            } catch {
+                guard let self, !Task.isCancelled, self.accountScope == scope else { return }
+                self.loading = false
+                if case DYIMError.noLogin = error {
+                    self.loginRequired = true
+                    self.message = "请先登录抖音，再选择朋友"
+                } else {
+                    self.message = self.contacts.isEmpty ? "朋友列表加载失败，请稍后重试" : "已显示朋友缓存"
+                }
+                DYLiveModel.log("DDFORWARD native-list fail \(error.localizedDescription)")
+            }
+        }
+    }
+    func sendNative(to contact: DYForwardContact, item: DYAweme, note: String = "") async -> DYForwardReceipt? {
+        let account = accountScope, target = item.id
+        guard !sending, !requiresVerification(contact, itemURL: item.webURL) else { return nil }
+        guard let conversationID = nativeConversationIDs[contact.id] else {
+            message = "朋友列表已变化，请重新打开转发"; return nil
+        }
+        sendIssue = nil; preparationCancelled = false; dispatched = true
+        sending = true; message = "正在发送，请稍候…可关闭面板"
+        var confirmed = false
+        defer { if accountScope == account { sending = false; dispatched = false; if !confirmed { sendIssue = message } } }
+        do {
+            let sid = try await DYNativeIM.shared.sendVideoCard(item, to: conversationID)
+            DYLiveModel.log("DDFORWARD native-send ok server=\(sid > 0)")
+            let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                do { _ = try await DYNativeIM.shared.sendText(trimmed, to: conversationID) } catch {
+                    DYLiveModel.log("DDFORWARD native-note fail \(error)")
+                    message = "视频已分享，但捎句话未发送成功，请到消息中核对"
+                    unconfirmedShares.insert(account + "|" + target + "|" + contact.id)
+                    return nil
+                }
+            }
+            guard let receipt = DYForwardReceipt(state: "sent", source: "callback", contact: contact, workID: target, accountScope: account) else { return nil }
+            confirmed = true
+            message = "分享成功"
+            return receipt
+        } catch DYIMError.rejected(let why) {
+            DYLiveModel.log("DDFORWARD native-send rejected \(why)")
+            message = "抖音未接受本次转发（\(why)），请稍后重试"
+        } catch {
+            DYLiveModel.log("DDFORWARD native-send unconfirmed \(error)")
+            unconfirmedShares.insert(account + "|" + target + "|" + contact.id)
+            message = "发送未确认，请到抖音消息核对，勿重复发送"
+        }
+        return nil
+    }
+    var usesNativeSend: Bool { nativeOnly && DYNativeChat.enabled && !layoutFixture }
     func send(to contact: DYForwardContact, itemURL: URL, note: String = "") async -> DYForwardReceipt? {
         #if DEBUG && targetEnvironment(simulator)
         if layoutFixture && DYMessageFixture.enabled && ProcessInfo.processInfo.environment["DOUDUO_SHARE_LAYOUT"] == "1" {

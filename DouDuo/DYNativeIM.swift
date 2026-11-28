@@ -768,6 +768,69 @@ final class DYNativeIM {
         throw DYIMError.unconfirmed
     }
 
+    func sendVideoCard(_ item: DYAweme, to conversationID: String) async throws -> UInt64 {
+        guard var c = try await conversation(conversationID) else { throw DYIMError.badResponse("找不到会话") }
+        do { c = try await refresh(c) } catch {
+            DYLiveModel.log("DDNATIVEIM card refresh fail \(error)")
+            throw DYIMError.rejected("会话信息刷新失败")
+        }
+        let identity: (token: String, deviceID: String)
+        do { identity = try await identityTokenViaPage() } catch {
+            DYLiveModel.log("DDNATIVEIM card identity fail \(error)")
+            throw DYIMError.rejected("身份令牌获取失败")
+        }
+        let clientID = UUID().uuidString.lowercased()
+        let now = Date().timeIntervalSince1970
+        let sentAt = UInt64(now * 1000)
+        func image(_ url: String?, _ h: Double) -> [String: Any] {
+            ["url_list": url.map { [$0] } ?? [], "uri": "", "height": Int(h), "data_size": 0]
+        }
+        let card: [String: Any] = [
+            "aweType": 800, "awemeType": item.awemeType ?? 0, "itemId": item.id,
+            "content_name": item.author.name, "content_title": item.desc,
+            "content_thumb": image(item.author.avatar, 720), "cover_url": image(item.cover, item.height),
+            "cover_width": item.width, "cover_height": item.height,
+            "uid": item.author.uid ?? "", "secUID": item.author.secUid ?? "",
+            "share_id": "\(selfUID)_\(sentAt)_\(item.id)", "share_with_timestamp": -1,
+            "createdAt": 0, "is_card": false, "is_story": false, "is_aigc": false, "is_hot_spot_video": false,
+            "item_mask_status": 0, "msgHint": "", "need_skip_strange": 0, "profile_sec_uid": "", "profile_uid": "", "scene_type": 0,
+        ]
+        let content = try JSONSerialization.data(withJSONObject: card, options: [.sortedKeys, .withoutEscapingSlashes])
+        func ext(_ k: String, _ v: String) -> Data { DYPB.field(5, DYPB.field(1, k) + DYPB.field(2, v)) }
+        var msg = DYPB.field(1, c.id) + DYPB.field(2, UInt64(c.type)) + DYPB.field(3, c.shortID) + DYPB.field(4, content)
+        msg += ext("s:mentioned_users", "") + ext("s:client_message_id", clientID) + ext("s:stime", String(format: "%.1f", now * 1000))
+        msg += DYPB.field(6, 8) + DYPB.field(7, c.ticket) + DYPB.field(8, clientID)
+        let body: DYPB.Fields
+        do { body = try await sendViaPage(msg, identity: identity) } catch let e as DYIMError {
+            DYLiveModel.log("DDNATIVEIM card fail \(e)")
+            if case .badResponse = e, let found = await readBackCard(c, itemID: item.id, since: sentAt) { return found }
+            if case .badResponse = e { throw DYIMError.unconfirmed }
+            throw e
+        } catch {
+            if let found = await readBackCard(c, itemID: item.id, since: sentAt) { return found }
+            throw DYIMError.unconfirmed
+        }
+        let serverID = body.int(1) ?? 0, echoed = body.string(4) ?? ""
+        let status = body.int(3) ?? 0, extra = body.int(5) ?? 0
+        DYLiveModel.log("DDNATIVEIM card server=\(serverID > 0) echo=\(echoed == clientID) status=\(status)/\(extra)")
+        if status != 0 || extra != 0 { throw DYIMError.rejected("\(status)/\(extra)") }
+        if serverID > 0, echoed == clientID { return serverID }
+        if let found = await readBackCard(c, itemID: item.id, since: sentAt) { return found }
+        throw DYIMError.unconfirmed
+    }
+    private func readBackCard(_ c: DYIMConversation, itemID: String, since: UInt64) async -> UInt64? {
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 800_000_000) }
+            guard let rows = try? await recentMessages(c, limit: 10) else { continue }
+            if let m = rows.first(where: {
+                guard $0.sender == selfUID, selfUID > 0, $0.createdMS + 2000 >= since else { return false }
+                if case .video(let id, _, _, _, _, _) = $0.body { return id == itemID }
+                return false
+            }) { return m.serverID }
+        }
+        return nil
+    }
+
     /// 发送后回读：最多 3 次、间隔 0.8 秒
     private func readBack(_ c: DYIMConversation, text: String, since: UInt64) async -> UInt64? {
         for attempt in 0..<3 {

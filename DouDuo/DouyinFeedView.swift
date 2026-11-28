@@ -3297,6 +3297,24 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             if let t = ProcessInfo.processInfo.environment["DOUDUO_IMSEND"], !t.isEmpty { Task { await DDIMSendProbe.run(t) } }
             if let js = ProcessInfo.processInfo.environment["DOUDUO_CHATJS"], !js.isEmpty { Task { await DDChatJSProbe.run(js) } }
             if ProcessInfo.processInfo.environment["DOUDUO_LIVEPROBE"] == "1" { Task { await DDFeatureProbe.run(bridge, live: live) } }
+            #if DEBUG
+            if let who = ProcessInfo.processInfo.environment["DOUDUO_FWDPROBE"], !who.isEmpty {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(10))
+                    guard let id = currentID, let item = feed.items.first(where: { $0.id == id }) else { DYLiveModel.log("DDFWDPROBE no-item"); return }
+                    let model = DYForwardWebModel.cachedNative
+                    await DYMessageCache.shared.prepare()
+                    model.restorePeople(scope: DYMessageCache.shared.accountScope)
+                    for _ in 0..<60 where !model.contacts.contains(where: { $0.name == who }) { try? await Task.sleep(for: .milliseconds(500)) }
+                    DYLiveModel.log("DDFWDPROBE contacts=\(model.contacts.count) names=\(model.contacts.prefix(8).map(\.name))")
+                    guard let c = model.contacts.first(where: { $0.name == who }) else { DYLiveModel.log("DDFWDPROBE no-contact"); return }
+                    if ProcessInfo.processInfo.environment["DOUDUO_FWDPROBE_SEND"] == "1" {
+                        let r = await model.sendNative(to: c, item: item)
+                        DYLiveModel.log("DDFWDPROBE sent=\(r != nil) item=\(item.id) msg=\(model.message)")
+                    }
+                }
+            }
+            #endif
             if let spec = ProcessInfo.processInfo.environment["DOUDUO_AUTOSWIPE"] {
                 let parts = spec.split(separator: ",").compactMap { Double($0) }
                 let count = Int(parts.first ?? 3), dwell = parts.count > 1 ? parts[1] : 3
