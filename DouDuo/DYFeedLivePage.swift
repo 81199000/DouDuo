@@ -45,7 +45,9 @@ struct DYFeedLivePage: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dyRootRailTab) private var rootRailTab
-    @Environment(\.horizontalSizeClass) private var hSize
+    @AppStorage(DYVideoFit.preferenceKey) private var fillWidth = true
+    @State private var liveLikes: Int?
+    @State private var liveViewers: String?
 
     private var room: DYLiveRoom { live.room }
     private var fg: Color { theme.media.onMedia.color(for: scheme) }
@@ -55,7 +57,7 @@ struct DYFeedLivePage: View {
             Color.black
             if isCurrent {
                 GeometryReader { g in
-                    let mode: ContentMode = live.portrait == (g.size.height >= g.size.width) ? .fill : .fit
+                    let mode: ContentMode = fillWidth && live.portrait == (g.size.height >= g.size.width) ? .fill : .fit
                     if let frame = DYFeedLiveWarm.shared.frame(for: live.roomID) {
                         Image(uiImage: frame).resizable().aspectRatio(contentMode: mode)
                             .frame(width: g.size.width, height: g.size.height).clipped()
@@ -77,7 +79,7 @@ struct DYFeedLivePage: View {
             }
             if isCurrent {
                 // 预热过（上一条时已在后台连上）就用那一路，划到就有画面；否则现连
-                DYFeedLiveVideo(controller: warm?.controller ?? player, warmView: warm?.view, portrait: live.portrait) {
+                DYFeedLiveVideo(controller: warm?.controller ?? player, warmView: warm?.view, portrait: live.portrait, fillWidth: fillWidth) {
                     guard shownAt > 0 else { return }
                     DYLiveModel.log("DDFEEDLIVE firstframe room=\(live.roomID.suffix(6)) wait=\(Int((CACurrentMediaTime() - shownAt) * 1000))ms src=\(sourceIndex) warm=\(warm != nil)")
                     shownAt = 0
@@ -151,6 +153,11 @@ struct DYFeedLivePage: View {
 
         .onDisappear { stop() }
         .preference(key: DYFeedRailPreference.self, value: railEntry)
+        .task(id: isCurrent ? live.webRid : "") {
+            guard isCurrent, !live.webRid.isEmpty else { return }
+            if let c = DYLiveEnterClient.cachedStats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers; return }
+            if let c = await DYLiveEnterClient.stats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers }
+        }
         .accessibilityIdentifier("douyin.feed.live")
     }
 
@@ -160,47 +167,15 @@ struct DYFeedLivePage: View {
     }
 
     private var railActions: some View {
-        let w: CGFloat = hSize == .compact ? 50 : 54
-        return VStack(spacing: theme.media.actionGroupSpacing) {
-            VStack(spacing: theme.media.actionItemSpacing) {
-                railIcon("heart", "douyin.feed.live.like", width: w)
-                railIcon("ellipsis.bubble", "douyin.feed.live.comments", width: w)
-                railIcon("star", "douyin.feed.live.collect", width: w)
-            }
-            .padding(.vertical, 8)
-            .frame(width: w)
-            .ddMediaGlassCapsule()
-            .frame(width: 54)
-            Menu {
-                Button("进入直播间", systemImage: "dot.radiowaves.left.and.right") { enter() }
-                DYSettingsButton()
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
-                    .foregroundStyle(fg)
-                    .frame(width: 50, height: 50)
-                    .contentShape(Circle())
-                    .ddMediaGlassCircle()
-                    .frame(width: 54)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("douyin.feed.live.more")
+        DYRailColumn(slots: [
+            DYRailSlot(id: "douyin.like", icon: "heart", text: liveLikes.map(DYFormat.count) ?? "", tint: fg, label: "本场点赞", reservesText: true, action: enter),
+            DYRailSlot(id: "douyin.comments", icon: "person.2", text: liveViewers ?? live.viewers, tint: fg, label: "在看人数", reservesText: true, action: enter),
+            DYRailSlot(id: "douyin.collect", icon: "star", text: DYFormat.count(item.stats.collect), tint: fg, label: "收藏", reservesText: true, action: enter),
+            DYRailSlot.fit(fill: fillWidth, tint: fg) { fillWidth.toggle() },
+        ], tint: fg, moreID: "douyin.feed.live.more") {
+            Button("进入直播间", systemImage: "dot.radiowaves.left.and.right") { enter() }
+            DYSettingsButton()
         }
-        .themeShadow(.mediaLabel)
-    }
-
-    private func railIcon(_ icon: String, _ id: String, width: CGFloat) -> some View {
-        Button(action: enter) {
-            Image(systemName: icon)
-                .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
-                .foregroundStyle(fg)
-                .frame(width: 34, height: 34)
-                .frame(width: width, height: 36, alignment: .top)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
     }
 
     private var enterButton: some View {

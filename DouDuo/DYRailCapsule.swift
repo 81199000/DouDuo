@@ -1,0 +1,126 @@
+import SwiftUI
+
+/// 右侧按钮栏（推荐视频、推荐流里的直播卡、直播频道共用一套）：竖向玻璃胶囊 + 下方「更多」圆钮。
+/// 各页只换图标、数字和点击动作，尺寸 / 间距 / 位置都在这里。
+struct DYRailSlot {
+    enum Glyph { case symbol(String), fit(inward: Bool) }
+    let id: String
+    let glyph: Glyph
+    var text: String = ""
+    let tint: Color
+    var label: String? = nil
+    /// 这一格固定留出数字那一行（数字还没拿到时高度也不变，胶囊不跳）
+    var reservesText = false
+    let action: () -> Void
+
+    init(id: String, icon: String, text: String = "", tint: Color, label: String? = nil, reservesText: Bool = false,
+         action: @escaping () -> Void) {
+        self.id = id; glyph = .symbol(icon); self.text = text; self.tint = tint; self.label = label
+        self.reservesText = reservesText; self.action = action
+    }
+    init(id: String, glyph: Glyph, text: String = "", tint: Color, label: String? = nil, action: @escaping () -> Void) {
+        self.id = id; self.glyph = glyph; self.text = text; self.tint = tint; self.label = label; self.action = action
+    }
+
+    static func fit(fill: Bool, tint: Color, id: String = "douyin.fit", action: @escaping () -> Void) -> DYRailSlot {
+        DYRailSlot(id: id, glyph: .fit(inward: !fill), tint: tint, label: fill ? "还原画面" : "铺满全屏", action: action)
+    }
+}
+
+struct DYRailCapsule: View {
+    let slots: [DYRailSlot]
+    var blocksTap: () -> Bool = { false }
+    var boost: DYBoostControl? = nil
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.horizontalSizeClass) private var hSize
+    static let columnWidth: CGFloat = 54
+
+    private var railWidth: CGFloat { hSize == .compact ? 50 : 54 }
+
+    var body: some View {
+        VStack(spacing: theme.media.actionItemSpacing) {
+            ForEach(slots.indices, id: \.self) { i in item(slots[i]) }
+        }
+        .padding(.vertical, 8)
+        .frame(width: railWidth)
+        .ddMediaGlassCapsule()
+        .frame(width: Self.columnWidth)
+    }
+
+    @ViewBuilder
+    private func item(_ slot: DYRailSlot) -> some View {
+        let button = Button(action: { if !blocksTap() { slot.action() } }) {
+            VStack(spacing: 2) {
+                Group {
+                    switch slot.glyph {
+                    case .fit(let inward):
+                        DYFitCornerGlyph(inward: inward)
+                            .stroke(slot.tint, style: StrokeStyle(lineWidth: theme.media.actionGlyphStroke, lineCap: .round, lineJoin: .round))
+                            .frame(width: theme.media.actionGlyphSize, height: theme.media.actionGlyphSize)
+                    case .symbol(let name):
+                        Image(systemName: name)
+                            .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
+                            .foregroundStyle(slot.tint)
+                    }
+                }
+                .frame(width: 34, height: 34)
+                if !slot.text.isEmpty {
+                    Text(slot.text).font(.caption2.weight(.medium)).monospacedDigit()
+                        .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+            .frame(width: railWidth, height: slot.text.isEmpty && !slot.reservesText ? 36 : 50, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(slot.id)
+        if let boost {
+            button.modifier(DYHoldBoost(control: boost)).modifier(DYRailSlotLabel(label: slot.label))
+        } else {
+            button.modifier(DYRailSlotLabel(label: slot.label))
+        }
+    }
+}
+
+private struct DYRailSlotLabel: ViewModifier {
+    let label: String?
+    func body(content: Content) -> some View {
+        if let label { content.accessibilityLabel(label) } else { content }
+    }
+}
+
+/// 「更多」圆钮的外观（菜单内容各页自己给）
+struct DYRailMoreLabel: View {
+    let tint: Color
+    @Environment(\.appTheme) private var theme
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
+            .foregroundStyle(tint)
+            .frame(width: 50, height: 50)
+            .contentShape(Circle())
+            .ddMediaGlassCircle()
+            .frame(width: DYRailCapsule.columnWidth)
+    }
+}
+
+/// 整列：胶囊 + 更多（直播卡、直播频道用；推荐视频页自己的更多菜单更复杂，直接用 DYRailCapsule）
+struct DYRailColumn<MoreMenu: View>: View {
+    let slots: [DYRailSlot]
+    let tint: Color
+    let moreID: String
+    @ViewBuilder let more: () -> MoreMenu
+    @Environment(\.appTheme) private var theme
+    var body: some View {
+        VStack(spacing: theme.media.actionGroupSpacing) {
+            DYRailCapsule(slots: slots)
+            Menu { more() } label: { DYRailMoreLabel(tint: tint) }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(moreID)
+        }
+        .themeShadow(.mediaLabel)
+    }
+}

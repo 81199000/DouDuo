@@ -33,5 +33,5 @@ for k in ["applyingGaussianBlur(sigma: 3)", "kCIInputSaturationKey: 0.85", "48 /
 check('"DDLIVEAMBIENT first' in a and '"DDLIVEAMBIENT snapshot' in a, "出图 / 截不到写日志")
 
 lv = warm[warm.index("struct DYFeedLiveVideo: View {"):warm.index("enum DYFeedLeaving")]
-check("DYVideoFit.contentSize(container: g.size" in lv and ".frame(width: fitted.width, height: fitted.height)" in lv and "fillWidth: true" in lv, "推荐流直播同视频规则：同向铺满，竖屏看横屏保持完整")
+check("DYVideoFit.contentSize(container: g.size" in lv and ".frame(width: fitted.width, height: fitted.height)" in lv and "fillWidth: fillWidth" in lv, "推荐流直播同视频规则：同向铺满，竖屏看横屏保持完整")
 sys.exit(1 if fails else 0)

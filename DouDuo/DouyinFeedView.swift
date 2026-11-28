@@ -2540,78 +2540,25 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     private var liveChannelActions: some View {
         let fg = theme.media.onMedia.color(for: scheme)
-        let w: CGFloat = hSize == .compact ? 50 : 54
-        return VStack(spacing: theme.media.actionGroupSpacing) {
-            VStack(spacing: theme.media.actionItemSpacing) {
-                liveChannelItem("play.rectangle", "推荐", fg: fg, width: w, id: "douyin.live.rail.recommend") {
-                    tapChannel(.recommend, switchTab: selectTab)
-                }
-                liveChannelItem("person.2", "我的关注", fg: fg, width: w, id: "douyin.live.rail.follow") {
-                    queueLiveModule(.followedLive)
-                }
-                liveChannelItem("square.grid.2x2", "发现更多", fg: fg, width: w, id: "douyin.live.rail.discover") {
-                    queueLiveModule(.discover)
-                }
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { live.fillScreen.toggle() }
-                } label: {
-                    VStack(spacing: 2) {
-                        DYFitCornerGlyph(inward: !live.fillScreen)
-                            .stroke(fg, style: StrokeStyle(lineWidth: theme.media.actionGlyphStroke, lineCap: .round, lineJoin: .round))
-                            .frame(width: theme.media.actionGlyphSize, height: theme.media.actionGlyphSize)
-                            .frame(width: 34, height: 34)
-                        Text(live.fillScreen ? "还原" : "铺满").font(.caption2.weight(.medium))
-                            .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    .frame(width: w, height: 50, alignment: .top)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(live.fillScreen ? "还原画面" : "铺满全屏")
-                .accessibilityIdentifier("douyin.live.rail.fill")
-            }
-            .padding(.vertical, 8)
-            .frame(width: w)
-            .ddMediaGlassCapsule()
-            .frame(width: 54)
-            Menu {
-                Button("搜索", systemImage: "magnifyingglass") { openSearch() }
-                Toggle("静音", systemImage: "speaker.slash", isOn: $live.muted)
-                Button("重新连接", systemImage: "arrow.clockwise") { live.retry() }
-                DYSettingsButton()
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
-                    .foregroundStyle(fg)
-                    .frame(width: 50, height: 50)
-                    .contentShape(Circle())
-                    .ddMediaGlassCircle()
-                    .frame(width: 54)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("douyin.live.rail.more")
+        return DYRailColumn(slots: [
+            DYRailSlot(id: "douyin.live.rail.recommend", icon: DYTab.recommend.symbol, text: "推荐", tint: fg, label: "推荐") {
+                tapChannel(.recommend, switchTab: selectTab)
+            },
+            DYRailSlot(id: "douyin.live.rail.follow", icon: "person.2", text: "我的关注", tint: fg, label: "我的关注") {
+                queueLiveModule(.followedLive)
+            },
+            DYRailSlot(id: "douyin.live.rail.discover", icon: "square.grid.2x2", text: "发现更多", tint: fg, label: "发现更多") {
+                queueLiveModule(.discover)
+            },
+            DYRailSlot.fit(fill: live.fillScreen, tint: fg, id: "douyin.live.rail.fill") {
+                withAnimation(.easeInOut(duration: 0.2)) { live.fillScreen.toggle() }
+            },
+        ], tint: fg, moreID: "douyin.live.rail.more") {
+            Button("搜索", systemImage: "magnifyingglass") { openSearch() }
+            Toggle("静音", systemImage: "speaker.slash", isOn: $live.muted)
+            Button("重新连接", systemImage: "arrow.clockwise") { live.retry() }
+            DYSettingsButton()
         }
-        .themeShadow(.mediaLabel)
-    }
-
-    private func liveChannelItem(_ icon: String, _ title: String, fg: Color, width: CGFloat, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: icon)
-                    .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
-                    .foregroundStyle(fg)
-                    .frame(width: 34, height: 34)
-                Text(title).font(.caption2.weight(.medium))
-                    .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
-                    .lineLimit(1).minimumScaleFactor(0.6)
-            }
-            .frame(width: width, height: 50, alignment: .top)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
     }
 
     /// 布局 A：同一颗模块圆钮改到下窗格右下。清空层不接点击，只有圆钮自己可点。
@@ -4402,63 +4349,25 @@ struct DYUpstreamVideoPage: View {
                 .accessibilityLabel("返回上一层")
                 .accessibilityIdentifier(backIdentifier)
             }
-            VStack(spacing: theme.media.actionItemSpacing) {
-                railItem(liked ? "heart.fill" : "heart", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
-                         tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", onLike)
-                railItem("ellipsis.bubble", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", onComments)
-                railItem(collected ? "star.fill" : "star", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
-                         tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", onCollect)
-                if !chromeMode.usesRail {
-                    railItem("magnifyingglass", "", tint: fg, "douyin.search", onSearch)
-                }
-                if item.images.isEmpty {
-                    // 有些视频铺满后会裁掉边缘，随手切回完整画面
-                    // 颜色不变，靠图标形态区分：铺满中 = 向内箭头（点了缩回完整画面）；完整画面 = 向外箭头（点了放大铺满）
-                    railItem(autoFit ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", "", tint: fg,
-                             "douyin.fit") {
-                        autoFit.toggle()
-                        onToast?(autoFit ? "铺满：开" : "完整画面")
-                    }
-                }
-            }
-            .padding(.vertical, 8)
-            .frame(width: railWidth)
-            .ddMediaGlassCapsule()
-            .frame(width: actionColumnWidth)
+            DYRailCapsule(slots: railSlots(fg), blocksTap: { boost.blocksTap }, boost: boost)
             moreMenu(fg)
         }
         .themeShadow(.mediaLabel)
     }
 
-    private func railItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: { if !boost.blocksTap { act() } }) {
-            VStack(spacing: 2) {
-                Group {
-                    if id == "douyin.fit" {
-                        DYFitCornerGlyph(inward: !autoFit)
-                            .stroke(tint, style: StrokeStyle(lineWidth: theme.media.actionGlyphStroke, lineCap: .round, lineJoin: .round))
-                            .frame(width: theme.media.actionGlyphSize, height: theme.media.actionGlyphSize)
-                    } else {
-                        Image(systemName: icon)
-                            .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
-                            .foregroundStyle(tint)
-                    }
-                }
-                .frame(width: 34, height: 34)
-                if !text.isEmpty {
-                    Text(text).font(.caption2.weight(.medium)).monospacedDigit()
-                        .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                }
-            }
-            // 有数字的按钮：图标 34 + 间隙 2 + 文字；没数字的（搜索/铺满）去掉文字那一截，只留图标高度，
-            // 这样图标到相邻按钮的距离，和「图标—文字」之间的距离一致，不再多出一块空白
-            .frame(width: railWidth, height: text.isEmpty ? 36 : 50, alignment: .top)
-            .contentShape(Rectangle())
+    private func railSlots(_ fg: Color) -> [DYRailSlot] {
+        var out = [
+            DYRailSlot(id: "douyin.like", icon: liked ? "heart.fill" : "heart", text: DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
+                       tint: liked ? theme.status.danger.color(for: scheme) : fg, action: onLike),
+            DYRailSlot(id: "douyin.comments", icon: "ellipsis.bubble", text: DYFormat.count(item.stats.comment), tint: fg, action: onComments),
+            DYRailSlot(id: "douyin.collect", icon: collected ? "star.fill" : "star", text: DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
+                       tint: collected ? theme.status.warning.color(for: scheme) : fg, action: onCollect),
+        ]
+        if !chromeMode.usesRail { out.append(DYRailSlot(id: "douyin.search", icon: "magnifyingglass", tint: fg, action: onSearch)) }
+        if item.images.isEmpty {
+            out.append(DYRailSlot.fit(fill: autoFit, tint: fg) { autoFit.toggle(); onToast?(autoFit ? "铺满：开" : "完整画面") })
         }
-        .buttonStyle(.plain)
-        .modifier(DYHoldBoost(control: boost))
-        .accessibilityIdentifier(id)
+        return out
     }
 
     private func rateTitle(_ r: Double) -> String { r == 1 ? "正常速度" : String(format: "%g 倍速", r) }
@@ -4527,13 +4436,7 @@ struct DYUpstreamVideoPage: View {
             }
             moreExtras
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: theme.media.moreGlyphSize, weight: .regular, design: .rounded))
-                .foregroundStyle(fg)
-                .frame(width: 50, height: 50)
-                .contentShape(Circle())
-                .ddMediaGlassCircle()
-                .frame(width: 54)
+            DYRailMoreLabel(tint: fg)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)

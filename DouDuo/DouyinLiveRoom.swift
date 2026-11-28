@@ -50,6 +50,18 @@ enum DYLiveEnterClient {
         return URLSession(configuration: c)
     }()
 
+    /// 推荐流直播卡右侧栏用：本场点赞、在看人数。每间只取一次，之后不再刷新（数字不跳）
+    private static var statsCache: [String: (like: Int?, viewers: String?)] = [:]
+    static func cachedStats(webRid: String) -> (like: Int?, viewers: String?)? { statsCache[webRid] }
+    static func stats(webRid: String) async -> (like: Int?, viewers: String?)? {
+        if let c = statsCache[webRid] { return c }
+        guard let s = await streams(webRid: webRid) else { return nil }
+        let v = (like: s.likeCount, viewers: s.viewers)
+        statsCache[webRid] = v
+        if statsCache.count > 60 { statsCache.removeAll() ; statsCache[webRid] = v }
+        return v
+    }
+
     static func streams(webRid: String) async -> DYLiveEnterStreams? {
         guard !webRid.isEmpty else { return nil }
         for attempt in 0..<2 {
