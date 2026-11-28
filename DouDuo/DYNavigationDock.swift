@@ -301,7 +301,6 @@ struct DYNativeVideoActions: View {
     private func standaloneControls(_ onBack: @escaping () -> Void) -> some View {
         VStack(spacing: 4) {
             backButton(onBack)
-            if actions != nil { cleanButton }
         }
     }
 
@@ -314,14 +313,6 @@ struct DYNativeVideoActions: View {
                     .padding(.leading, 8)
                     .padding(.top, 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if showsInlineCleanControl, actions != nil {
-                cleanButton
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular, in: .circle)
-                    .padding(.trailing, 17)
-                    .padding(.top, DYDuoMetrics.isDuoHardware ? 8 : max(inlineTopInset ?? DYDuoMetrics.windowSafeTop, 8) + 52)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .ignoresSafeArea(.container, edges: DYDuoMetrics.isDuoHardware ? [] : .top)
             } else {
                 Color.clear.frame(width: 0, height: 0).allowsHitTesting(false)
             }
@@ -341,7 +332,7 @@ struct DYNativeVideoActions: View {
             }
             .axisBehavior(.verticalPreferred)
             .visibilityPriority(.high)
-            .hidden(onBack == nil ? actions == nil || showsInlineCleanControl : verticalEdge == nil)
+            .hidden(onBack == nil || verticalEdge == nil)
 
             // The stable controls anchor is independent of this group's size.
             // A new item identity invalidates the native cached fitting size.
