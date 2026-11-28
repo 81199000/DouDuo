@@ -200,6 +200,9 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
     @MainActor static var settleEndsAt: CFTimeInterval = 0
     /// 收尾动画剩最后这么久时就切当前条起播
     static let earlyStart: TimeInterval = 0
+    static let prestartLead: TimeInterval = 0.15
+    static let prestart = Notification.Name("dd.pager.prestart")
+    private var prestarted = false
     private var earlyFired = false
     private var writing = false
     private var jumpFixes = 0
@@ -314,7 +317,7 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         original?.scrollViewDidEndDragging?(scrollView, willDecelerate: decelerate)
         guard target != nil else { return }
         start = scrollView.contentOffset; startTime = CACurrentMediaTime()
-        expected = start; jumpFixes = 0; earlyFired = false
+        expected = start; jumpFixes = 0; earlyFired = false; prestarted = false
         // 剩余距离越长越久（0.22–0.32s），不再固定 0.10s 一闪而过
         if let t = target {
             let remain = abs(t.y - scrollView.contentOffset.y) / max(scrollView.bounds.height, 1)
@@ -360,6 +363,10 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
             DDAudioFloor.commit(targetID, via: "settle-early")
             didSettle(targetID)
         }
+        if !prestarted, CACurrentMediaTime() - startTime >= animationDuration - Self.prestartLead {
+            prestarted = true
+            NotificationCenter.default.post(name: Self.prestart, object: nil, userInfo: ["id": targetID])
+        }
         let progress = 1 - pow(1 - fraction, 3)
         let p = CGPoint(x: start.x + (target.x - start.x) * progress,
                         y: start.y + (target.y - start.y) * progress)
@@ -390,7 +397,7 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         targetID = to
         target = CGPoint(x: scroll.contentOffset.x, y: y)
         start = scroll.contentOffset; startTime = CACurrentMediaTime()
-        expected = start; jumpFixes = 0; earlyFired = false
+        expected = start; jumpFixes = 0; earlyFired = false; prestarted = false
         // 比手滑收尾（0.16–0.22s）慢一点：没有手指带着，要看得出是「滑上来」而不是闪过去
         animationDuration = 0.34
         let next = CADisplayLink(target: displayTarget, selector: #selector(DYPagingDisplayTarget.tick(_:)))
