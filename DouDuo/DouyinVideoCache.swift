@@ -19,6 +19,26 @@ struct DYFeedSession: Codable {
               session.items.contains(where: { $0.id == session.currentID }) else { return nil }
         return session
     }
+    private static let saveQueue = DispatchQueue(label: "douduo.feed.session", qos: .utility)
+    private static let pendingLock = NSLock()
+    nonisolated(unsafe) private static var pending: DYFeedSession?
+
+    /// 编码整份推荐列表 + 写盘放后台（列表长了在主线程要 10–80ms，每次翻页都会顿一下）；连续几次只写最后一份
+    func saveInBackground() {
+        Self.pendingLock.lock()
+        let scheduled = Self.pending != nil
+        Self.pending = self
+        Self.pendingLock.unlock()
+        guard !scheduled else { return }
+        Self.saveQueue.async {
+            Self.pendingLock.lock()
+            let s = Self.pending
+            Self.pending = nil
+            Self.pendingLock.unlock()
+            s?.save()
+        }
+    }
+
     func save() {
         guard items.contains(where: { $0.id == currentID }),
               let data = try? JSONEncoder().encode(self) else { return }
