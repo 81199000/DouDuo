@@ -42,6 +42,8 @@ struct DYFeedLivePage: View {
     @AppStorage("douyin_muted_v1") private var muted = false
     /// 正在跑的「把音量拉回来」循环：撤权 / 离开时必须取消（以前划走后它还会把直播声音拉回来 = 回响）
     @State private var restoreTask: Task<Void, Never>?
+    @State private var stallTask: Task<Void, Never>?
+    @State private var stallRetries = 0
     /// 环境光跟视频共用设置（关 / 亮 / 中 / 暗 / 很暗）
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @Environment(\.appTheme) private var theme
@@ -69,9 +71,6 @@ struct DYFeedLivePage: View {
                     Group {
                         if let frame {
                             Image(uiImage: frame).resizable().aspectRatio(contentMode: .fill)
-                        } else if let cover = live.cover, let url = URL(string: cover) {
-                            CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) }
-                                placeholder: { Color.clear }
                         }
                     }
                     .frame(width: box.width, height: box.height).clipped()
@@ -93,6 +92,7 @@ struct DYFeedLivePage: View {
             if isCurrent {
                 // 预热过（上一条时已在后台连上）就用那一路，划到就有画面；否则现连
                 DYFeedLiveVideo(controller: warm?.controller ?? player, warmView: warm?.view, portrait: live.portrait, fillWidth: fillWidth) {
+                    stallRetries = 0
                     guard shownAt > 0 else { return }
                     DYLiveModel.log("DDFEEDLIVE firstframe room=\(live.roomID.suffix(6)) wait=\(Int((CACurrentMediaTime() - shownAt) * 1000))ms src=\(sourceIndex) warm=\(warm != nil)")
                     shownAt = 0
@@ -132,6 +132,17 @@ struct DYFeedLivePage: View {
         .ignoresSafeArea()
         .onAppear { if isCurrent { start() } }
         .onChange(of: isCurrent) { _, cur in cur ? start() : stop() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            guard started else { return }
+            DYLiveModel.log("DDFEEDLIVE background-drop room=\(live.roomID.suffix(6))")
+            stop()
+            holder.detach()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            guard isCurrent, !started else { return }
+            stallRetries = 0
+            start()
+        }
         // 出声权由分页器统一交接（DDAudioFloor）：抬手撤权立刻静音；只有明确的回弹 / 取消才把声音还回来
         .onReceive(NotificationCenter.default.publisher(for: DDAudioFloor.changed)) { note in
             guard started, !DYFeedLiveWarm.plain else { return }
@@ -279,6 +290,21 @@ struct DYFeedLivePage: View {
         DYLiveModel.log("DDFEEDLIVE play room=\(live.roomID) q=\(s.quality) flv=\(s.isFLV) title=\(live.title.prefix(20))")
         player.play(url: s.url, headers: DYMedia.liveHeaders, cachingMs: s.cacheMS)
         Self.traceAudio(player, room: live.roomID, tag: "cold")
+        armStallWatch(player)
+    }
+
+    private func armStallWatch(_ c: VLCPlayerController) {
+        stallTask?.cancel()
+        stallTask = Task { @MainActor [weak c] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let c, started, isCurrent, warm == nil, c === player,
+                  c.videoSize.width <= 0, stallRetries < 2 else { return }
+            stallRetries += 1
+            DYLiveModel.log("DDFEEDLIVE stall-rebuild room=\(live.roomID.suffix(6)) state=\(c.mediaPlayer.state.rawValue) try=\(stallRetries)")
+            stop()
+            holder.detach()
+            start()
+        }
     }
 
     /// 划到直播后 3 秒内每 100ms 记一笔音频状态：解出几块音频、播出几块、音轨号、音量、静音。
@@ -309,6 +335,7 @@ struct DYFeedLivePage: View {
         defer { let ms = Int((CACurrentMediaTime() - t0) * 1000); if ms > 8 { DYLiveModel.log("DDFEEDLIVE stop-main=\(ms)ms") } }
         started = false
         restoreTask?.cancel(); restoreTask = nil
+        stallTask?.cancel(); stallTask = nil
         // 先静音、0.6 秒后再停播：别跟下一条视频开播撞在同一刻（见 DYFeedLiveWarm.stopDelay）
         if let w = warm { warm = nil; DYFeedLiveWarm.disposeLater(w); return }
         DYFeedLiveWarm.stopLater(player)
