@@ -53,16 +53,19 @@ struct DYFeedLivePage: View {
             Color.black
             // 出画前先垫着：预先截到的这间直播的画面，没有就用封面；真画面出来后盖在上面
             if isCurrent {
-                if let frame = DYFeedLiveWarm.shared.frame(for: live.roomID) {
-                    Image(uiImage: frame).resizable().aspectRatio(contentMode: .fill)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                        .allowsHitTesting(false)
-                } else if let cover = live.cover, let url = URL(string: cover) {
-                    CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) }
-                        placeholder: { Color.black }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                        .allowsHitTesting(false)
+                GeometryReader { g in
+                    // 同画面规则：画面和屏幕同向才铺满，竖屏看横屏保持完整
+                    let mode: ContentMode = live.portrait == (g.size.height >= g.size.width) ? .fill : .fit
+                    if let frame = DYFeedLiveWarm.shared.frame(for: live.roomID) {
+                        Image(uiImage: frame).resizable().aspectRatio(contentMode: mode)
+                            .frame(width: g.size.width, height: g.size.height).clipped()
+                    } else if let cover = live.cover, let url = URL(string: cover) {
+                        CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: mode) }
+                            placeholder: { Color.black }
+                            .frame(width: g.size.width, height: g.size.height).clipped()
+                    }
                 }
+                .allowsHitTesting(false)
             }
             // 环境光：画面没铺满（横屏直播 / 竖屏直播在折叠屏外屏）时四周跟着画面颜色变，同视频页
             if isCurrent, ambientLevel > 0 {

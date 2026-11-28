@@ -139,7 +139,7 @@ final class DYFeedLiveWarm {
         c.outputMuted = false
         let v = VLCPlayerUIView(frame: window.bounds)
         v.controller = c
-        v.fillWidth = live.portrait
+        v.fillWidth = true
         v.backgroundColor = .clear
         v.isUserInteractionEnabled = false
         v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -301,12 +301,16 @@ struct DYFeedLiveVideo: View {
         // 画面没铺满时把画面层缩到画面本身大小、居中：VLC 渲染层的留边不一定透明，
         // 铺满整屏会把下面的环境光盖成黑边（同视频页 contentSize 的做法）
         GeometryReader { g in
-            // 横屏、竖屏直播都等比放大铺满整屏（按高度或宽度，哪边不够就放大哪边）
+            // 同视频页：竖屏看竖屏铺满宽度、横屏看横屏铺满高度；竖屏看横屏保持完整画面
+            let vs = controller.videoSize
+            let fitted = vs.width > 1 && vs.height > 1
+                ? DYVideoFit.contentSize(container: g.size, videoAspect: vs.width / vs.height, fillWidth: true)
+                : g.size
             Group {
-                if let warmView { DYWarmLiveSurface(view: warmView, alwaysFill: true) }
-                else { VLCPlayerSurface(controller: controller, fillWidth: portrait, letterbox: .clear, alwaysFill: true) }
+                if let warmView { DYWarmLiveSurface(view: warmView) }
+                else { VLCPlayerSurface(controller: controller, fillWidth: true, letterbox: .clear) }
             }
-            .frame(width: g.size.width, height: g.size.height)
+            .frame(width: fitted.width, height: fitted.height)
             .position(x: g.size.width / 2, y: g.size.height / 2)
         }
         .opacity(controller.videoSize.width > 0 ? 1 : 0)

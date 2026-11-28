@@ -197,8 +197,8 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
     /// 提前起播时收尾动画还要走多久：这段时间里别让 SwiftUI 的 scrollPosition 跟着当前条改（会和收尾动画抢位置 → DDJUMPFIX）
     @MainActor static var settleEndsAt: CFTimeInterval = 0
     /// 收尾动画剩最后这么久时就切当前条起播
-    /// 停住再切，这一顿发生在画面静止时，肉眼看不出。
-    static let earlyStart: TimeInterval = 0
+    /// 新页开播 + 出声大约要 0.1 秒，提前这么多切，画面停住时声音正好接上
+    static let earlyStart: TimeInterval = 0.12
     private var earlyFired = false
     private var writing = false
     private var jumpFixes = 0
