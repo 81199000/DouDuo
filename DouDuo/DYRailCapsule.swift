@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 右侧按钮栏（推荐视频、推荐流里的直播卡、直播频道共用一套）：竖向玻璃胶囊 + 下方「更多」圆钮。
-/// 各页只换图标、数字和点击动作，尺寸 / 间距 / 位置都在这里。
 struct DYRailSlot {
     enum Glyph { case symbol(String), fit(inward: Bool) }
     let id: String
@@ -9,9 +7,7 @@ struct DYRailSlot {
     var text: String = ""
     let tint: Color
     var label: String? = nil
-    /// 这一格固定留出数字那一行（数字还没拿到时高度也不变，胶囊不跳）
     var reservesText = false
-    /// 图标相对标准字号的比例（宽图标如双人头要小一点才和心形视觉一样大）
     var iconScale: CGFloat = 1
     let action: () -> Void
 
@@ -37,7 +33,6 @@ struct DYRailCapsule: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var hSize
     static let columnWidth: CGFloat = 54
-    /// 同 GuoDuo：外屏内屏一律 44（量 GuoDuo 推荐页截图：胶囊、更多都是 44pt，图标 26pt），开合屏不变
     static let width: CGFloat = 44
     static func width(_ hSize: UserInterfaceSizeClass?) -> CGFloat { width }
 
@@ -96,7 +91,6 @@ private struct DYRailSlotLabel: ViewModifier {
     }
 }
 
-/// 「更多」圆钮的外观（菜单内容各页自己给）
 struct DYRailMoreLabel: View {
     let tint: Color
     @Environment(\.appTheme) private var theme
@@ -113,7 +107,6 @@ struct DYRailMoreLabel: View {
     }
 }
 
-/// 整列：胶囊 + 更多（直播卡、直播频道用；推荐视频页自己的更多菜单更复杂，直接用 DYRailCapsule）
 struct DYRailColumn<MoreMenu: View>: View {
     let slots: [DYRailSlot]
     let tint: Color

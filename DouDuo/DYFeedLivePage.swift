@@ -214,7 +214,6 @@ struct DYFeedLivePage: View {
         onEnter(room)
     }
 
-    /// 进直播间：已经在出画的这一路连同画面视图整个交给直播间接着播，不停、不重连、不闪
     private func handOffOrStop() {
         let c = warm?.controller ?? player
         guard started, let source = playingSource, c.mediaPlayer.hasVideoOut, c.videoSize.width > 0,
@@ -344,7 +343,6 @@ struct DYFeedLivePage: View {
     }
 }
 
-/// 推荐直播卡自己连的那一路。进直播间时整只交出去，这里换一只新的（用到时才建）
 @MainActor
 final class DYFeedLivePlayerHolder: ObservableObject {
     private var current: VLCPlayerController?

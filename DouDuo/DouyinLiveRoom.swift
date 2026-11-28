@@ -50,7 +50,6 @@ enum DYLiveEnterClient {
         return URLSession(configuration: c)
     }()
 
-    /// 推荐流直播卡右侧栏用：本场点赞、在看人数。每间只取一次，之后不再刷新（数字不跳）
     private static var statsCache: [String: (like: Int?, viewers: String?, total: String?)] = [:]
     static func cachedStats(webRid: String) -> (like: Int?, viewers: String?, total: String?)? { statsCache[webRid] }
     static func stats(webRid: String) async -> (like: Int?, viewers: String?, total: String?)? {
@@ -161,7 +160,6 @@ final class DYLiveModel: ObservableObject {
     @Published var clean = false
     /// 「铺满」：开着时画面和屏幕同方向就裁剪铺满（横对横、竖对竖），关掉一律完整显示。
     /// 默认开（跟以前竖屏直播在竖屏上默认铺满一致）；记住偏好，预览、进房、换直播间都沿用
-    /// 铺满跟推荐视频共用同一个设置（DYVideoFit.preferenceKey）：一处开，处处开
     @Published var fillScreen: Bool = DYVideoFit.storedFillWidth(in: .standard) {
         didSet { if DYVideoFit.storedFillWidth(in: .standard) != fillScreen { DYVideoFit.setFillWidth(fillScreen, in: .standard) } }
     }

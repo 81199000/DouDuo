@@ -49,7 +49,6 @@ struct VLCPlayerSurface: UIViewRepresentable {
 
 final class VLCPlayerUIView: UIView {
     weak var controller: VLCPlayerController?
-    /// 已整只交给直播间：原来那个 SwiftUI 外壳拆掉时不能再摘 drawable、不能再把它搬回去
     var handedOff = false
     var fillWidth = true
     var alwaysFill = false { didSet { if alwaysFill != oldValue { applyFill() } } }
@@ -135,7 +134,6 @@ final class VLCPlayerController: NSObject, VLCMediaPlayerDelegate, ObservableObj
         // ⚠️ activePlayer 里还有一份强引用：不先清掉，控制器的成员在 deinit 之后（主线程）才释放，
         // 后台那份先放完时，最后一次释放就落在 activePlayer 上 → 主线程 libvlc_media_player_destroy 卡死
         activePlayer.suspendAcceptance()
-        // ⚠️ 不能用局部变量拿着播放器：后台先放完时，最后一次释放会落在这个局部变量上（主线程）→ 同样卡死被杀
         let release = VLCPlayerRelease()
         release.player = mediaPlayer
         mediaPlayer = nil          // 控制器不再持有：此后唯一的引用在 release 里

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 语音直播没有画面：用主播封面铺底（模糊压暗），中间放头像和「语音直播」
 struct DYLiveAudioOnlyCover: View {
     let room: DYLiveRoom
     @Environment(\.appTheme) private var theme

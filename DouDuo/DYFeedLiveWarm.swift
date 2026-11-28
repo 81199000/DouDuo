@@ -27,7 +27,6 @@ final class DYFeedLiveWarm {
     private var warm: Handle?
     private var startedAt: CFTimeInterval = 0
 
-    /// 推荐直播卡点进直播间时交出来的那一路（正在出画），直播间 open 时接过去
     struct EnterHandoff {
         let roomID: String
         let source: DYLiveStream

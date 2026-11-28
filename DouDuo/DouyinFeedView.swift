@@ -193,7 +193,6 @@ struct DYLiveRoom: Identifiable, Decodable, Equatable {
     /// 有没有 VLC 能快速起播的 H.264 FLV（compatibleLiveFLV 只留明确标成 H.264 的）
     var hasFLV: Bool { !(flv ?? [:]).isEmpty }
 
-    /// 语音直播（电台）：流里只有一张 256×256 的纯色占位画面，真正内容只有声音
     var isAudioOnly: Bool {
         let urls = Array(hls.values) + Array((flv ?? [:]).values)
         return !urls.isEmpty && urls.allSatisfy { $0.contains("/radio/") }
@@ -2585,7 +2584,6 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     private var moduleCircleLabel: some View {
         let ringOn = chromeMode.usesRail && tab != .live
-        // 有进度环时，玻璃圆缩进环里面（环内侧留 4pt）；没有环（直播）时跟胶囊、更多同宽。
         let glass: CGFloat = ringOn ? DDRailMetrics.entryDiameter - 8 : DDRailMetrics.entryDiameter
         return ZStack {
             Image(systemName: tab.symbol)
