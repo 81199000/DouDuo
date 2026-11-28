@@ -162,8 +162,7 @@ struct DYClassicBottomBar<More: View>: View {
             if immersive {
                 Color.clear
             } else if overVideo {
-                Color.black.opacity(0.88)
-                    .ignoresSafeArea(edges: .bottom)
+                Color.clear
             } else {
                 Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom)
             }
@@ -184,7 +183,10 @@ struct DYClassicBottomBar<More: View>: View {
 
     private func item(_ title: String, _ target: DYMainTab, badge: Int = 0) -> some View {
         Button { onSelect(target) } label: {
-            label(title, selected: tab == target)
+            Text(title)
+                .font(.system(size: 17, weight: tab == target ? .semibold : .regular))
+                .foregroundStyle(ink.opacity(tab == target ? 1 : 0.6))
+                .shadow(color: .black.opacity(overVideo ? 0.45 : 0), radius: 3, y: 1)
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
                         Text(badge > 99 ? "99+" : String(badge))
@@ -193,9 +195,13 @@ struct DYClassicBottomBar<More: View>: View {
                             .padding(.horizontal, 5)
                             .frame(minWidth: 17, minHeight: 17)
                             .background(Capsule().fill(theme.status.danger.color(for: scheme)))
-                            .offset(x: -8, y: 6)
+                            .fixedSize()
+                            .alignmentGuide(.top) { $0[.top] + 8 }
+                            .alignmentGuide(.trailing) { $0[.leading] - 1 }
                     }
                 }
+                .frame(maxWidth: .infinity, minHeight: Self.height)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("douyin.tab.\(target)")
@@ -493,5 +499,7 @@ struct DYClassicBottomBarHost<More: View>: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .frame(height: DYClassicBottomBarHeight)
+        .padding(.bottom, 4)
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 }

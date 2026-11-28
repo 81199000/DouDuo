@@ -4498,7 +4498,7 @@ struct DYClassicVideoPage: View {
         // A vertical system toolbar already occupies the side column. After
         // rotation NavigationStack can retain its previous bottom-bar inset;
         // only the physical home-indicator inset belongs below this video.
-        bottomBar > 0 ? DYDuoMetrics.windowBottomInset + bottomBar
+        bottomBar > 0 ? bottomBar + 4
             : systemBars && verticalBarEdge != nil ? DYDuoMetrics.windowBottomInset : insets.bottom
     }
     private var contentInsets: EdgeInsets {
@@ -4666,7 +4666,7 @@ struct DYClassicVideoPage: View {
                         let viewportBottom = viewport.frame(in: .global).maxY
                         let windowBottom = videoWindow?.bounds.maxY ?? viewportBottom
                         // Keep the rail beside the description and clear of the home dock.
-                        let bottomPadding = max(0, viewportBottom - windowBottom + 96) + bottomBar + (bottomBar > 0 ? 90 : 0)
+                        let bottomPadding = max(0, viewportBottom - windowBottom + 96) + bottomBar
                         rail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.bottom, bottomPadding)
                     }
