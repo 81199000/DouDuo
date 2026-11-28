@@ -4769,7 +4769,7 @@ struct DYClassicVideoPage: View {
     private var authorButton: some View {
         DYAuthorAvatarControl(image: authorImage, name: item.author.name,
                               onAuthor: guardedAuthor, follow: followBadge)
-            .frame(width: railWidth)
+            .frame(width: DYRailCapsule.width)
     }
 
     private var followBadge: AnyView? {
@@ -4798,10 +4798,10 @@ struct DYClassicVideoPage: View {
 
     private func actionCapsule(_ foreground: Color) -> some View {
         actions(foreground)
-            .frame(width: railWidth)
-            .padding(.vertical, 7)
-            .glassEffect(.regular, in: .capsule)
-            .environment(\.colorScheme, .dark)
+            .padding(.vertical, 8)
+            .frame(width: DYRailCapsule.width)
+            .ddMediaGlassCapsule()
+            .frame(width: DYRailCapsule.columnWidth)
             .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
     }
 
@@ -4836,7 +4836,7 @@ struct DYClassicVideoPage: View {
     /// One set of actions for the current work. Home hosts it above the native
     /// tab selector; standalone work players retain their per-page controls.
     private func actions(_ fg: Color) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: theme.media.actionItemSpacing) {
             authorButton
             railItem(liked ? "heart.fill" : "heart", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
                      tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", onLike)
@@ -4857,17 +4857,16 @@ struct DYClassicVideoPage: View {
         Button(action: { if !boost.blocksTap { act() } }) {
             VStack(spacing: 2) {
                 Image(systemName: icon)
-                    .resizable().scaledToFit()
-                    .frame(width: 27, height: 27)
+                    .font(.system(size: theme.media.actionGlyphSize, weight: .regular, design: .rounded))
                     .foregroundStyle(tint)
-                    .frame(height: 30)
+                    .frame(width: 34, height: 34)
                 if !text.isEmpty {
                     Text(text).font(.caption2.weight(.medium)).monospacedDigit()
                         .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
-            .frame(width: railWidth, height: text.isEmpty ? 44 : 46)
+            .frame(width: DYRailCapsule.width, height: text.isEmpty ? 36 : 50, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
