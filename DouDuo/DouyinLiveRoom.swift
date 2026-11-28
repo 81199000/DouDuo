@@ -1604,6 +1604,10 @@ struct DYLiveFeed: View {
                 DYLiveVideoHost(controller: model.vlc, view: model.videoView, fillWidth: fillWidth, letterbox: shown.layout == .existing ? nil : .black)
                     .frame(width: videoFrame.width, height: videoFrame.height)
                     .position(x: videoFrame.midX, y: videoFrame.midY)
+                    .modifier(DYClosedPortraitAlignment(viewport: videoFrame.size,
+                                                       videoAspect: model.playbackVideoSize.height > 1
+                                                           ? model.playbackVideoSize.width / model.playbackVideoSize.height : 0,
+                                                       fills: fillWidth))
                     .allowsHitTesting(false)
                 if model.rooms.isEmpty { emptyState }
                 else {

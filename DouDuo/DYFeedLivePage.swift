@@ -59,14 +59,19 @@ struct DYFeedLivePage: View {
             if isCurrent {
                 GeometryReader { g in
                     let mode: ContentMode = fillWidth && live.portrait == (g.size.height >= g.size.width) ? .fill : .fit
-                    if let frame = DYFeedLiveWarm.shared.frame(for: live.roomID) {
-                        Image(uiImage: frame).resizable().aspectRatio(contentMode: mode)
-                            .frame(width: g.size.width, height: g.size.height).clipped()
-                    } else if let cover = live.cover, let url = URL(string: cover) {
-                        CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: mode) }
-                            placeholder: { Color.black }
-                            .frame(width: g.size.width, height: g.size.height).clipped()
+                    let frame = DYFeedLiveWarm.shared.frame(for: live.roomID)
+                    let aspect = frame.map { $0.size.width / max($0.size.height, 1) } ?? (live.portrait ? 9.0 / 16 : 16.0 / 9)
+                    Group {
+                        if let frame {
+                            Image(uiImage: frame).resizable().aspectRatio(contentMode: mode)
+                                .frame(width: g.size.width, height: g.size.height).clipped()
+                        } else if let cover = live.cover, let url = URL(string: cover) {
+                            CachedAsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: mode) }
+                                placeholder: { Color.black }
+                                .frame(width: g.size.width, height: g.size.height).clipped()
+                        }
                     }
+                    .modifier(DYClosedPortraitAlignment(viewport: g.size, videoAspect: aspect, fills: mode == .fill))
                 }
                 .allowsHitTesting(false)
             }

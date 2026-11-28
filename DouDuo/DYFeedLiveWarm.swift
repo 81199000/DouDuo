@@ -315,6 +315,9 @@ struct DYFeedLiveVideo: View {
             }
             .frame(width: fitted.width, height: fitted.height)
             .position(x: g.size.width / 2, y: g.size.height / 2)
+            .modifier(DYClosedPortraitAlignment(viewport: g.size,
+                                               videoAspect: vs.width > 1 && vs.height > 1 ? vs.width / vs.height : 0,
+                                               fills: fillWidth))
         }
         .opacity(controller.videoSize.width > 0 ? 1 : 0)
         .allowsHitTesting(false)
