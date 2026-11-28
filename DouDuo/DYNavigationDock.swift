@@ -97,14 +97,122 @@ struct DYHomeReselectionGuard: UIViewControllerRepresentable {
 /// column runs out of room. The expanded selector remains a native TabView.
 struct DYSystemTabBar: ViewModifier {
     var hidden = false
+    var owner: DYMainTab? = nil
     @AppStorage(DDChromeMode.key) private var mode = DDChromeMode.classic.rawValue
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 27.1, *), mode == DDChromeMode.duoClassic.rawValue {
-            content.toolbarVisibility(hidden ? .hidden : .visible, for: .tabBar)
-                .toolbarVerticalCompressionBehavior(.prefersToolbarItems)
+            content.toolbarVisibility(.hidden, for: .tabBar)
+                .toolbarVerticalBehavior(.disabled)
                 .toolbarBackgroundVisibility(.hidden, for: .bottomBar)
-                .tabBarMinimizeBehavior(.never)
+                .safeAreaPadding(.bottom, hidden || owner == nil ? 0 : DYClassicBottomBarHeight)
+                .onChange(of: hidden, initial: true) { _, h in
+                    if let owner { DYClassicBarState.shared.set(owner, hidden: h) }
+                }
         } else { content }
+    }
+}
+
+@MainActor @Observable
+final class DYClassicBarState {
+    static let shared = DYClassicBarState()
+    private(set) var hidden: Set<DYMainTab> = []
+    var immersive = false
+    func set(_ tab: DYMainTab, hidden h: Bool) {
+        if h { hidden.insert(tab) } else { hidden.remove(tab) }
+    }
+}
+
+let DYClassicBottomBarHeight: CGFloat = 50
+
+@available(iOS 27.1, *)
+struct DYClassicBottomBar<More: View>: View {
+    static var height: CGFloat { DYClassicBottomBarHeight }
+    let tab: DYMainTab
+    let unread: Int
+    let immersive: Bool
+    let onSelect: (DYMainTab) -> Void
+    let onImmersive: () -> Void
+    @ViewBuilder let more: () -> More
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    private var overVideo: Bool { tab == .home }
+    private var ink: Color { overVideo ? .white : Color.primary }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if !immersive {
+                item("首页", .home)
+                Menu { more() } label: { label("更多", selected: false) }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("douyin.more")
+            }
+            immersiveButton
+            if !immersive {
+                item("消息", .messages, badge: unread)
+                item("我", .mine)
+            }
+        }
+        .frame(height: Self.height)
+        .padding(.horizontal, 6)
+        .background {
+            if immersive {
+                Color.clear
+            } else if overVideo {
+                LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+            } else {
+                Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: immersive)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.bottomBar")
+    }
+
+    private func label(_ title: String, selected: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 17, weight: selected ? .semibold : .regular))
+            .foregroundStyle(ink.opacity(selected ? 1 : 0.6))
+            .frame(maxWidth: .infinity, minHeight: Self.height)
+            .contentShape(Rectangle())
+            .shadow(color: .black.opacity(overVideo ? 0.45 : 0), radius: 3, y: 1)
+    }
+
+    private func item(_ title: String, _ target: DYMainTab, badge: Int = 0) -> some View {
+        Button { onSelect(target) } label: {
+            label(title, selected: tab == target)
+                .overlay(alignment: .topTrailing) {
+                    if badge > 0 {
+                        Text(badge > 99 ? "99+" : String(badge))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 17, minHeight: 17)
+                            .background(Capsule().fill(theme.status.danger.color(for: scheme)))
+                            .offset(x: -8, y: 6)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("douyin.tab.\(target)")
+        .accessibilityValue(tab == target ? "已选择" : "")
+    }
+
+    private var immersiveButton: some View {
+        Button(action: onImmersive) {
+            Image(systemName: immersive ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(ink.opacity(immersive ? 0.7 : 1))
+                .frame(width: 40, height: 28)
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(ink.opacity(immersive ? 0.5 : 0.95), lineWidth: 2))
+                .frame(maxWidth: immersive ? nil : .infinity, minHeight: Self.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(immersive ? "退出沉浸" : "沉浸模式")
+        .accessibilityIdentifier("douyin.immersive")
     }
 }
 

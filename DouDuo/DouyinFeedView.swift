@@ -2952,7 +2952,7 @@ struct DYClassicChannelDrag: Equatable {
     var authorEdge: Bool
 
     /// 只给经典模式用。枚举本身仍是关注、推荐、直播，避免改到简洁和极简。
-    static let order: [DYTab] = [.live, .follow, .recommend]
+    static let order: [DYTab] = [.follow, .live, .recommend]
 
     static func update(tab: DYTab, translation: CGFloat, width: CGFloat, order: [DYTab] = DYClassicChannelDrag.order) -> DYClassicChannelDrag {
         let width = max(width, 1)
@@ -3546,7 +3546,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                         // Hide the underlying native selector for compact
                         // sheets too, so dismissing comments does not restore
                         // a previously expanded tab picker over the video rail.
-                        .modifier(DYSystemTabBar(hidden: hidesVideoChrome || cleanScreen))
+                        .modifier(DYSystemTabBar(hidden: hidesVideoChrome, owner: .home))
                         .modifier(DYCommentBarPolicy(hidesStatus: hidesCommentStatus,
                                                      usesHorizontalStatus: horizontalCommentStatus))
                 }
@@ -3557,6 +3557,19 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             forwardedChat = receipt
             mainTab = .messages
         })
+        .overlay(alignment: .bottom) {
+            if !DYClassicBarState.shared.hidden.contains(mainTab) {
+                DYClassicBottomBar(tab: mainTab, unread: noticeUnread, immersive: cleanScreen && mainTab == .home,
+                                   onSelect: { target in
+                                       if target == .home && mainTab == .home { tapChannel(.recommend) }
+                                       mainTab = target
+                                   },
+                                   onImmersive: {
+                                       if mainTab != .home { mainTab = .home }
+                                       cleanScreen.toggle()
+                                   }) { moreExtrasMenu }
+            }
+        }
         // Only the tab selector inherits this accent. Every tab restores the
         // existing default tint; explicitly styled buttons keep their colors.
         .tint(theme.accent.color(for: scheme))
@@ -3807,23 +3820,12 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             GeometryReader { header in
                 let headerInsets = compactDuoHeader && showComments ? compactHeaderInsets : insets
                 // This is a sibling of the pager, never a child of a video page.
-                ZStack {
-                    HStack {
-                        DYVideoMoreMenu(extras: AnyView(moreExtrasMenu))
-                        Spacer(minLength: 0)
-                        if !innerPortrait { headerSearch }
-                    }
-                    if innerPortrait {
-                        // Leave the system controls at the trailing edge and keep the tabs centered.
-                        HStack(spacing: 8) {
-                            Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
-                            topBar
-                            headerSearch
-                        }
-                    } else {
-                        topBar.offset(x: titleCentersOnScreen ? (headerInsets.trailing - headerInsets.leading) / 2 : 0)
-                    }
+                HStack(spacing: 0) {
+                    topBar
+                    headerSearch.frame(maxWidth: .infinity)
                 }
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
                 .buttonStyle(.plain)
                 .foregroundStyle(.white)
                 .padding(.leading, 8 + (sidePanelOpen && !compactDuoHeader ? 0 : headerInsets.leading))
@@ -3886,7 +3888,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
 
     /// 保留原版频道切换；两侧操作及安全区由系统导航栏管理。
     private var topBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 0) {
             ForEach(DYClassicChannelDrag.order, id: \.self) { channel in
                 Button { tapChannel(channel) } label: {
                     VStack(spacing: 3) {
@@ -3895,15 +3897,16 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                         Capsule().fill(.white).frame(width: 16, height: 3)
                             .opacity(tab == channel ? 1 : 0)
                     }
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                     .accessibilityIdentifier("douyin.channel.\(channel == .follow ? "follow" : channel == .recommend ? "recommend" : "live")")
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
                 .accessibilityValue(channel == .recommend && refreshing ? "正在刷新" : tab == channel ? "已选择" : "")
                 .accessibilityHint(channel == .recommend && tab == .recommend ? "再次点击刷新推荐" : "切换频道")
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("douduo.feed")) } action: { topChrome = $0 }
         .themeShadow(.mediaLabel)
     }
