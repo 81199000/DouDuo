@@ -3884,7 +3884,7 @@ struct DYForwardOfficialScreen: View {
         }
         return nil
     }
-    var usesNativeSend: Bool { nativeOnly && DYNativeChat.enabled && !layoutFixture }
+    var usesNativeSend: Bool { false }
     func send(to contact: DYForwardContact, itemURL: URL, note: String = "") async -> DYForwardReceipt? {
         #if DEBUG && targetEnvironment(simulator)
         if layoutFixture && DYMessageFixture.enabled && ProcessInfo.processInfo.environment["DOUDUO_SHARE_LAYOUT"] == "1" {
