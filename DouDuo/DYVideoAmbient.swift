@@ -150,7 +150,8 @@ final class DYAmbientFrameView: UIView {
     private func updateLink() {
         // 发热（serious 及以上）时停掉环境光取帧：背景留在最后一帧，不再每秒做图像处理（抖音同款发热降载）
         let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-        if active && window != nil && !hot && !DDPerfExperiment.off("AMBIENT") {
+        let primeOnly = !active && window != nil && !shown && !hot
+        if (active || primeOnly) && window != nil && !hot && !DDPerfExperiment.off("AMBIENT") {
             guard link == nil else { return }
             let l = CADisplayLink(target: DYAmbientTick(self), selector: #selector(DYAmbientTick.tick))
             // 环境光不用 60 帧，12 帧左右看着就是连续的
@@ -183,8 +184,8 @@ final class DYAmbientFrameView: UIView {
             item.add(output)
             attachedItem = item
         }
-        let t = output.itemTime(forHostTime: CACurrentMediaTime())
-        guard !working, output.hasNewPixelBuffer(forItemTime: t),
+        let t = player.rate == 0 ? item.currentTime() : output.itemTime(forHostTime: CACurrentMediaTime())
+        guard !working, active || !shown, output.hasNewPixelBuffer(forItemTime: t) || (!shown && player.rate == 0),
               let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil) else { return }
         // 缩图 + 模糊 + 生成图片放到后台队列（真机：环境光占主线程约 1 成），主线程只换图
         working = true
@@ -220,10 +221,17 @@ final class DYAmbientFrameView: UIView {
                 if let proj { DYDeskLightHub.publish(proj.image, glow: proj.glow, aspect: aspect) }
                 if !self.shown, cg != nil {
                     self.shown = true
-                    UIView.animate(withDuration: 0.6, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                    let reveal = {
                         self.imageView.alpha = 0.4; self.dimView.alpha = 1
                         for m in self.mirrors { m.alpha = 1 }
                     }
+                    if self.active {
+                        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: reveal)
+                    } else {
+                        reveal()
+                        self.updateLink()
+                    }
+                    DYLiveModel.log("DDAMBIENT ready active=\(self.active) rate=\(self.player.rate)")
                 }
             }
         }
