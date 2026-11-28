@@ -196,8 +196,7 @@ struct DYClassicBottomBar<More: View>: View {
                             .frame(minWidth: 17, minHeight: 17)
                             .background(Capsule().fill(theme.status.danger.color(for: scheme)))
                             .fixedSize()
-                            .alignmentGuide(.top) { $0[.top] + 8 }
-                            .alignmentGuide(.trailing) { $0[.leading] - 1 }
+                            .offset(x: 21, y: -9)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: Self.height)
@@ -215,6 +214,7 @@ struct DYClassicBottomBar<More: View>: View {
                 .foregroundStyle(ink.opacity(immersive ? 0.7 : 1))
                 .frame(width: 40, height: 28)
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(ink.opacity(immersive ? 0.5 : 0.95), lineWidth: 2))
+                .padding(.bottom, 14)
                 .frame(maxWidth: immersive ? nil : .infinity, minHeight: Self.height)
                 .contentShape(Rectangle())
         }
