@@ -3493,8 +3493,6 @@ struct DYForwardScreen: View {
             result.append(.init(id: "other", title: "其他分享", symbol: "square.and.arrow.up"))
             return result
         }
-        if !model.contacts.isEmpty { result.append(.init(id: "private", title: "私信好友", symbol: "paperplane.fill")) }
-        if model.contacts.contains(where: { $0.kind == 2 }) { result.append(.init(id: "groups", title: "分享至群", symbol: "person.2.fill")) }
         result.append(.init(id: "copy", title: "复制链接", symbol: "link"))
         if DouyinBridge.primary != nil { result.append(.init(id: "shortlink", title: shortLinking ? "生成中…" : "复制短链", symbol: "link.badge.plus")) }
         if usesClassicLayout { result.append(.init(id: "download", title: saving ? "保存中…" : "下载", symbol: "arrow.down.to.line")) }
@@ -3515,20 +3513,9 @@ struct DYForwardScreen: View {
                              actions: actions,
                              onContact: selectRecipient,
                              onAction: perform, onClose: { dismiss() },
-                             selectedID: selected?.id, composer: shareComposer,
-                             onMore: model.contacts.isEmpty ? nil : { groupsOnly = false; query = ""; showContacts = true })
+                             selectedID: nil, composer: nil, onMore: nil,
+                             contactOverride: webPicker ? pickerRow(avatar: 54) : nil)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background {
-                // Only the system sheet draws glass. Keep the signing/sending
-                // bridge hidden and preserve its real official account context.
-                if onlineActionsAllowed && accountPrepared && !model.layoutFixture {
-                    DYForwardWebContainer(model: model, url: item.webURL)
-                        .id(model.accountScope)
-                        .frame(width: 760, height: 640)
-                        .frame(width: 1, height: 1).clipped().opacity(0.001)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
     }
     private var upstreamPanel: some View {
         GeometryReader { geo in
@@ -3539,17 +3526,9 @@ struct DYForwardScreen: View {
                                      status: accountPrepared ? (model.sendIssue ?? (selected != nil && !model.sending ? "" : model.message)) : "正在恢复朋友缓存…", actions: accountPrepared ? actions : [],
                                      onContact: selectRecipient,
                                      onAction: perform, onClose: { dismiss() },
-                                     selectedID: selected?.id, composer: shareComposer,
-                                     onMore: model.contacts.isEmpty ? nil : { groupsOnly = false; query = ""; showContacts = true })
+                                     selectedID: nil, composer: nil, onMore: nil,
+                                     contactOverride: webPicker ? pickerRow(avatar: 60) : nil)
                     .frame(width: max(0, min(560, geo.size.width - 32)))
-                // 挂载真实官方分享组件，保留React事件与鉴权，但不让网页进入用户界面或无障碍树。
-                if onlineActionsAllowed && accountPrepared && !model.layoutFixture {
-                    DYForwardWebContainer(model: model, url: item.webURL)
-                        .id(model.accountScope)
-                        .frame(width: 760, height: 640)
-                        .frame(width: 1, height: 1).clipped().opacity(0.001)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -3632,6 +3611,14 @@ struct DYForwardScreen: View {
         .task(id: onlineActionsAllowed) { if onlineActionsAllowed { await restorePeople() } }
         .onAppear {
             panelVisible = true
+            model.pickStatus = ""
+            let work = item.webURL.lastPathComponent
+            model.onPickSent = { [model] contact in
+                guard let receipt = DYForwardReceipt(state: "sent", source: "callback", contact: contact,
+                                                     workID: work, accountScope: model.accountScope) else { return }
+                shareCompleted?(receipt)
+                if panelVisible { dismiss() }
+            }
             if !usesClassicLayout && !fromOfflineLibrary { DDPlayback.shared.pauseAll(reason: .cover) }
         }
         .onDisappear {
@@ -3639,6 +3626,53 @@ struct DYForwardScreen: View {
             if onlineActionsAllowed { model.cancelPreparation() }
             if !usesClassicLayout && !fromOfflineLibrary { DDPlayback.shared.releaseCover() }
         }
+    }
+    private var webPicker: Bool { onlineActionsAllowed && !model.layoutFixture }
+    private func pickerRow(avatar: CGFloat) -> AnyView {
+        let height = avatar + 8 + 42
+        return AnyView(VStack(alignment: .leading, spacing: WuWeiDesign.Spacing.sm) {
+            ZStack(alignment: .topLeading) {
+                if accountPrepared {
+                    DYForwardWebContainer(model: model, url: item.webURL)
+                        .id(model.accountScope)
+                        .frame(height: 640)
+                        .frame(height: height, alignment: .top)
+                        .clipped()
+                        .opacity(model.pickerReady ? 1 : 0.001)
+                        .accessibilityLabel("抖音朋友列表")
+                }
+                if !model.pickerReady {
+                    HStack(spacing: WuWeiDesign.Spacing.sm) {
+                        if !model.loginRequired { ProgressView() }
+                        Text(model.loginRequired ? "登录抖音后显示可转发的朋友" : "正在加载朋友…")
+                            .font(.subheadline)
+                            .foregroundStyle(.themeTextSecondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: height)
+                    .allowsHitTesting(false)
+                }
+            }
+            .frame(height: height)
+            if !model.pickStatus.isEmpty {
+                Text(model.pickStatus)
+                    .font(.subheadline)
+                    .foregroundStyle(.themeTextSecondary)
+                    .padding(.horizontal, WuWeiDesign.Spacing.lg)
+            }
+        }
+        .onAppear { model.pickerStyle = pickerStyle(avatar: avatar, height: height); model.applyPicker() }
+        .onChange(of: scheme) { model.pickerStyle = pickerStyle(avatar: avatar, height: height); model.applyPicker() })
+    }
+    private func pickerStyle(avatar: CGFloat, height: CGFloat) -> [String: Any] {
+        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+        func css(_ c: UIColor) -> String {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            c.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return "rgba(\(Int(r * 255)),\(Int(g * 255)),\(Int(b * 255)),\(String(format: "%.3f", a)))"
+        }
+        return ["w": 84, "av": Double(avatar), "h": Double(height), "gap": 8, "inset": 16,
+                "font": Double(UIFont.preferredFont(forTextStyle: .subheadline).pointSize),
+                "color": css(.label), "fill": css(.tertiarySystemFill)]
     }
     private var shareComposer: AnyView? {
         guard let selected else { return nil }
@@ -3759,6 +3793,12 @@ struct DYForwardOfficialScreen: View {
     @Published var sending = false
     @Published var sendIssue: String?
     @Published private(set) var unconfirmedShares = Set<String>()
+    @Published var pickerReady = false
+    @Published var pickStatus = ""
+    var pickerStyle: [String: Any]?
+    var onPickSent: ((DYForwardContact) -> Void)?
+    private var pickPending: (contact: DYForwardContact, id: UUID)?
+    private var pickerApply: Task<Void, Never>?
     let nativeOnly: Bool
     let layoutFixture: Bool
     var expectedID = ""
@@ -3967,6 +4007,56 @@ struct DYForwardOfficialScreen: View {
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         navigationGeneration = UUID(); readyForSend = false; bridgeFailed = false; opening?.cancel()
+        pickerReady = false
+    }
+    func applyPicker() {
+        pickerApply?.cancel()
+        guard let style = pickerStyle, !fullPage else { return }
+        pickerApply = Task { [weak self] in
+            for attempt in 0..<20 {
+                guard let self, !Task.isCancelled, let web = self.web else { return }
+                let n = (try? await web.callAsyncJavaScript("return window.__ddPicker ? window.__ddPicker.apply(cfg) : -1;",
+                                                             arguments: ["cfg": style], contentWorld: .page) as? Int) ?? -2
+                if n > 0 || attempt == 19 { DYLiveModel.log("DDPICK apply n=\(n) attempt=\(attempt)") }
+                if n > 0 { self.pickerReady = true; return }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
+    }
+    private struct PickEvent: Decodable { let k: String; let uid: String?; let name: String?; let text: String?; let trusted: Bool? }
+    func pickEvent(_ raw: String) {
+        guard let e = raw.data(using: .utf8).flatMap({ try? JSONDecoder().decode(PickEvent.self, from: $0) }) else { return }
+        switch e.k {
+        case "tap":
+            let uid = e.uid ?? "", name = e.name ?? ""
+            DYLiveModel.log("DDPICK tap trusted=\(e.trusted ?? false) kind=\(contacts.first { $0.id.hasSuffix("|" + uid) }?.kind ?? 0)")
+            guard !uid.isEmpty else { return }
+            let contact = contacts.first { $0.id.hasSuffix("|" + uid) } ?? DYForwardContact(id: "1|" + uid, name: name, avatar: nil, kind: 1)
+            let token = UUID()
+            pickPending = (contact, token)
+            pickStatus = "正在发送给\(contact.name)…"
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(12))
+                guard let self, self.pickPending?.id == token else { return }
+                self.pickPending = nil
+                self.pickStatus = "已点发送，暂未收到抖音的结果"
+                DYLiveModel.log("DDPICK result=timeout")
+            }
+        case "text":
+            guard let pending = pickPending, let text = e.text else { return }
+            if text.count <= 12 { DYLiveModel.log("DDPICK text=\(text)") }
+            if text.range(of: "分享成功|发送成功|已分享|已发送", options: .regularExpression) != nil {
+                pickPending = nil
+                pickStatus = "已发送给\(pending.contact.name)"
+                DYLiveModel.log("DDPICK result=sent")
+                onPickSent?(pending.contact)
+            } else if text.range(of: "失败|异常|频繁|重试|请登录|重新登录", options: .regularExpression) != nil {
+                pickPending = nil
+                pickStatus = "发送失败：\(text)"
+                DYLiveModel.log("DDPICK result=fail")
+            }
+        default: break
+        }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView.url?.lastPathComponent == expectedID else {
@@ -4093,6 +4183,7 @@ struct DYForwardOfficialScreen: View {
                                 _ = try? await web.callAsyncJavaScript("return window.__ddNativeForward.ack(revision);", arguments: ["revision": revision], contentWorld: .page)
                             }
                             self.captchaAsked = false
+                            self.applyPicker()
                             DYLiveModel.log("DDFORWARD native-contacts=\(self.contacts.count) groups=\(self.contacts.filter { $0.kind == 2 }.count) changed=\(snapshot.items.count) webGroups=\(snapshot.items.filter { $0.kind == 2 }.count) removed=\(snapshot.removed?.count ?? 0)")
                             return
                         }
@@ -4294,6 +4385,92 @@ struct DYForwardOfficialScreen: View {
     })()
     """#
 
+    static let pickerJS = #"""
+    (() => {
+      if (window.__ddPicker) return;
+      const post = (k, extra) => { try { window.webkit.messageHandlers.ddPick.postMessage(JSON.stringify(Object.assign({k}, extra || {}))); } catch (_) {} };
+      let cfg = null, pending = null, watching = null, timer = null;
+      const css = c => `
+        html, body { background: transparent !important; overflow: hidden !important; }
+        body * { visibility: hidden !important; }
+        [data-dd-panel], [data-dd-panel] * { visibility: visible !important; }
+        [data-dd-panel] [data-dd-hide] { display: none !important; }
+        [data-dd-panel] { position: fixed !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100vw !important; height: ${c.h}px !important; min-height: 0 !important; background: transparent !important; overflow: hidden !important; z-index: 2147483001 !important; transform: none !important; margin: 0 !important; padding: 0 !important; }
+        [data-dd-panel] [data-dd-anc] { position: static !important; transform: none !important; margin: 0 !important; padding: 0 !important; width: 100% !important; height: ${c.h}px !important; min-height: 0 !important; max-height: none !important; background: transparent !important; border: 0 !important; box-shadow: none !important; overflow: visible !important; display: block !important; }
+        [data-dd-panel] [data-dd-list] { display: flex !important; flex-direction: row !important; align-items: flex-start !important; gap: ${c.gap}px !important; overflow-x: auto !important; overflow-y: hidden !important; width: 100vw !important; height: ${c.h}px !important; margin: 0 !important; padding: 0 ${c.inset}px !important; box-sizing: border-box !important; background: transparent !important; scrollbar-width: none !important; }
+        [data-dd-list]::-webkit-scrollbar { display: none !important; }
+        [data-dd-panel] [data-dd-cell], [data-dd-panel] [data-dd-row], [data-dd-panel] [data-dd-list] { position: relative !important; top: auto !important; left: auto !important; right: auto !important; bottom: auto !important; transform: none !important; }
+        [data-dd-panel] [data-dd-cell] { flex: 0 0 ${c.w}px !important; width: ${c.w}px !important; height: auto !important; margin: 0 !important; padding: 0 !important; display: block !important; background: transparent !important; }
+        [data-dd-panel] [data-dd-row] { position: relative !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: ${c.gap}px !important; width: ${c.w}px !important; height: auto !important; margin: 0 !important; padding: 0 !important; background: transparent !important; }
+        [data-dd-panel] [data-dd-avw] { width: ${c.av}px !important; height: ${c.av}px !important; flex: none !important; margin: 0 !important; padding: 0 !important; border-radius: 50% !important; overflow: hidden !important; background: ${c.fill} !important; }
+        [data-dd-panel] [data-dd-av] { width: ${c.av}px !important; height: ${c.av}px !important; margin: 0 !important; border-radius: 50% !important; object-fit: cover !important; display: block !important; }
+        [data-dd-panel] [data-dd-namew], [data-dd-panel] [data-dd-namew] * { width: ${c.w}px !important; height: auto !important; margin: 0 !important; padding: 0 !important; display: block !important; text-align: center !important; background: transparent !important; }
+        [data-dd-panel] [data-dd-name] { font: ${c.font}px/1.3 -apple-system, system-ui, "PingFang SC", sans-serif !important; color: ${c.color} !important; white-space: normal !important; word-break: break-all !important; overflow: hidden !important; display: -webkit-box !important; -webkit-line-clamp: 2 !important; -webkit-box-orient: vertical !important; }
+        [data-dd-panel] [data-dd-hit] { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; opacity: 0.011 !important; z-index: 3 !important; }
+      `;
+      const tag = () => {
+        const panel = document.querySelector('[data-e2e="video-share-container"]');
+        if (!panel) return 0;
+        const hits = [...panel.querySelectorAll('[data-userid]')];
+        if (!hits.length) return 0;
+        const list = hits[0].parentElement && hits[0].parentElement.parentElement && hits[0].parentElement.parentElement.parentElement;
+        if (!list || !panel.contains(list)) return 0;
+        panel.setAttribute('data-dd-panel', '');
+        list.setAttribute('data-dd-list', '');
+        for (const c of list.children) c.setAttribute(c.querySelector('[data-userid]') ? 'data-dd-cell' : 'data-dd-hide', '');
+        for (let n = list; n && n !== panel; n = n.parentElement) {
+          if (n !== list) n.setAttribute('data-dd-anc', '');
+          const p = n.parentElement; if (!p) break;
+          for (const s of p.children) if (s !== n) s.setAttribute('data-dd-hide', '');
+        }
+        for (const h of hits) {
+          h.setAttribute('data-dd-hit', '');
+          const row = h.parentElement; row.setAttribute('data-dd-row', '');
+          const img = row.querySelector('img');
+          if (img) { img.setAttribute('data-dd-av', ''); img.parentElement.setAttribute('data-dd-avw', ''); }
+          for (const c of row.children) {
+            if (c === h || (img && c.contains(img))) continue;
+            c.setAttribute('data-dd-namew', '');
+            const sp = c.querySelector('span'); if (sp) sp.setAttribute('data-dd-name', '');
+            for (const sub of c.querySelectorAll('div')) if (!sub.querySelector('span')) sub.setAttribute('data-dd-hide', '');
+          }
+        }
+        if (watching !== panel) {
+          watching = panel;
+          new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(tag, 80); }).observe(panel, {childList: true, subtree: true});
+        }
+        return hits.length;
+      };
+      window.__ddPicker = {
+        apply(c) {
+          cfg = c;
+          let style = document.getElementById('dd-forward-row');
+          if (!style) { style = document.createElement('style'); style.id = 'dd-forward-row'; }
+          style.textContent = css(c);
+          document.head.appendChild(style);
+          const n = tag();
+          return n;
+        }
+      };
+      document.addEventListener('click', e => {
+        const hit = e.target && e.target.closest ? e.target.closest('[data-dd-hit]') : null;
+        if (!hit || !cfg) return;
+        const row = hit.closest('[data-dd-row]');
+        const name = ((row && row.querySelector('[data-dd-name]')) || {}).textContent || '';
+        pending = Date.now();
+        post('tap', {uid: hit.getAttribute('data-userid') || '', name: name.trim(), trusted: e.isTrusted});
+      }, true);
+      const seen = t => { if (!pending || Date.now() - pending > 15000) return; t = (t || '').trim(); if (t && t.length <= 30) post('text', {text: t}); };
+      new MutationObserver(ms => {
+        if (!pending || Date.now() - pending > 15000) return;
+        for (const m of ms) {
+          if (m.type === 'characterData') seen(m.target.textContent);
+          for (const n of m.addedNodes) seen(n.nodeType === 3 ? n.textContent : (n.innerText || n.textContent));
+        }
+      }).observe(document.documentElement, {childList: true, subtree: true, characterData: true});
+    })();
+    """#
+
     /// 仅触发官网分享入口的 hover，不点击朋友或发送按钮，也不把打开面板当成发送成功。
     static let openPanelJS = #"""
     (() => {
@@ -4333,6 +4510,15 @@ struct DYForwardOfficialScreen: View {
     """#
 }
 
+private final class DYForwardPickProxy: NSObject, WKScriptMessageHandler {
+    weak var model: DYForwardWebModel?
+    init(model: DYForwardWebModel) { self.model = model }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? String, body.count < 2000 else { return }
+        Task { @MainActor [weak self] in self?.model?.pickEvent(body) }
+    }
+}
+
 private struct DYForwardWebContainer: UIViewRepresentable {
     @ObservedObject var model: DYForwardWebModel
     let url: URL
@@ -4370,7 +4556,15 @@ private struct DYForwardWebContainer: UIViewRepresentable {
         """#, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         DYLogoutBlock.install(in: config)
         DYKeyStateProbe.install(in: config, tag: "forward")
+        config.userContentController.addUserScript(WKUserScript(source: DYForwardWebModel.pickerJS,
+                                                               injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        config.userContentController.add(DYForwardPickProxy(model: model), name: "ddPick")
         let web = WKWebView(frame: .zero, configuration: config)
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+        web.scrollView.isScrollEnabled = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
         web.customUserAgent = DouyinWeb.userAgent
         web.navigationDelegate = model; web.uiDelegate = model; model.web = web
         model.expectedID = url.lastPathComponent
@@ -4573,3 +4767,4 @@ private struct DYHorizontalBarOnly<Content: View>: View {
         if edge == nil { content() }
     }
 }
+
