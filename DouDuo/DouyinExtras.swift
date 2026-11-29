@@ -906,7 +906,7 @@ enum DYDanmakuPolicy {
     static func region(height: CGFloat, topInset: CGFloat, density: Density) -> Region {
         guard height.isFinite, height >= 0, topInset.isFinite else { return Region(top: 0, bottom: 0, lanes: 0) }
         let bottom = height / 3
-        let top = max(0, topInset) + 64
+        let top = max(0, topInset) + 100
         let available = max(0, ((bottom - top) / laneHeight).rounded(.down))
         return Region(top: top, bottom: bottom, lanes: Int(min(CGFloat(density.maxLanes), available)))
     }
