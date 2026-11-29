@@ -12,6 +12,7 @@ final class DYNativeChatModel: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var revision = 0
     @Published private(set) var users: [String: DYIMUser] = [:]
+    private static var loggedTypes = Set<String>()
     private(set) var conversationID = ""
     private var conversation: DYIMConversation?
     private var oldestIndex: UInt64 = 0
@@ -74,6 +75,11 @@ final class DYNativeChatModel: ObservableObject {
             let page = try await DYNativeIM.shared.messagePage(c, before: 0, limit: 30)
             guard conversationID == id else { return }
             merge(page.messages)
+            for m in page.messages {
+                if case .unsupported(let awe) = m.body, Self.loggedTypes.insert("\(m.type)/\(awe)").inserted {
+                    DYLiveModel.log("DDIMTYPE type=\(m.type) awe=\(awe) keys=\(m.json.keys.sorted().joined(separator: ","))")
+                }
+            }
             if oldestIndex == 0 { oldestIndex = page.messages.map(\.index).min() ?? 0; hasMore = page.hasMore }
             error = nil
             DYLiveModel.log("DDNATIVECHAT msgs conv=\(id.suffix(6)) n=\(page.messages.count) total=\(messages.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
