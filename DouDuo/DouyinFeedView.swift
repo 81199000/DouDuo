@@ -1615,9 +1615,8 @@ final class DYFeedModel: ObservableObject {
 
     /// 竖着看时按约 70% 竖屏均匀穿插（网页推荐接口本身竖屏只占 1～3 成，原序播放几乎全是横屏）；
     /// 「横着看 + 只放横屏内容」时只取横屏。暂时没排进去的留在候选池，保持推荐原顺序。
-    /// 横屏只放横屏 / 竖屏固定 70% 竖屏：已关闭，按抖音推荐原顺序播放
-    var landscapeWhenWide = false
-    var portraitMix = false
+    @AppStorage("douyin_wide_landscape_v1") var landscapeWhenWide = false
+    @AppStorage("douyin_portrait_mix_v1") var portraitMix = false
     /// 视频比屏幕窄（左右黑边）时自动放大铺满宽度；菜单里可关
     @AppStorage(DYVideoFit.preferenceKey) var autoFit = true
     /// 当前播放区是不是横的（宽 > 高），由页面布局同步
@@ -2148,6 +2147,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             if DDPlayback.shared.appIsActive { saveSession() }
         }
         .onChange(of: feed.items.map(\.id)) { _, _ in feedGrew() }
+        .onChange(of: feed.landscapeWhenWide) { _, _ in remixUpcoming() }
+        .onChange(of: feed.portraitMix) { _, _ in remixUpcoming() }
         .onReceive(DYOfflineDownloads.shared.$isOffline.removeDuplicates()) { offline in
             Task { await updateOfflineFeed(offline) }
         }
@@ -3464,6 +3465,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             if DDPlayback.shared.appIsActive { saveSession() }
         }
         .onChange(of: feed.items.map(\.id)) { _, _ in feedGrew() }
+        .onChange(of: feed.landscapeWhenWide) { _, _ in remixUpcoming() }
+        .onChange(of: feed.portraitMix) { _, _ in remixUpcoming() }
         .onReceive(DYOfflineDownloads.shared.$isOffline.removeDuplicates()) { offline in
             Task { await updateOfflineFeed(offline) }
         }

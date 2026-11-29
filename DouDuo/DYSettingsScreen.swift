@@ -22,6 +22,9 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
+    @AppStorage(DYDMNotificationSettings.notifyKey) private var dmNotifications = true
+    @AppStorage("douyin_wide_landscape_v1") private var landscapeOnly = false
+    @AppStorage("douyin_portrait_mix_v1") private var portraitMix = false
     @AppStorage(DYVideoQuality.wifiKey) private var wifiQuality = DYVideoQuality.auto.rawValue
     @AppStorage(DYVideoQuality.cellularKey) private var cellularQuality = DYVideoQuality.auto.rawValue
     @State private var cacheBytes: Int64?
@@ -115,6 +118,14 @@ struct DYSettingsScreen: View {
                         }
                     }
                     .accessibilityIdentifier("douyin.hashtags.manage")
+                    DDSettingRow(icon: "rectangle.landscape.rotate", tint: .purple, title: "横屏时只放横屏内容", subtitle: "横着拿或展开大屏时") {
+                        Toggle("横屏时只放横屏内容", isOn: $landscapeOnly).labelsHidden().tint(accent)
+                            .accessibilityIdentifier("douyin.landscape.only")
+                    }
+                    DDSettingRow(icon: "rectangle.portrait.fill", tint: .mint, title: "竖屏时固定 70% 竖屏视频", subtitle: "关掉按抖音推荐原顺序") {
+                        Toggle("竖屏时固定 70% 竖屏视频", isOn: $portraitMix).labelsHidden().tint(accent)
+                            .accessibilityIdentifier("settings.portrait.mix")
+                    }
                     DDSettingRow(icon: "dot.radiowaves.left.and.right", tint: .pink, title: "推荐里插入直播间") {
                         Toggle("推荐里插入直播间", isOn: $feedLive).labelsHidden().tint(accent)
                             .accessibilityIdentifier("settings.feed.live")
@@ -128,6 +139,13 @@ struct DYSettingsScreen: View {
                             .accessibilityIdentifier("settings.feed.product")
                     }
                 } header: { Text("推荐") }
+
+                Section {
+                    DDSettingRow(icon: "bell.badge.fill", tint: .red, title: "应用内私信通知", subtitle: "App 内收到私信时顶部弹横幅") {
+                        Toggle("应用内私信通知", isOn: $dmNotifications).labelsHidden().tint(accent)
+                            .accessibilityIdentifier("settings.dm.notify")
+                    }
+                } header: { Text("私信") }
 
                 Section {
                     NavigationLink {

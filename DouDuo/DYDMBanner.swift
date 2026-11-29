@@ -14,8 +14,9 @@ enum DYDMSenderGate {
 
 // BEGIN DYDMBannerPolicy
 enum DYDMNotificationSettings {
-    /// In-app notifications and sender names are always on.
-    static let notificationsOn = true
+    static let notifyKey = "doudou.dm.notify.v2"
+    static func notifications(in store: UserDefaults) -> Bool { store.object(forKey: notifyKey) as? Bool ?? true }
+    static var notificationsOn: Bool { notifications(in: .standard) }
     static let showsDetail = true
 }
 
