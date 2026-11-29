@@ -1856,7 +1856,6 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State var noticeUnread = 0
     @State private var wideToken = UUID()
 
-    /// 沉浸模式只作用于视频；直播频道和推荐里刷到的直播照常显示菜单。
     private var immersiveOn: Bool {
         DYImmersiveState.shared.on && tab != .live && !(tab == .recommend && current?.live != nil)
     }
@@ -4103,7 +4102,6 @@ struct DYUpstreamVideoPage: View {
     /// 长按加速时右侧按钮/作者区淡出；这些控件按住也能触发加速（见 DYHoldBoost）。
     @StateObject private var boost = DYBoostControl()
     private var immersive: DYImmersiveState { DYImmersiveState.shared }
-    /// 只有首页推荐/关注流可进沉浸；点开的单条视频（有返回键）不受影响。
     private var immersed: Bool { immersive.on && onBack == nil }
 
     init(item: DYAweme, isCurrent: Bool, insets: EdgeInsets, resume: Double?, liked: Bool, collected: Bool,
@@ -4370,7 +4368,6 @@ struct DYUpstreamVideoPage: View {
                 .accessibilityLabel("返回上一层")
                 .accessibilityIdentifier(backIdentifier)
             }
-            // 沉浸：按钮组隐形但保留占位，「更多」原位换成退出沉浸按钮
             DYRailCapsule(slots: railSlots(fg), blocksTap: { boost.blocksTap }, boost: boost)
                 .opacity(immersed ? 0 : 1)
                 .allowsHitTesting(!immersed)
