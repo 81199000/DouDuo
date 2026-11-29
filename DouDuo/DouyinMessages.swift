@@ -1742,6 +1742,7 @@ struct DYMessagesScreen: View {
                     },
                     onProfile: row.kind == 1 && !(row.sec ?? "").isEmpty
                         ? { chatAuthor = .init(name: row.name, avatar: row.avatar, secUid: row.sec) } : nil)
+                    .task { await DYEmojiStore.shared.load(bridge: bridge) }
             }
             if !DYNativeChat.enabled, !chatDOMReady, navigation.isChat {
                 // 打开会话期间：有上次的聊天画面就直接铺上（像微信，点进去立刻有内容），
