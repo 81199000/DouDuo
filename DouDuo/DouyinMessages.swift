@@ -3848,7 +3848,7 @@ struct DYForwardOfficialScreen: View {
                 self.contacts = cache.contacts
                 self.loading = false; self.loginRequired = false
                 if !self.sending { self.message = self.contacts.isEmpty ? "还没有可转发的私信朋友" : "选择朋友转发当前作品" }
-                DYLiveModel.log("DDFORWARD native-list n=\(rows.count) convs=\(all.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+                DYLiveModel.log("DDFORWARD native-list n=\(rows.count) groups=\(rows.filter { $0.kind == 2 }.count) convs=\(all.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
             } catch {
                 guard let self, !Task.isCancelled, self.accountScope == scope else { return }
                 self.loading = false
@@ -3908,8 +3908,10 @@ struct DYForwardOfficialScreen: View {
         message = "正在发送，请稍候…可关闭面板"
         do {
             let raw = try await web.callAsyncJavaScript(
-                "return JSON.stringify(await window.__ddNativeForward.send(expected, recipient, note));",
-                arguments: ["expected": expectedID, "recipient": contact.id, "note": note], contentWorld: .page) as? String
+                "return JSON.stringify(await window.__ddNativeForward.send(expected, recipient, note, groupName, groupAvatar));",
+                arguments: ["expected": expectedID, "recipient": contact.id, "note": note,
+                            "groupName": contact.kind == 2 ? contact.name : NSNull(), "groupAvatar": contact.avatar ?? NSNull()],
+                contentWorld: .page) as? String
             guard accountScope == account, expectedID == target else { return nil }
             let data = raw?.data(using: .utf8)
             let response = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
@@ -4079,7 +4081,7 @@ struct DYForwardOfficialScreen: View {
                                 let deleted = Set(removed)
                                 cache.mergeContacts(cache.contacts.filter { !deleted.contains($0.id) } + snapshot.items, scope: account, complete: true)
                             } else {
-                                cache.mergeContacts(snapshot.items, scope: account, complete: snapshot.isDelta != true)
+                                cache.mergeContacts(snapshot.items, scope: account, complete: snapshot.isDelta != true && !self.nativeOnly)
                             }
                             if self.contacts != cache.contacts { self.contacts = cache.contacts }
                             self.loginRequired = false; self.loading = false; self.readyForSend = true
@@ -4088,7 +4090,7 @@ struct DYForwardOfficialScreen: View {
                                 _ = try? await web.callAsyncJavaScript("return window.__ddNativeForward.ack(revision);", arguments: ["revision": revision], contentWorld: .page)
                             }
                             self.captchaAsked = false
-                            DYLiveModel.log("DDFORWARD native-contacts=\(self.contacts.count) changed=\(snapshot.items.count) removed=\(snapshot.removed?.count ?? 0)")
+                            DYLiveModel.log("DDFORWARD native-contacts=\(self.contacts.count) groups=\(self.contacts.filter { $0.kind == 2 }.count) changed=\(snapshot.items.count) webGroups=\(snapshot.items.filter { $0.kind == 2 }.count) removed=\(snapshot.removed?.count ?? 0)")
                             return
                         }
                     } else {
@@ -4227,10 +4229,21 @@ struct DYForwardOfficialScreen: View {
           peopleBaseline = peoplePending.rows; peopleHasBaseline = true; peoplePending = null;
           return true;
         },
-        async send(expected, recipient, note = '') {
-          const snapshot = inspect(expected);
+        async send(expected, recipient, note = '', groupName = null, groupAvatar = null) {
+          let snapshot = inspect(expected), user = null;
+          for (let attempt = 0; attempt < 40; attempt++) {
+            if (snapshot.state === 'ready') user = snapshot.list.find(row => key(row) === recipient) || null;
+            if (user || !['ready', 'not-ready', 'empty'].includes(snapshot.state)) break;
+            await new Promise(resolve => setTimeout(resolve, 200));
+            snapshot = inspect(expected);
+          }
           if (snapshot.state !== 'ready') return {state: snapshot.state};
-          const user = snapshot.list.find(user => key(user) === recipient);
+          if (!user && recipient.startsWith('2|') && typeof groupName === 'string') {
+            const template = snapshot.list.find(row => kind(row) === 2);
+            user = {...(template || {}), uid: recipient.slice(2), type: template?.type ?? 2, nickname: groupName,
+                    remark_name: '', avatar_thumb: groupAvatar ? {url_list: [groupAvatar]} : template?.avatar_thumb};
+            snapshot.list.push(user);
+          }
           if (!user) return {state: 'missing-recipient'};
           if (typeof note !== 'string') return {state: 'note-unavailable'};
           const hasNote = !!note.trim(), official = hasNote ? window.__ddOfficialIM?.() : null;
