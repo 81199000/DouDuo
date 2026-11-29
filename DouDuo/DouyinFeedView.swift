@@ -27,6 +27,11 @@ struct DYAweme: Identifiable, Codable, Equatable, Sendable {
     var playFast: String? = nil
     /// 省流量档：≥540p 里码率最低的一档（多为 H.265，约为高清的一半），用流量时边下边播用它
     var playSaver: String? = nil
+    var gears: [Gear]? = nil
+    struct Gear: Codable, Equatable, Sendable {
+        let res: Int
+        let url: String
+    }
     /// 选中的清晰度说明（调试日志用）
     var q: String? = nil
     let cover: String?
@@ -1140,6 +1145,18 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
       rs.sort((a, b) => (a.bit_rate || 0) - (b.bit_rate || 0));
       return rs[0] || null;
     };
+    const gearList = v => {
+      const best = {};
+      for (const r of (v.bit_rate || [])) {
+        if (!r || !withAudio(r) || !r.play_addr || !r.play_addr.url_list || !r.play_addr.url_list.length) continue;
+        if (/adapt_lowest|lower/i.test(r.gear_name || '')) continue;
+        const res = resOf(r);
+        if (!res) continue;
+        const score = (r.bit_rate || 0) * (r.is_h265 ? 1.4 : 1);
+        if (!best[res] || score > best[res].score) best[res] = { score, url: pickRedirect(r.play_addr.url_list) || pickPlay(r.play_addr.url_list) };
+      }
+      return Object.keys(best).map(k => ({ res: +k, url: best[k].url })).filter(g => g.url).sort((x, y) => y.res - x.res);
+    };
     // 抖音作品 → 精简结构（推荐 / 关注 / 搜索 / 喜欢 / 收藏 / 历史 / 作品 共用）
     const mapA = a => {
       const v = a.video || {}, urls = (v.play_addr && v.play_addr.url_list) || [];
@@ -1160,6 +1177,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         playAlt: best || def,
         playFast: fast && fast !== (best || def) ? fast : null,
         playSaver: (() => { const r = saverRate(v); return r ? (pickRedirect(r.play_addr.url_list) || pickPlay(r.play_addr.url_list)) : null; })(),
+        gears: gearList(v),
         q: (br ? (br.gear_name || '?') + ' ' + resOf(br) + 'p h265=' + (br.is_h265 ? 1 : 0) + ' ' + Math.round((br.bit_rate || 0) / 1000) + 'k' : 'nolist')
           + ' | def ' + (pd.width || 0) + 'x' + (pd.height || 0) + ' | gears ' + (v.bit_rate || []).map(r => (r.gear_name || '?') + ':' + Math.round((r.bit_rate || 0) / 1000) + 'k' + (r.is_h265 ? 'h' : '')).join(','),
         // origin_cover = 原比例首帧（竖屏就是竖的）；cover 是网页推荐用的 4:3 横版裁切，会让竖屏视频先显示成横的
@@ -6258,9 +6276,10 @@ extension DYFeedModel {
     static var hashtagFixtures: [DYAweme] {
         if let stream = ProcessInfo.processInfo.environment["DOUDUO_STREAM_FIXTURE_URL"] {
             let duration = ProcessInfo.processInfo.environment["DOUDUO_STREAM_FIXTURE_DURATION"].flatMap(Double.init) ?? 600
-            let item = DYAweme(id: "7000000000000000001", desc: "边下边播测试", width: 540, height: 960, duration: duration,
+            var item = DYAweme(id: "7000000000000000001", desc: "边下边播测试", width: 540, height: 960, duration: duration,
                                play: stream, cover: nil, images: [], author: .init(name: "本地测试", avatar: nil, secUid: nil),
                                stats: .init(digg: 0, comment: 0, collect: 0, share: 0), music: "", userDigged: nil, isCollect: nil)
+            item.gears = [.init(res: 1080, url: stream), .init(res: 720, url: stream + "?g=720"), .init(res: 540, url: stream + "?g=540")]
             if let u = URL(string: stream) { DYStreamStore.shared.register(item, remote: u) }
             return [item]
         }

@@ -22,6 +22,8 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
+    @AppStorage(DYVideoQuality.wifiKey) private var wifiQuality = DYVideoQuality.auto.rawValue
+    @AppStorage(DYVideoQuality.cellularKey) private var cellularQuality = DYVideoQuality.auto.rawValue
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
 
@@ -54,6 +56,25 @@ struct DYSettingsScreen: View {
                         .accessibilityIdentifier("settings.chrome")
                     }
                 } header: { Text("界面") }
+
+                Section {
+                    DDSettingRow(icon: "wifi", tint: .blue, title: "Wi-Fi 清晰度") {
+                        Picker("Wi-Fi 清晰度", selection: $wifiQuality) {
+                            ForEach(DYVideoQuality.allCases) { Text($0.title).tag($0.rawValue) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("settings.quality.wifi")
+                    }
+                    DDSettingRow(icon: "antenna.radiowaves.left.and.right", tint: .green, title: "蜂窝数据清晰度") {
+                        Picker("蜂窝数据清晰度", selection: $cellularQuality) {
+                            ForEach(DYVideoQuality.allCases) { Text($0.title).tag($0.rawValue) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("settings.quality.cellular")
+                    }
+                } header: { Text("清晰度") } footer: {
+                    Text("自动：用这条视频最清晰的一档。选固定清晰度时，没有这一档就用比它低的最近一档。")
+                }
 
                 Section {
                     DDSettingRow(icon: "sun.max.fill", tint: .orange, title: "环境光", subtitle: "视频没铺满时四周跟随画面颜色") {

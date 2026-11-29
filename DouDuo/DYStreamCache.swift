@@ -15,6 +15,42 @@ import UIKit
 /// - 还没划到的条只下开头几秒（秒开够用）；
 /// - 正在看的条只比播放位置多下十几到三十秒；
 /// - 划走就停，没看的部分一个字节都不下；看完的自然拼成完整文件，下次离线也能播。
+enum DYVideoQuality: String, CaseIterable, Identifiable {
+    case auto
+    case p1080 = "1080"
+    case p720 = "720"
+    case p540 = "540"
+
+    static let wifiKey = "douduo_quality_wifi_v1"
+    static let cellularKey = "douduo_quality_cellular_v1"
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .auto: "自动"
+        case .p1080: "1080p"
+        case .p720: "720p"
+        case .p540: "540p"
+        }
+    }
+    var target: Int? { self == .auto ? nil : Int(rawValue) }
+
+    static func stored(cellular: Bool) -> DYVideoQuality {
+        UserDefaults.standard.string(forKey: cellular ? cellularKey : wifiKey).flatMap(DYVideoQuality.init(rawValue:)) ?? .auto
+    }
+    static var current: DYVideoQuality { stored(cellular: DYNetPath.shared.cellular) }
+
+    static func pick(_ gears: [DYAweme.Gear], target: Int) -> DYAweme.Gear? {
+        DYStreamPlan.pickResolution(gears.map(\.res), target: target).flatMap { r in gears.first { $0.res == r } }
+    }
+
+    static func choice(for item: DYAweme) -> (res: Int, url: URL)? {
+        guard let target = current.target, let gears = item.gears, let g = pick(gears, target: target),
+              let url = URL(string: g.url), url.absoluteString != item.play else { return nil }
+        return (g.res, url)
+    }
+}
+
 enum DYStream {
     static let scheme = "ddstream"
 
@@ -245,13 +281,14 @@ final class DYStreamStore: @unchecked Sendable {
     /// 登记一条并返回缓存 key。省流量模式（用流量时）优先用低一档的地址（抖音给的 H.265 档通常一半码率）
     @discardableResult
     func register(_ item: DYAweme, remote: URL) -> String {
-        let saver = DYStream.saving ? item.playSaver.flatMap(URL.init(string:)) : nil
-        let key = saver != nil ? item.id + "~s" : item.id
-        var sources = [saver, remote, item.play.flatMap(URL.init(string:)), item.playAlt.flatMap(URL.init(string:))].compactMap { $0 }
+        let chosen = DYVideoQuality.choice(for: item)
+        let key = chosen.map { item.id + "~" + String($0.res) } ?? item.id
+        var sources = [chosen?.url, remote, item.play.flatMap(URL.init(string:)), item.playAlt.flatMap(URL.init(string:))].compactMap { $0 }
         var seen = Set<URL>(); sources = sources.filter { seen.insert($0).inserted }
         lock.lock(); defer { lock.unlock() }
         items[item.id] = item
         if let e = entries[key] { e.item = item; e.sources = sources; e.lastUsed = Date(); return key }
+        DYLiveModel.log("DDQUALITY \(item.id.suffix(6)) want=\(DYVideoQuality.current.rawValue) cellular=\(DYNetPath.shared.cellular) pick=\(chosen.map { String($0.res) } ?? "auto") gears=\((item.gears ?? []).map { String($0.res) }.joined(separator: ","))")
         let e = DYStreamEntry(key: key, item: item, sources: sources)
         e.loadMeta()
         entries[key] = e
@@ -323,7 +360,7 @@ final class DYStreamStore: @unchecked Sendable {
     private func logLeave(_ list: [DYStreamEntry]) {
         for e in list {
             e.lock.lock(); let got = e.fetched, total = e.total ?? 0, have = DYStreamPlan.covered(e.ranges); e.lock.unlock()
-            DYLiveModel.log("DDSTREAM leave \(e.id.suffix(6)) key=\(e.key == e.id ? "hd" : "saver") net=\(got / 1024)KB have=\(have / 1024)KB total=\(total / 1024)KB watched=\(Int(position(e.id) ?? 0))/\(Int(e.item.duration))s session=\(sessionBytes / 1024 / 1024)MB")
+            DYLiveModel.log("DDSTREAM leave \(e.id.suffix(6)) key=\(e.key == e.id ? "auto" : String(e.key.dropFirst(e.id.count + 1))) net=\(got / 1024)KB have=\(have / 1024)KB total=\(total / 1024)KB watched=\(Int(position(e.id) ?? 0))/\(Int(e.item.duration))s session=\(sessionBytes / 1024 / 1024)MB")
         }
     }
 
@@ -351,7 +388,7 @@ final class DYStreamStore: @unchecked Sendable {
         e.lock.lock(); defer { e.lock.unlock() }
         func kb(_ r: Range<Int64>) -> String { "\(r.lowerBound / 1024)-\(r.upperBound / 1024)" }
         let total = e.total.map { "\($0 / 1024)KB" } ?? "?"
-        return "key=\(e.key == e.id ? "hd" : "saver") total=\(total) moovEnd=\(e.mediaStart.map { "\($0 / 1024)KB" } ?? "?") have=[\(e.ranges.map(kb).joined(separator: ","))] inflight=[\(e.inflight.map(kb).joined(separator: ","))] horizon=\(horizon) starving=\(starving) pumping=\(e.pumping) windows=\(e.windows.count)"
+        return "key=\(e.key == e.id ? "auto" : String(e.key.dropFirst(e.id.count + 1))) total=\(total) moovEnd=\(e.mediaStart.map { "\($0 / 1024)KB" } ?? "?") have=[\(e.ranges.map(kb).joined(separator: ","))] inflight=[\(e.inflight.map(kb).joined(separator: ","))] horizon=\(horizon) starving=\(starving) pumping=\(e.pumping) windows=\(e.windows.count)"
     }
     func position(_ id: String) -> Double? { lock.lock(); defer { lock.unlock() }; return playhead[id] }
 
@@ -393,7 +430,7 @@ final class DYStreamStore: @unchecked Sendable {
 
     /// 下完整条：硬链接成正式缓存（DYVideoCache 的 <id>.mp4，不多占空间），之后直接本地播
     func finishIfComplete(_ e: DYStreamEntry) {
-        e.lock.lock(); let done = e.complete && !e.adopted, total = e.total ?? 0
+        e.lock.lock(); let done = e.complete && !e.adopted && e.key == e.id, total = e.total ?? 0
         if done { e.adopted = true }
         e.lock.unlock()
         guard done else { return }

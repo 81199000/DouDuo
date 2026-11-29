@@ -97,6 +97,11 @@ enum DYStreamPlan {
         return min(shape.total, max(byTime, shape.mediaStart + max(minimumHeadBytes, minimumMediaBytes)))
     }
 
+    static func pickResolution(_ available: [Int], target: Int) -> Int? {
+        let usable = available.filter { $0 > 0 }
+        return usable.filter { $0 <= target }.max() ?? usable.min()
+    }
+
     static func topUp(base: Int64, fedEnd: Int64?, buffered: Double?, shape: Shape, cellular: Bool) -> Int64 {
         guard let fedEnd, let buffered, buffered.isFinite else { return base }
         let short = (cellular ? lookaheadCellular : lookaheadWiFi) - max(0, buffered)

@@ -54,6 +54,10 @@ check(P.topUp(base: baseLong, fedEnd: fedAt, buffered: 31, shape: longShape, cel
 check(P.topUp(base: baseLong, fedEnd: nil, buffered: 2, shape: longShape, cellular: false) == baseLong, "no topup without fed")
 check(P.topUp(base: baseLong, fedEnd: longShape.total - 10, buffered: 0, shape: longShape, cellular: false) == longShape.total, "topup clamp total")
 check(P.topUp(base: baseLong, fedEnd: 1_000_000, buffered: 2, shape: longShape, cellular: false) == baseLong, "topup never lowers base")
+check(P.pickResolution([1080, 720, 540], target: 720) == 720, "pick exact")
+check(P.pickResolution([1080, 540], target: 720) == 540, "pick lower nearest")
+check(P.pickResolution([1080, 720], target: 540) == 720, "pick lowest when all higher")
+check(P.pickResolution([], target: 720) == nil, "pick none")
 
 // 下一段请求：跳过本地已有、停在下一个已缓存区间前、不超过允许范围、单次 ≤ chunk
 let have: [Range<Int64>] = [0..<1_000_000, 1_500_000..<2_000_000]
