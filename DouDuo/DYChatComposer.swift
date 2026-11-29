@@ -4,7 +4,6 @@ import PhotosUI
 struct DYChatComposer: View {
     @ObservedObject var model: DYChatComposerModel
     var active: Bool
-    /// 表情图来源（官方表情包）；为 nil 时面板只用已加载过的
     var bridge: DouyinBridge? = nil
     @State private var focused = false
     @State private var emojiOpen = false
@@ -105,7 +104,6 @@ struct DYChatComposer: View {
         .onDisappear { model.isEditing = false }
     }
 
-    /// 相册选图走原生：网页的上传控件在原生私信里不可见，系统选择器会挂到错误位置。
     private var photoButton: some View {
         PhotosPicker(selection: $pickedPhoto, matching: .images, photoLibrary: .shared()) {
             Group {
@@ -132,7 +130,6 @@ struct DYChatComposer: View {
         if let prepared { photoDraft = prepared } else { photoError = "这张图片用不了（格式不支持或太大）" }
     }
 
-    /// 表情在原生面板里选：后台网页输入框不可见也不接触摸，不能把网页自己的表情面板弹出来。
     private var emojiButton: some View {
         Button {
             focused = false
@@ -168,7 +165,6 @@ struct DYChatComposer: View {
     }
 }
 
-/// 私信表情面板：官方表情（与评论、直播间同一套），点一下把 [名称] 插进输入框。
 private struct DYChatEmojiPanel: View {
     @ObservedObject private var store = DYEmojiStore.shared
     let onInsert: (String) -> Void
@@ -213,7 +209,6 @@ private struct DYChatEmojiPanel: View {
     }
 }
 
-/// 发图确认：预览 + 取消 / 发送（对应网页「发送给…」确认框）。
 private struct DYChatPhotoConfirm: View {
     struct Item: Identifiable {
         let id = UUID()

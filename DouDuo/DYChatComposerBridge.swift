@@ -32,8 +32,6 @@ enum DYChatComposerBridge {
 
     enum ImageSendResult: String { case sent, sendUnconfirmed, uploadUnavailable, modalUnavailable, conversationChanged }
 
-    /// 发图片：把图交给官方输入框的上传控件，再点它弹出的「发送」确认。
-    /// 网页在原生私信里不可见，相册选择和确认都由原生界面完成，这里只做交接。
     static func sendImage(_ web: WKWebView, id: String, data: Data, fileName: String, mime: String) async -> ImageSendResult {
         let raw = try? await web.callAsyncJavaScript(sendImageJS, arguments: [
             "id": id, "b64": data.base64EncodedString(), "name": fileName, "mime": mime
@@ -48,7 +46,6 @@ enum DYChatComposerBridge {
     const input=row?.querySelector('[class*="messageMsgInputinputAction"] input.semi-upload-hidden-input');
     if(!input) return 'uploadUnavailable';
     const modalBox=()=>document.querySelector('.semi-modal [class*="MsgInputSendFileModalbox"]');
-    // 上一次没走完的确认框先取消，免得把旧图一起发出去
     document.querySelectorAll('.semi-modal [class*="MsgInputSendFileModalbtnCancle"]').forEach(b=>b.click());
     for(let i=0;i<20 && modalBox();i++) await sleep(50);
     const bin=atob(b64), bytes=new Uint8Array(bin.length);

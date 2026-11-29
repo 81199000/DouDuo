@@ -1,6 +1,5 @@
 import Foundation
 
-/// The short-video automatic PiP preference applies even in clean-screen mode.
 enum DYAutoPiP {
     static let storageKey = "douyin_auto_pip_v1"
 

@@ -42,7 +42,6 @@ final class DYNativeChatModel: ObservableObject {
         poller?.cancel(); poller = nil
     }
 
-    /// 群聊：批量加载消息发送者的头像昵称
     private func loadSenders() async {
         guard conversation?.type == 2 else { return }
         var pairs: [UInt64: String] = [:]
@@ -50,11 +49,9 @@ final class DYNativeChatModel: ObservableObject {
             pairs[m.sender] = m.secSender
         }
         guard !pairs.isEmpty else { return }
-        // 先填缓存里已有的
         for (uid, _) in pairs {
             if let u = DYNativeIM.shared.cachedUser(uid: uid) { users[String(uid)] = u }
         }
-        // 缺的走接口补
         let missing = pairs.filter { users[String($0.key)] == nil }.map { ($0.key, $0.value) }
         guard !missing.isEmpty, let bridge = DouyinBridge.primary else { return }
         let loaded = await DYNativeIM.shared.users(missing, bridge: bridge)

@@ -10,7 +10,6 @@ final class DYChatComposerModel: ObservableObject {
     @Published var isEditing = false
     /// 网页输入框发送成功（输入框已清空）后回调：原生聊天先放一条「发送中」占位并加快轮询
     var onSent: ((String) -> Void)?
-    /// 图片经网页上传控件发出后回调：原生聊天加快轮询拉回这条图片消息
     var onImageSent: (() -> Void)?
     var canSend: Bool { ready && !deliveryUncertain && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var height: CGFloat = 44
@@ -96,7 +95,6 @@ final class DYChatComposerModel: ObservableObject {
         if !deliveryUncertain { error = nil }
     }
 
-    /// 发一张已处理好的图片（JPEG/PNG）。成功返回 true。
     func sendImage(_ image: DYCommentImageDraft) async -> Bool {
         guard !working, ready, let web else { return false }
         working = true
@@ -123,7 +121,6 @@ final class DYChatComposerModel: ObservableObject {
         }
     }
 
-    /// 原生表情面板：把 [名称] 插到光标处；发送时随草稿一起同步到网页输入框。
     func insert(_ token: String) {
         guard ready, !working else { return }
         let ns = text as NSString
@@ -136,7 +133,6 @@ final class DYChatComposerModel: ObservableObject {
         if !deliveryUncertain { error = nil }
     }
 
-    /// 表情面板里的退格：光标前是完整的 [名称] 就整个删掉，否则删一个字符。
     func deleteBackward() {
         guard ready, !working else { return }
         let ns = text as NSString

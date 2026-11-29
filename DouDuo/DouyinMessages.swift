@@ -679,8 +679,6 @@ struct DYMessagesScreen: View {
                     .onAppear { if startsOnMine, mineContent != nil { showingMine = true } }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("douyin.messages.root")
-                    // 经典底栏是首页根视图上自绘的浮层：作为底部 Tab 时（无 onClose）要声明 owner，
-                    // 才会给内容让出底栏高度，并在窄屏打开聊天时收起底栏，避免盖住输入框
                     .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock,
                                              owner: onClose == nil ? .messages : nil))
                     .ignoresSafeArea(.container, edges: keepsSharedChatDock ? [.top] : [.top, .bottom])
@@ -1701,7 +1699,10 @@ struct DYMessagesScreen: View {
                     Group {
                         if route == .stranger {
                             DYStrangerListScreen(isActive: active, embedded: true, topInset: messageTopInset,
-                                onOpen: { row in navigation.openChat(row.id, from: .stranger) },
+                                onOpen: { row in
+                                    navigation.openChat(row.id, from: .stranger)
+                                    if DYNativeChat.enabled, row.id.hasPrefix("conversation:") { Task { await nativeChat.open(row.id) } }
+                                },
                                 onOpeningChanged: { openingChat = $0 ? "stranger" : nil })
                         } else {
                             DYNoticeListScreen(bridge: bridge, route: route, onWeb: onWeb,
@@ -1728,6 +1729,12 @@ struct DYMessagesScreen: View {
         }
     }
 
+    private var showsNativeChat: Bool {
+        guard DYNativeChat.enabled else { return false }
+        guard let row = selectedChat else { return true }
+        return row.id.hasPrefix("conversation:")
+    }
+
     private var chatPane: some View {
         ZStack(alignment: .topLeading) {
             Color.ddMessageChatBackground
@@ -1736,12 +1743,12 @@ struct DYMessagesScreen: View {
                 // 网页是 UIView，跟着键盘动画逐帧改高度会逐帧重排（输入/收起发卡）。这里直接改，不参与动画。
                 .animation(nil, value: chatKeyboardOverlap)
                 // 原生聊天：网页只在后台承载输入框（发送用），不显示、不接触摸
-                .opacity(DYNativeChat.enabled ? 0.001 : (chatDOMReady ? 1 : 0))
-                .allowsHitTesting(!DYNativeChat.enabled)
-                .accessibilityHidden(DYNativeChat.enabled)
+                .opacity(showsNativeChat ? 0.001 : (chatDOMReady ? 1 : 0))
+                .allowsHitTesting(!showsNativeChat)
+                .accessibilityHidden(showsNativeChat)
                 .accessibilityIdentifier("douyin.messages.chat.detail")
                 .accessibilityValue(lastOpenUsedSnapshot ? "snapshot" : "fresh")
-            if DYNativeChat.enabled, navigation.isChat, let row = selectedChat {
+            if showsNativeChat, navigation.isChat, let row = selectedChat {
                 Color.ddMessageChatBackground
                 DYNativeChatView(model: nativeChat, row: row,
                     topInset: messageTopInset + 72,
@@ -3840,9 +3847,6 @@ struct DYForwardOfficialScreen: View {
                                             kind: c.type, secUid: c.type == 1 ? (c.peerSec.isEmpty ? u?.sec : c.peerSec) : nil)
                 }
                 self.nativeConversationIDs = ids
-                // 私信会话列表只含最近会话（不含久未聊天的群聊），只能补充不能替换：
-                // 用 complete:true 会把官网分享面板读到的群聊/好友整批删掉（工单 B69）。
-                // 已不存在的联系人由官网面板的 removed 增量负责删除。
                 let cache = DYPeopleCache.shared
                 cache.mergeContacts(rows, scope: scope, complete: false)
                 self.contacts = cache.contacts
