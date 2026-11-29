@@ -181,6 +181,7 @@ enum DYNativeChatStore {
 
 struct DYNativeChatView: View {
     @ObservedObject var model: DYNativeChatModel
+    @ObservedObject private var emojiStore = DYEmojiStore.shared
     let row: DYConversationRow
     let topInset: CGFloat
     let bottomInset: CGFloat
