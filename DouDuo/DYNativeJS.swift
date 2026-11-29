@@ -18,7 +18,8 @@ final class DYNativeJS {
     /// 返回用于日志的短名（脚本首行的接口路径），nil = 必须走网页。结果按脚本文本缓存。
     private static var nameCache: [Int: String?] = [:]
     static func isPageOnly(_ body: String) -> Bool {
-        ["/web/search/item/", "/web/general/search/", "/web/discover/search/", "/web/live/search/"].contains(where: { body.contains($0) })
+        ["/web/search/item/", "/web/general/search/", "/web/discover/search/", "/web/live/search/",
+         "/web/aweme/detail/", "/web/user/profile/other/"].contains(where: { body.contains($0) })
     }
 
     static func name(of body: String) -> String? {
