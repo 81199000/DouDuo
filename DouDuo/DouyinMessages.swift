@@ -3804,10 +3804,6 @@ struct DYForwardOfficialScreen: View {
         loading = !cache.hasContactsSnapshot
         message = cache.hasContactsSnapshot ? "已恢复朋友缓存，后台同步变化" : "正在加载分享联系人…"
         DYLiveModel.log("DDPEOPLE restore contacts=\(contacts.count) warm=\(retainedWeb != nil)")
-        if nativeOnly, DYNativeChat.enabled, !layoutFixture {
-            refreshNativeContacts(scope: scope)
-            return
-        }
         if let web, !sending {
             // 官网没有好友变更游标：温上下文仅本地差异扫描，最多每5分钟后台校准一次来源快照。
             if lastRemoteRefresh.map({ Date().timeIntervalSince($0) >= 300 }) ?? true { web.reload() }
@@ -3909,6 +3905,8 @@ struct DYForwardOfficialScreen: View {
         guard !Task.isCancelled, !preparationCancelled, accountScope == account, expectedID == target else { return nil }
         guard readyForSend else { message = loginRequired ? "请先登录抖音，尚未发送" : "转发组件尚未就绪，尚未发送，请稍后重试"; return nil }
         dispatched = true
+        DYNativeIM.shared.pausedUntil = Date().addingTimeInterval(30)
+        defer { DYNativeIM.shared.pausedUntil = Date().addingTimeInterval(5) }
         message = "正在发送，请稍候…可关闭面板"
         do {
             let raw = try await web.callAsyncJavaScript(

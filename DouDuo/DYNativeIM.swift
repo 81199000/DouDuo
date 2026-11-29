@@ -493,7 +493,10 @@ final class DYNativeIM {
     }
 
     /// 发一条命令。网络错误原样抛出（调用方据此区分「肯定没发」和「可能发了」）。
+    var pausedUntil = Date.distantPast
+
     private func call(_ cmd: Cmd, _ payload: Data, identity: (token: String, deviceID: String)? = nil) async throws -> DYPB.Fields {
+        if Date() < pausedUntil { throw DYIMError.rejected("paused") }
         let ck = await DYNativeCookies.load()
         guard !(ck.map["sessionid"] ?? "").isEmpty else { throw DYIMError.noLogin }
         let path = Self.paths[cmd]!
