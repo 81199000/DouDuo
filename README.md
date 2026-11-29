@@ -156,3 +156,16 @@
 ## License
 
 [MIT](LICENSE)
+
+## 上游开源项目
+
+DouDuo 的原生内核参考并移植了下面这些开源项目的实现，每个文件对应哪部分见 [NOTICE](NOTICE)：
+
+- **[Amor5207/douyin-tv](https://github.com/Amor5207/douyin-tv)**（抖音 TV 原生客户端，GPL-3.0）
+  - 原生扫码登录、手机号验证码登录、短信二次验证：移植自它的 passport 登录流程（`DYPassport.swift`、`DYNativeLogin.swift`）。
+  - 请求签名 `a_bogus` 与 SM3 哈希：移植自 `Abogus.java`、`Sm3.java`（`DYNativeSign.swift`）。
+  - 登录票据签名 `bd-ticket-guard`：按 `TicketGuard.java` 的格式实现（`DYTicketGuard.swift`）。
+  - 设备特征参数 `dtrait`：按 `Dtrait.java` 的结构实现（`DYDtrait.swift`）。
+  - 原生登录会话的公共请求参数：照它的 `base()`（`DYNativeAPI.swift`）。
+- **[xianyulolo8/douyin-spark](https://github.com/xianyulolo8/douyin-spark)**（MIT）
+  - 原生私信的消息信封结构和命令号：参照它的 `douyin_im.py`（`DYNativeIM.swift`）。
