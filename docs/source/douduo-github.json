@@ -11,6 +11,22 @@
       "name": "DouDuo",
       "bundleIdentifier": "me.rrmm.douduo",
       "type": "1",
+      "version": "2.0.4",
+      "versionDate": "2026-11-29T19:19:29+00:00",
+      "versionDescription": "DouDuo 2.0.4 · 长视频不再断续卡顿 · 清晰度可选 · 设置加回三个开关\n\n包为未签名 IPA，需要自行签名安装。\n\n播放\n- 长视频不再断断续续：前后画面复杂程度差别大的长视频，之前没快进也会每隔几秒卡一下，现在会按实际剩余的缓冲继续下载。\n- 清晰度可选：设置里新增「清晰度」，Wi-Fi 和蜂窝数据分开选，可选自动、1080p、720p、540p。默认自动，用这条视频最清晰的一档，蜂窝网络下不再自动降画质。选的档没有时，用比它低的最近一档。\n\n设置\n- 加回三个开关：\n  - 应用内私信通知（默认开）\n  - 横屏时只放横屏内容（默认关）\n  - 竖屏时固定 70% 竖屏视频（默认关）\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，点个 Star、关注 @81199000，避免走失。官网 oneduo.app 是长期固定入口。\n\n验证与仍需确认的边界\n- 长视频卡顿：模拟器上用前高后低码率的长视频、同一网速做前后对比：修复前前 70 秒卡 19 次，修复后不卡；作者真机上的长视频还在观察。\n- 清晰度：模拟器上逐档切换核对过选中的档位；真机只确认了默认自动档。\n- 三个开关：模拟器上确认显示与默认值，切换后的推荐排序沿用之前的逻辑。",
+      "subtitle": "原生 SwiftUI 第三方抖音客户端，适配折叠屏与 iPad",
+      "localizedDescription": "DouDuo：开源免费的第三方抖音客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
+      "lock": "0",
+      "downloadURL": "https://github.com/81199000/DouDuo/releases/download/v2.0.4/DouDuo-2.0.4-unsigned.ipa",
+      "isLanZouCloud": "0",
+      "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
+      "tintColor": "FE2C55",
+      "size": "21959206"
+    },
+    {
+      "name": "DouDuo",
+      "bundleIdentifier": "me.rrmm.douduo",
+      "type": "1",
       "version": "2.0.3",
       "versionDate": "2026-11-29T16:38:24+00:00",
       "versionDescription": "DouDuo 2.0.3 · 转发不再掉登录 · 完整朋友名单与搜索 · 私信消息类型补齐\n\n包为未签名 IPA，需要自行签名安装。\n\n转发\n- 转发不再掉登录：之前转发视频后会被抖音踢下线，现在不会了。\n- 点头像直接发送：分享面板里点朋友头像就发出去，发完提示「已转发」。暂不支持附带留言。\n- 完整朋友名单：转发时显示全部朋友，不再只有十来个最近联系人。\n- 搜索朋友：分享面板加了搜索框，可以按名字在全部朋友里查找。\n\n私信\n- 消息类型补齐：群通知、视频和图文分享卡片、转发的评论、新格式图片、直播分享、福袋等卡片通知，不再显示「暂不支持的消息类型」。\n- 消息横幅：只给能识别出对方的单聊弹横幅。\n\n播放\n- 划走的视频不再占网络：视频划走后，还没下完的资源请求会超时自动结束。\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，点个 Star、关注 @81199000，避免走失。官网 oneduo.app 是长期固定入口。\n\n验证与仍需确认的边界\n- 转发不掉登录、完整朋友名单、搜索朋友：作者 iPhone Duo 上试过。\n- 私信消息类型：用本机缓存的私信逐条核对过显示结果，未在多机型上复测。\n- 消息横幅、划走视频的网络请求：按问题日志修复，编译和检查脚本通过，未在真机上单独复测。\n- 转发依赖抖音网页版分享面板的页面结构，抖音改版后朋友列表可能显示异常。\n- 群聊只显示网页分享面板里有的群。",
@@ -70,22 +86,6 @@
       "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
       "tintColor": "FE2C55",
       "size": "24707836"
-    },
-    {
-      "name": "DouDuo",
-      "bundleIdentifier": "me.rrmm.douduo",
-      "type": "1",
-      "version": "1.7.5",
-      "versionDate": "2026-11-26T20:01:55+00:00",
-      "versionDescription": "DouDuo 1.7.5 · 长视频开头、快进不卡 · 好友消息加载得出来\n\n包为未签名 IPA，需要自行签名安装。\n\n长视频：开头不卡、快进不卡\n- 刚划到长视频不再卡在开头：以前有时缓冲已经有好几秒，画面还停在第一帧不动，要等十几二十秒。现在内容够了就直接开播。\n- 快进拖完马上接着播：以前拖到远处，画面会停住不动，要再拖一下才走。现在松手 2 秒内就开始播。\n\n信息：好友消息加载得出来了\n- 粉丝私信多的账号，好友的会话以前被挤在后面，一直显示「加载更多会话」却加载不出来。现在点一下会一直往下翻，直到翻出好友会话；翻到底会显示「没有更多会话了」。好友会话太少时，进信息页会自动翻一次。\n- 顶部朋友头像排有时是空的，现在先用最近联系人补上。\n\n修复\n- 推荐里刷到直播时偶尔闪退（工单 B48）。\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，点个 Star、关注 @81199000，避免走失。官网 oneduo.app 是长期固定入口。\n\n验证与仍需确认的边界\n- 长视频开头卡、快进卡：根据作者 iPhone Duo 真机日志修的；快进在模拟器上限速复现过，修前修后对比过，作者真机试过，确认好了很多。\n- 信息页好友会话：作者真机确认能加载出来了。\n- 直播闪退：根据真机崩溃报告修的，没有专门长时间复测。",
-      "subtitle": "原生 SwiftUI 第三方抖音客户端，适配折叠屏与 iPad",
-      "localizedDescription": "DouDuo：开源免费的第三方抖音客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
-      "lock": "0",
-      "downloadURL": "https://github.com/81199000/DouDuo/releases/download/v1.7.5/DouDuo-1.7.5-unsigned.ipa",
-      "isLanZouCloud": "0",
-      "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
-      "tintColor": "FE2C55",
-      "size": "23627752"
     }
   ]
 }
