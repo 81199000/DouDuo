@@ -124,19 +124,20 @@ final class DYClassicBarState {
 
 let DYClassicBottomBarHeight: CGFloat = 50
 
-/// 当前那条视频是否在播。沉浸模式下仅剩的那颗按钮据此隐形：播放时看不见但照样能点，暂停才显示。
+/// 当前那条视频是不是用户手动暂停的。沉浸模式下仅剩的那颗按钮只在手动暂停时显示；
+/// 翻页、缓冲、首帧未出这类「没在播」不算暂停，按钮保持隐形（但照样能点）。
 @MainActor @Observable
 final class DYPlaybackVisibility {
     static let shared = DYPlaybackVisibility()
-    private(set) var playing = false
+    private(set) var paused = false
     @ObservationIgnored private var owner: UUID?
-    func report(_ id: UUID, active: Bool, playing p: Bool) {
+    func report(_ id: UUID, active: Bool, userPaused: Bool) {
         if active {
             owner = id
-            if playing != p { playing = p }
+            if paused != userPaused { paused = userPaused }
         } else if owner == id {
             owner = nil
-            if playing { playing = false }
+            if paused { paused = false }
         }
     }
 }
@@ -174,7 +175,7 @@ struct DYImmersiveExitButton: View {
 struct DYHiddenWhilePlaying: ViewModifier {
     let enabled: Bool
     func body(content: Content) -> some View {
-        let hidden = enabled && DYPlaybackVisibility.shared.playing
+        let hidden = enabled && !DYPlaybackVisibility.shared.paused
         // 透明度为 0 的视图不参与点击；点击区交给不受透明度影响的透明底。
         content
             .opacity(hidden ? 0 : 1)
