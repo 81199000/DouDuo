@@ -94,6 +94,42 @@ final class DYChatComposerModel: ObservableObject {
         if !deliveryUncertain { error = nil }
     }
 
+    /// 原生表情面板：把 [名称] 插到光标处；发送时随草稿一起同步到网页输入框。
+    func insert(_ token: String) {
+        guard ready, !working else { return }
+        let ns = text as NSString
+        let start = min(selection.location, ns.length)
+        let length = min(selection.length, ns.length - start)
+        text = ns.replacingCharacters(in: NSRange(location: start, length: length), with: token)
+        selection = NSRange(location: start + (token as NSString).length, length: 0)
+        emojiSelection = nil
+        editRevision += 1
+        if !deliveryUncertain { error = nil }
+    }
+
+    /// 表情面板里的退格：光标前是完整的 [名称] 就整个删掉，否则删一个字符。
+    func deleteBackward() {
+        guard ready, !working else { return }
+        let ns = text as NSString
+        let end = min(selection.location + selection.length, ns.length)
+        var start = selection.length > 0 ? min(selection.location, ns.length) : end
+        if selection.length == 0, end > 0 {
+            let head = ns.substring(to: end)
+            if head.hasSuffix("]"), let open = head.range(of: "[", options: .backwards),
+               head.distance(from: open.lowerBound, to: head.endIndex) <= 14,
+               DYEmojiStore.shared.images[String(head[open.lowerBound...])] != nil {
+                start = (String(head[..<open.lowerBound]) as NSString).length
+            } else {
+                start = ns.rangeOfComposedCharacterSequence(at: end - 1).location
+            }
+        }
+        guard start < end else { return }
+        text = ns.replacingCharacters(in: NSRange(location: start, length: end - start), with: "")
+        selection = NSRange(location: start, length: 0)
+        emojiSelection = nil
+        editRevision += 1
+    }
+
     private func replaceLocalText(_ text: String) {
         self.text = text
         selection = NSRange(location: (text as NSString).length, length: 0)

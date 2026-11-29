@@ -3,7 +3,10 @@ import SwiftUI
 struct DYChatComposer: View {
     @ObservedObject var model: DYChatComposerModel
     var active: Bool
+    /// 表情图来源（官方表情包）；为 nil 时面板只用已加载过的
+    var bridge: DouyinBridge? = nil
     @State private var focused = false
+    @State private var emojiOpen = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -16,6 +19,10 @@ struct DYChatComposer: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .glassEffect(.regular, in: .capsule)
                     .accessibilityIdentifier("douyin.messages.composer.error")
+            }
+            if emojiOpen {
+                DYChatEmojiPanel(onInsert: model.insert, onDelete: model.deleteBackward)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(spacing: 0) {
                 if focused {
@@ -47,7 +54,7 @@ struct DYChatComposer: View {
                     }
                     .padding(.leading, focused ? 2 : 20).padding(.trailing, 6)
                 action(.attachment, label: "附件", image: "MessageAttachment", size: 28)
-                action(.emoji, label: "表情", image: "MessageEmoji", size: 28)
+                emojiButton
                 action(.send, label: "发送", image: "MessageSend", size: 32)
                     .opacity(model.canSend ? 1 : 0.35)
                     .disabled(!model.canSend)
@@ -60,9 +67,37 @@ struct DYChatComposer: View {
             .accessibilityIdentifier("douyin.messages.composer")
         }
         .animation(.easeOut(duration: 0.15), value: focused)
-        .onChange(of: active) { _, active in if !active { focused = false } }
-        .onChange(of: focused) { _, focused in model.isEditing = focused }
+        .animation(.easeOut(duration: 0.2), value: emojiOpen)
+        .onChange(of: active) { _, active in if !active { focused = false; emojiOpen = false } }
+        .onChange(of: focused) { _, focused in
+            model.isEditing = focused
+            if focused { emojiOpen = false }
+        }
+        .task(id: emojiOpen) {
+            if emojiOpen, let bridge { await DYEmojiStore.shared.load(bridge: bridge) }
+        }
         .onDisappear { model.isEditing = false }
+    }
+
+    /// 表情在原生面板里选：后台网页输入框不可见也不接触摸，不能把网页自己的表情面板弹出来。
+    private var emojiButton: some View {
+        Button {
+            focused = false
+            emojiOpen.toggle()
+        } label: {
+            Group {
+                if emojiOpen {
+                    Image(systemName: "keyboard").font(.system(size: 20, weight: .regular)).foregroundStyle(.primary)
+                } else {
+                    Image("MessageEmoji").resizable().scaledToFit().frame(width: 28, height: 28)
+                }
+            }
+            .frame(width: 40, height: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(emojiOpen ? "收起表情" : "表情")
+        .accessibilityIdentifier("douyin.messages.composer.emoji")
+        .disabled(model.working || !active)
     }
 
     private func action(_ action: DYChatComposerBridge.Action, label: String, image: String, size: CGFloat) -> some View {
@@ -77,5 +112,50 @@ struct DYChatComposer: View {
         .accessibilityLabel(label)
         .accessibilityIdentifier("douyin.messages.composer." + action.rawValue)
         .disabled(model.working || !active)
+    }
+}
+
+/// 私信表情面板：官方表情（与评论、直播间同一套），点一下把 [名称] 插进输入框。
+private struct DYChatEmojiPanel: View {
+    @ObservedObject private var store = DYEmojiStore.shared
+    let onInsert: (String) -> Void
+    let onDelete: () -> Void
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 8)
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(store.names, id: \.self) { name in
+                    Button { onInsert(name) } label: {
+                        if let img = store.images[name] {
+                            Image(uiImage: img).resizable().scaledToFit()
+                                .frame(width: 30, height: 30)
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .contentShape(.rect)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(name)
+                }
+            }
+            .padding(10)
+            .padding(.bottom, 36)
+        }
+        .frame(height: 220)
+        .overlay { if store.names.isEmpty { ProgressView() } }
+        .overlay(alignment: .bottomTrailing) {
+            Button(action: onDelete) {
+                Image(systemName: "delete.left").font(.system(size: 18, weight: .regular))
+                    .frame(width: 52, height: 36).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular, in: .capsule)
+            .padding(8)
+            .accessibilityLabel("删除")
+            .accessibilityIdentifier("douyin.messages.composer.emoji.delete")
+        }
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.messages.composer.emojiPanel")
     }
 }

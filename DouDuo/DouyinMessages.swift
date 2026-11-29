@@ -1792,7 +1792,7 @@ struct DYMessagesScreen: View {
                     .accessibilityIdentifier("douyin.messages.composer.connecting")
             }
             if composer.isConnected(to: navigation.chatID) {
-                DYChatComposer(model: composer, active: navigation.isChat && openingChat == nil)
+                DYChatComposer(model: composer, active: navigation.isChat && openingChat == nil, bridge: bridge)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerBarHeight = $0 }
                     .padding(.horizontal, 16).padding(.bottom, composer.bottomInset + chatKeyboardOverlap)
             }

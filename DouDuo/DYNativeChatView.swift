@@ -158,6 +158,7 @@ enum DYNativeChatStore {
 
 struct DYNativeChatView: View {
     @ObservedObject var model: DYNativeChatModel
+    @ObservedObject private var emojiStore = DYEmojiStore.shared
     let row: DYConversationRow
     let topInset: CGFloat
     let bottomInset: CGFloat
@@ -271,7 +272,7 @@ struct DYNativeChatView: View {
     private func content(_ m: DYIMMessage, mine: Bool) -> some View {
         switch m.body {
         case .text(let t):
-            Text(t)
+            emojiStore.rich(t)
                 .font(.body)
                 .foregroundStyle(mine ? Color.white : Color.primary)
                 .textSelection(.enabled)
