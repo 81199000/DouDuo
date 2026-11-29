@@ -679,8 +679,6 @@ struct DYMessagesScreen: View {
                     .onAppear { if startsOnMine, mineContent != nil { showingMine = true } }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("douyin.messages.root")
-                    // 经典底栏是首页根视图上自绘的浮层：作为底部 Tab 时（无 onClose）要声明 owner，
-                    // 才会给内容让出底栏高度，并在窄屏打开聊天时收起底栏，避免盖住输入框
                     .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock,
                                              owner: onClose == nil ? .messages : nil))
                     .ignoresSafeArea(.container, edges: keepsSharedChatDock ? [.top] : [.top, .bottom])
@@ -3849,9 +3847,6 @@ struct DYForwardOfficialScreen: View {
                                             kind: c.type, secUid: c.type == 1 ? (c.peerSec.isEmpty ? u?.sec : c.peerSec) : nil)
                 }
                 self.nativeConversationIDs = ids
-                // 私信会话列表只含最近会话（不含久未聊天的群聊），只能补充不能替换：
-                // 用 complete:true 会把官网分享面板读到的群聊/好友整批删掉（工单 B69）。
-                // 已不存在的联系人由官网面板的 removed 增量负责删除。
                 let cache = DYPeopleCache.shared
                 cache.mergeContacts(rows, scope: scope, complete: false)
                 self.contacts = cache.contacts

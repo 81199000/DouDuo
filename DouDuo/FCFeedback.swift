@@ -49,7 +49,6 @@ struct FCFeedbackRecord: Codable, Identifiable, Hashable {
     /// 状态变了用户还没点开看
     var unread: Bool? = false
     var supplements: Int? = 0
-    /// 工单进度（开发者那边的工单状态，自动同步）：review / investigating / merge_pending / merged / released / no_fix / closed
     var stage: String? = nil
     var stageAt: String? = nil
     var stages: [FCFeedbackStageEvent]? = nil
@@ -85,7 +84,6 @@ struct FCFeedbackRecord: Codable, Identifiable, Hashable {
 
 struct FCFeedbackStageEvent: Codable, Hashable { let stage: String; let at: String }
 
-/// 工单进度：待审查 → 调查中 → 待合并 → 已合并 → 已发布（另有暂未定位 / 已关闭两个结局）
 enum FCFeedbackStage {
     static let main = ["review", "investigating", "merge_pending", "merged", "released"]
     static func label(_ s: String) -> String {
@@ -845,7 +843,6 @@ struct FCFeedbackStagePill: View {
     }
 }
 
-/// 工单进度条：五个节点，已走过的点亮；结局是暂未定位 / 已关闭时单独一行说明
 struct FCFeedbackStageTrack: View {
     let record: FCFeedbackRecord
     var body: some View {
@@ -853,7 +850,6 @@ struct FCFeedbackStageTrack: View {
         let idx = FCFeedbackStage.main.firstIndex(of: stage)
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .top) {
-                // 连线：从第一个点中心到最后一个点中心，已走过的部分点亮
                 GeometryReader { g in
                     let n = CGFloat(FCFeedbackStage.main.count), col = g.size.width / n
                     let full = g.size.width - col
@@ -935,7 +931,6 @@ private struct FCFeedbackDetail: View {
                 }
                 Section {
                     HStack {
-                        // 有工单进度时「已收到」跟上面重复，不再显示
                         if record.stage == nil || record.status != .received { FCFeedbackStatusPill(status: record.status) }
                         Spacer(); Text(record.id).font(.caption.monospaced()).foregroundStyle(FCFeedbackApp.textTertiary)
                     }
