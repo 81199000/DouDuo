@@ -124,6 +124,66 @@ final class DYClassicBarState {
 
 let DYClassicBottomBarHeight: CGFloat = 50
 
+/// 当前那条视频是否在播。沉浸模式下仅剩的那颗按钮据此隐形：播放时看不见但照样能点，暂停才显示。
+@MainActor @Observable
+final class DYPlaybackVisibility {
+    static let shared = DYPlaybackVisibility()
+    private(set) var playing = false
+    @ObservationIgnored private var owner: UUID?
+    func report(_ id: UUID, active: Bool, playing p: Bool) {
+        if active {
+            owner = id
+            if playing != p { playing = p }
+        } else if owner == id {
+            owner = nil
+            if playing { playing = false }
+        }
+    }
+}
+
+/// 默认 / 简洁 / 极简 的沉浸模式（「更多 → 沉浸模式」打开）：只留一颗退出按钮在原「更多」的位置。
+@MainActor @Observable
+final class DYImmersiveState {
+    static let shared = DYImmersiveState()
+    var on = false
+}
+
+/// 沉浸模式下替换「更多」三点的退出按钮，尺寸与位置同 DYRailMoreLabel。
+struct DYImmersiveExitButton: View {
+    let tint: Color
+    let action: () -> Void
+    @Environment(\.appTheme) private var theme
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                .font(.system(size: theme.media.moreGlyphSize * 0.8, weight: .semibold, design: .rounded))
+                .foregroundStyle(tint)
+                .frame(width: DYRailCapsule.width, height: DYRailCapsule.width)
+                .contentShape(Circle())
+                .ddMediaGlassCircle()
+                .modifier(DYHiddenWhilePlaying(enabled: true))
+                .frame(width: DYRailCapsule.columnWidth)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("退出沉浸")
+        .accessibilityIdentifier("douyin.immersive.exit")
+    }
+}
+
+/// 播放时把按钮画成透明（不改布局、不关点击），暂停时显示。
+struct DYHiddenWhilePlaying: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        let hidden = enabled && DYPlaybackVisibility.shared.playing
+        // 透明度为 0 的视图不参与点击；点击区交给不受透明度影响的透明底。
+        content
+            .opacity(hidden ? 0 : 1)
+            .animation(.easeOut(duration: 0.2), value: hidden)
+            .background(Color.clear.contentShape(Rectangle()))
+            .contentShape(Rectangle())
+    }
+}
+
 @available(iOS 27.1, *)
 struct DYClassicBottomBar<More: View>: View {
     static var height: CGFloat { DYClassicBottomBarHeight }
@@ -217,6 +277,7 @@ struct DYClassicBottomBar<More: View>: View {
                 .padding(.bottom, 14)
                 .frame(maxWidth: immersive ? nil : .infinity, minHeight: Self.height)
                 .contentShape(Rectangle())
+                .modifier(DYHiddenWhilePlaying(enabled: immersive))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(immersive ? "退出沉浸" : "沉浸模式")
