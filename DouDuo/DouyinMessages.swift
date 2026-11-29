@@ -3471,6 +3471,8 @@ struct DYForwardScreen: View {
     @State private var accountPrepared = false
     @State private var selected: DYForwardContact?
     @State private var shareNote = ""
+    @State private var pickQuery = ""
+    @State private var pickSearched = false
     @State private var panelVisible = false
     @Environment(\.dyForwardCompletion) private var shareCompleted
     @State private var showContacts = false
@@ -3627,10 +3629,37 @@ struct DYForwardScreen: View {
             if !usesClassicLayout && !fromOfflineLibrary { DDPlayback.shared.releaseCover() }
         }
     }
-    private var webPicker: Bool { onlineActionsAllowed && !model.layoutFixture }
+    private var webPicker: Bool { onlineActionsAllowed && (!model.layoutFixture || DYForwardWebModel.pickerFixture) }
     private func pickerRow(avatar: CGFloat) -> AnyView {
         let height = avatar + 8 + 42
         return AnyView(VStack(alignment: .leading, spacing: WuWeiDesign.Spacing.sm) {
+            if model.pickerReady {
+                HStack(spacing: WuWeiDesign.Spacing.sm) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.themeTextSecondary)
+                    DYForwardSearchField(text: $pickQuery, placeholder: "搜索朋友")
+                        .frame(height: 36)
+                    if !pickQuery.isEmpty {
+                        Button { pickQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.themeTextSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清除搜索")
+                    }
+                }
+                .font(.subheadline)
+                .padding(.horizontal, WuWeiDesign.Spacing.md)
+                .frame(minHeight: 36)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .padding(.horizontal, WuWeiDesign.Spacing.lg)
+                .padding(.bottom, WuWeiDesign.Spacing.xs)
+                .task(id: pickQuery) {
+                    guard pickSearched || !pickQuery.isEmpty else { return }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled else { return }
+                    pickSearched = true
+                    model.searchPicker(pickQuery)
+                }
+            }
             ZStack(alignment: .topLeading) {
                 if accountPrepared {
                     DYForwardWebContainer(model: model, url: item.webURL)
@@ -3640,6 +3669,13 @@ struct DYForwardScreen: View {
                         .clipped()
                         .opacity(model.pickerReady ? 1 : 0.001)
                         .accessibilityLabel("抖音朋友列表")
+                }
+                if model.pickerReady && model.pickerCount == 0 && !pickQuery.isEmpty {
+                    Text("没有找到「\(pickQuery)」")
+                        .font(.subheadline)
+                        .foregroundStyle(.themeTextSecondary)
+                        .frame(maxWidth: .infinity, minHeight: height)
+                        .allowsHitTesting(false)
                 }
                 if !model.pickerReady {
                     HStack(spacing: WuWeiDesign.Spacing.sm) {
@@ -3693,7 +3729,7 @@ struct DYForwardScreen: View {
         model.sendIssue = nil
     }
     private func restorePeople() async {
-        if model.layoutFixture { accountPrepared = true; return }
+        if model.layoutFixture || DYForwardWebModel.pickerFixture { accountPrepared = true; return }
         accountPrepared = false
         await DYMessageCache.shared.prepare()
         model.restorePeople(scope: DYMessageCache.shared.accountScope)
@@ -4009,6 +4045,22 @@ struct DYForwardOfficialScreen: View {
         navigationGeneration = UUID(); readyForSend = false; bridgeFailed = false; opening?.cancel()
         pickerReady = false
     }
+    @Published var pickerCount = -1
+    static var pickerFixture: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        ProcessInfo.processInfo.environment["DOUDUO_PICKER_FIXTURE"] == "1"
+        #else
+        false
+        #endif
+    }
+    func searchPicker(_ q: String) {
+        guard let web else { return }
+        Task {
+            let ok = (try? await web.callAsyncJavaScript("return window.__ddPicker ? window.__ddPicker.search(q) : false;",
+                                                         arguments: ["q": q], contentWorld: .page) as? Bool) ?? false
+            DYLiveModel.log("DDPICK search len=\(q.count) ok=\(ok)")
+        }
+    }
     func applyPicker() {
         pickerApply?.cancel()
         guard let style = pickerStyle, !fullPage else { return }
@@ -4017,7 +4069,10 @@ struct DYForwardOfficialScreen: View {
                 guard let self, !Task.isCancelled, let web = self.web else { return }
                 let n = (try? await web.callAsyncJavaScript("return window.__ddPicker ? window.__ddPicker.apply(cfg) : -1;",
                                                              arguments: ["cfg": style], contentWorld: .page) as? Int) ?? -2
-                if n > 0 || attempt == 19 { DYLiveModel.log("DDPICK apply n=\(n) attempt=\(attempt)") }
+                if n > 0 || attempt == 19 {
+                    let d = (try? await web.evaluateJavaScript("JSON.stringify({p:!!document.querySelector('[data-e2e=video-share-container]'),u:document.querySelectorAll('[data-userid]').length,picker:!!window.__ddPicker,url:location.href.slice(0,40)})") as? String) ?? "-"
+                    DYLiveModel.log("DDPICK apply n=\(n) attempt=\(attempt) \(d)")
+                }
                 if n > 0 { self.pickerReady = true; return }
                 try? await Task.sleep(for: .milliseconds(300))
             }
@@ -4027,6 +4082,11 @@ struct DYForwardOfficialScreen: View {
     func pickEvent(_ raw: String) {
         guard let e = raw.data(using: .utf8).flatMap({ try? JSONDecoder().decode(PickEvent.self, from: $0) }) else { return }
         switch e.k {
+        case "focus":
+            DYLiveModel.log("DDPICK webfocus \(e.text ?? "")")
+        case "count":
+            pickerCount = Int(e.text ?? "") ?? -1
+            DYLiveModel.log("DDPICK count=\(pickerCount)")
         case "tap":
             let uid = e.uid ?? "", name = e.name ?? ""
             DYLiveModel.log("DDPICK tap trusted=\(e.trusted ?? false) kind=\(contacts.first { $0.id.hasSuffix("|" + uid) }?.kind ?? 0)")
@@ -4059,6 +4119,7 @@ struct DYForwardOfficialScreen: View {
         }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if Self.pickerFixture { loading = false; applyPicker(); return }
         guard webView.url?.lastPathComponent == expectedID else {
             DYLiveModel.log("DDFORWARD finish-mismatch url=\(webView.url?.path ?? "-") expected=\(expectedID.suffix(6))")
             return
@@ -4412,7 +4473,10 @@ struct DYForwardOfficialScreen: View {
         const panel = document.querySelector('[data-e2e="video-share-container"]');
         if (!panel) return 0;
         const hits = [...panel.querySelectorAll('[data-userid]')];
+        post('count', {text: String(hits.length)});
         if (!hits.length) return 0;
+        for (const a of ['data-dd-list','data-dd-cell','data-dd-hide','data-dd-anc','data-dd-row','data-dd-avw','data-dd-av','data-dd-namew','data-dd-name','data-dd-hit'])
+          for (const el of panel.querySelectorAll('[' + a + ']')) el.removeAttribute(a);
         const list = hits[0].parentElement && hits[0].parentElement.parentElement && hits[0].parentElement.parentElement.parentElement;
         if (!list || !panel.contains(list)) return 0;
         panel.setAttribute('data-dd-panel', '');
@@ -4442,16 +4506,44 @@ struct DYForwardOfficialScreen: View {
         return hits.length;
       };
       window.__ddPicker = {
+        search(q) {
+          const panel = document.querySelector('[data-e2e="video-share-container"]');
+          const input = panel && panel.querySelector('input');
+          if (!input) return false;
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, q);
+          input.dispatchEvent(new Event('input', {bubbles: true}));
+          input.dispatchEvent(new Event('change', {bubbles: true}));
+          input.blur();
+          return true;
+        },
         apply(c) {
           cfg = c;
           let style = document.getElementById('dd-forward-row');
           if (!style) { style = document.createElement('style'); style.id = 'dd-forward-row'; }
           style.textContent = css(c);
           document.head.appendChild(style);
+          lock();
+          if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
           const n = tag();
           return n;
         }
       };
+      const lock = () => {
+        for (const el of document.querySelectorAll('input, textarea, [contenteditable]')) {
+          if (el.__ddLocked) continue;
+          el.__ddLocked = true;
+          el.setAttribute('tabindex', '-1');
+          el.setAttribute('inputmode', 'none');
+          el.focus = function() {};
+        }
+      };
+      document.addEventListener('focusin', e => {
+        if (!cfg) return;
+        const t = e.target;
+        post('focus', {text: (t && t.tagName ? t.tagName.toLowerCase() : '?') + (t && t.getAttribute && t.getAttribute('placeholder') ? ':' + t.getAttribute('placeholder') : '')});
+        lock();
+        if (t && t.blur) setTimeout(() => t.blur(), 0);
+      }, true);
       document.addEventListener('click', e => {
         const hit = e.target && e.target.closest ? e.target.closest('[data-dd-hit]') : null;
         if (!hit || !cfg) return;
@@ -4571,6 +4663,14 @@ private struct DYForwardWebContainer: UIViewRepresentable {
         #if DEBUG
         web.isInspectable = true
         #endif
+        #if DEBUG && targetEnvironment(simulator)
+        if DYForwardWebModel.pickerFixture, let path = Bundle.main.path(forResource: "dd-picker-fixture", ofType: "html") ?? ProcessInfo.processInfo.environment["DOUDUO_PICKER_FIXTURE_FILE"],
+           let html = try? String(contentsOfFile: path, encoding: .utf8) {
+            web.loadHTMLString(html, baseURL: url)
+            model.retainedWeb = web
+            return web
+        }
+        #endif
         web.load(URLRequest(url: url))
         model.retainedWeb = web
         return web
@@ -4681,12 +4781,13 @@ enum DYWindowSplit {
 struct DYForwardSearchField: UIViewRepresentable {
     @Binding var text: String
     var autoFocus = false
+    var placeholder = "搜索"
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
     func makeUIView(context: Context) -> UITextField {
         let f = UITextField()
-        f.placeholder = "搜索"
+        f.placeholder = placeholder
         f.borderStyle = .none
         f.clearButtonMode = .never
         f.returnKeyType = .search
@@ -4721,7 +4822,10 @@ struct DYForwardSearchField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextFieldDelegate {
         var text: Binding<String>
         init(text: Binding<String>) { self.text = text }
-        @objc func changed(_ f: UITextField) { text.wrappedValue = f.text ?? "" }
+        @objc func changed(_ f: UITextField) {
+            guard f.markedTextRange == nil else { return }
+            text.wrappedValue = f.text ?? ""
+        }
         /// 只有用户自己收键盘（点键盘上的搜索/回车、点「发送」、关页）才放焦点。
         /// 真机日志：焦点给上后 1 秒内就被别处抢走、反复如此（后台还挂着官方分享网页、推荐流在刷），键盘根本出不来。
         var allowEnd = false
