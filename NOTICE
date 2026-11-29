@@ -10,6 +10,12 @@ DouyinTV — https://github.com/Amor5207/douyin-tv  (GPL-3.0)
                               net/Abogus.java and util/Sm3.java.
   DouDuo/DYTicketGuard.swift  bd-ticket-guard request-signature format,
                               following net/TicketGuard.java.
+  DouDuo/DYPassport.swift     native QR-code login flow (passport), ported
+  DouDuo/DYNativeLogin.swift  from the DouyinApi passport login, including
+                              SMS code login and SMS second-step verification.
+  DouDuo/DYDtrait.swift       device-trait parameter, following Dtrait.java.
+  DouDuo/DYNativeAPI.swift    common request parameters for native-login
+                              sessions, following DouyinApi base().
 
 douyin-spark — https://github.com/xianyulolo8/douyin-spark  (MIT)
   DouDuo/DYNativeIM.swift     web IM (imapi.douyin.com) protobuf envelope and

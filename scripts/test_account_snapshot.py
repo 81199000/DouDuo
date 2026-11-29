@@ -38,7 +38,9 @@ class AccountSnapshotTests(unittest.TestCase):
         sign_out = src.split("func signOut(", 1)[1].split("\n    }\n", 1)[0]
         self.assertIn("clearNativeLogin", sign_out, "退出也要清原生登录，否则原生请求还是登录状态")
         remove = src.split("func remove(", 1)[1].split("\n    }\n", 1)[0]
-        self.assertIn("extrasAccount", remove, "移除账号连快照一起删")
+        forget = src.split("func forget(", 1)[1].split("\n    }\n", 1)[0]
+        self.assertTrue("extrasAccount" in remove or ("forget(" in remove and "extrasAccount" in forget),
+                        "移除账号连快照一起删")
 
 
 if __name__ == "__main__":
