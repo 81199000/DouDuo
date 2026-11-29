@@ -679,7 +679,10 @@ struct DYMessagesScreen: View {
                     .onAppear { if startsOnMine, mineContent != nil { showingMine = true } }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("douyin.messages.root")
-                    .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock))
+                    // 经典底栏是首页根视图上自绘的浮层：作为底部 Tab 时（无 onClose）要声明 owner，
+                    // 才会给内容让出底栏高度，并在窄屏打开聊天时收起底栏，避免盖住输入框
+                    .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock,
+                                             owner: onClose == nil ? .messages : nil))
                     .ignoresSafeArea(.container, edges: keepsSharedChatDock ? [.top] : [.top, .bottom])
                     .navigationTitle("")
                     .navigationBarTitleDisplayMode(.inline)
@@ -813,6 +816,16 @@ struct DYMessagesScreen: View {
                 nativeChat.appendLocal(text)
                 nativeChat.bumpPolling()
                 Task { try? await Task.sleep(for: .milliseconds(600)); await nativeChat.refreshLatest() }
+            }
+            composer.onImageSent = { [weak nativeChat] in
+                guard DYNativeChat.enabled, let nativeChat else { return }
+                nativeChat.bumpPolling()
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    await nativeChat.refreshLatest()
+                    try? await Task.sleep(for: .seconds(2))
+                    await nativeChat.refreshLatest()
+                }
             }
         }
         .onChange(of: cache.accountScope) { _, scope in composer.setAccountScope(scope) }
@@ -1742,6 +1755,7 @@ struct DYMessagesScreen: View {
                     },
                     onProfile: row.kind == 1 && !(row.sec ?? "").isEmpty
                         ? { chatAuthor = .init(name: row.name, avatar: row.avatar, secUid: row.sec) } : nil)
+                    .task { await DYEmojiStore.shared.load(bridge: bridge) }
             }
             if !DYNativeChat.enabled, !chatDOMReady, navigation.isChat {
                 // 打开会话期间：有上次的聊天画面就直接铺上（像微信，点进去立刻有内容），
@@ -1792,7 +1806,7 @@ struct DYMessagesScreen: View {
                     .accessibilityIdentifier("douyin.messages.composer.connecting")
             }
             if composer.isConnected(to: navigation.chatID) {
-                DYChatComposer(model: composer, active: navigation.isChat && openingChat == nil)
+                DYChatComposer(model: composer, active: navigation.isChat && openingChat == nil, bridge: bridge)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerBarHeight = $0 }
                     .padding(.horizontal, 16).padding(.bottom, composer.bottomInset + chatKeyboardOverlap)
             }
@@ -3826,11 +3840,14 @@ struct DYForwardOfficialScreen: View {
                                             kind: c.type, secUid: c.type == 1 ? (c.peerSec.isEmpty ? u?.sec : c.peerSec) : nil)
                 }
                 self.nativeConversationIDs = ids
+                // 私信会话列表只含最近会话（不含久未聊天的群聊），只能补充不能替换：
+                // 用 complete:true 会把官网分享面板读到的群聊/好友整批删掉（工单 B69）。
+                // 已不存在的联系人由官网面板的 removed 增量负责删除。
                 let cache = DYPeopleCache.shared
-                cache.mergeContacts(rows, scope: scope, complete: true)
-                self.contacts = rows
+                cache.mergeContacts(rows, scope: scope, complete: false)
+                self.contacts = cache.contacts
                 self.loading = false; self.loginRequired = false
-                if !self.sending { self.message = rows.isEmpty ? "还没有可转发的私信朋友" : "选择朋友转发当前作品" }
+                if !self.sending { self.message = self.contacts.isEmpty ? "还没有可转发的私信朋友" : "选择朋友转发当前作品" }
                 DYLiveModel.log("DDFORWARD native-list n=\(rows.count) convs=\(all.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
             } catch {
                 guard let self, !Task.isCancelled, self.accountScope == scope else { return }
