@@ -521,7 +521,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         decisionHandler(["http", "https", "about", "blob", "data"].contains(s) ? .allow : .cancel)
     }
 
-    func waitReady() async {
+    private func waitReady() async {
         if ready { return }
         await withCheckedContinuation { readyWaiters.append($0) }
     }

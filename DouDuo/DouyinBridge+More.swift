@@ -166,19 +166,8 @@ extension DouyinBridge {
 
     /// 点消息进视频。GET，可测。
     func awemeDetail(_ id: String) async throws -> DYAweme {
-        var d = try await call(Self.detailJS, args: ["id": id], attempts: 1)
-        var p = try JSONDecoder().decode(DYDetailPage.self, from: d)
-        if p.item == nil, p.code != 8, DYNative.enabled, !DYNative.nativeOnly {
-            DYLiveModel.log("DDDETAIL native-empty id=\(id.suffix(6)) status=\(p.status) → page")
-            await waitReady()
-            if let r = try? await web.callAsyncJavaScript(Self.requestJS + Self.detailJS, arguments: ["id": id], contentWorld: .page),
-               let str = r as? String, let dd = str.data(using: .utf8),
-               let pp = try? JSONDecoder().decode(DYDetailPage.self, from: dd) {
-                d = dd; p = pp
-                DYLiveModel.log("DDDETAIL page id=\(id.suffix(6)) status=\(pp.status) ok=\(pp.item != nil ? 1 : 0)")
-            }
-        }
-        _ = d
+        let d = try await call(Self.detailJS, args: ["id": id], attempts: 1)
+        let p = try JSONDecoder().decode(DYDetailPage.self, from: d)
         if let sh = p.shape {
             DYLiveModel.log("DDDETAILSHAPE id=\(id) type=\(sh.t.map(String.init) ?? "-") media=\(sh.m.map(String.init) ?? "-") dur=\(Int(sh.dur ?? 0))ms wh=\(sh.wh ?? "-") play=\(sh.play ?? 0) gears=\(sh.gears ?? 0) img=\(sh.img ?? 0) img0=\(sh.img0 ?? "-") music=\(sh.music == true) keys=\(sh.keys ?? "")")
         }
