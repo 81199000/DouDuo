@@ -192,8 +192,6 @@ struct DYNativeChatView: View {
     var onProfile: (() -> Void)?
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
-    /// 表情代码（[微笑]）要在本页渲染成图，图片加载完自动刷新气泡
-    @ObservedObject private var emojiStore = DYEmojiStore.shared
 
     var body: some View {
         ScrollViewReader { proxy in
