@@ -535,11 +535,13 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         #endif
         // 只读脚本先在原生引擎里跑（Swift 签名直连，不等签名页）；跑不了再走网页
         if DYNative.enabled, let name = DYNativeJS.name(of: body) {
+            let started = Date()
             if let s = await DYNativeJS.shared.run(prelude: Self.requestJS, body: body, args: args, name: name),
                let d = s.data(using: .utf8) {
-                return d
-            }
-            if DYNative.nativeOnly { throw DYError.bad("原生接口失败：\(name)") }
+                let blocked = await MainActor.run { DYNative.lastReadCaptcha.map { $0.at >= started } ?? false }
+                if !blocked || DYNative.nativeOnly { return d }
+                DYLiveModel.log("DDNATIVEJS captcha-fallback name=\(name) → page")
+            } else if DYNative.nativeOnly { throw DYError.bad("原生接口失败：\(name)") }
         } else if DYNative.nativeOnly, !DYNativeJS.isPageOnly(body), !(body.contains("'POST'") || body.contains("\"POST\"")) {
             // 这段脚本依赖网页（DOM / 页面 SDK），原生跑不了：只走原生模式下照实报出来
             let tag = body.range(of: #"/(aweme|webcast|web)/v\d/[a-zA-Z0-9_/]+"#, options: .regularExpression).map { String(body[$0]) } ?? "页面脚本"

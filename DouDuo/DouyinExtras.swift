@@ -363,6 +363,7 @@ extension DouyinBridge {
                 }
                 switch await DYPassportVerify.run(decision: decision) {
                 case .passed:
+                    if DYNativeTicket.hasTicket { await DYCookieJar.shared.pullFromWebKit(tag: "comment") }
                     switch await DYNative.publishComment(awemeID, text: text, replyID: replyID, replyToReplyID: replyToReplyID,
                                                          ticketWeb: web, op: operationID) {
                     case .sent(let c):
