@@ -1856,13 +1856,17 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State var noticeUnread = 0
     @State private var wideToken = UUID()
 
+    private var immersiveOn: Bool {
+        DYImmersiveState.shared.on && tab != .live && !(tab == .recommend && current?.live != nil)
+    }
+
     private var chrome: some View {
         let railMode = chromeMode.usesRail
         return ZStack(alignment: .top) {
             layoutRoot
                 .ignoresSafeArea(edges: [.top, .horizontal])
                 .environment(\.dyRootRailTab, (railMode && tab != .live) ? tab : nil)
-            if !railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen {
+            if !railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen, !immersiveOn {
                 VStack(spacing: 6) {
                     topBar
                 }
@@ -2506,6 +2510,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                         VStack(spacing: theme.media.actionGroupSpacing) {
                             if selector {
                                 moduleMenu(edge: edge)
+                                    .opacity(immersiveOn ? 0 : 1)
+                                    .allowsHitTesting(!immersiveOn)
+                                    .accessibilityHidden(immersiveOn)
                             } else {
                                 Color.clear.frame(height: 50).allowsHitTesting(false)
                             }
@@ -4094,6 +4101,8 @@ struct DYUpstreamVideoPage: View {
     @ObservedObject private var peek = DDPeekInfo.shared
     /// 长按加速时右侧按钮/作者区淡出；这些控件按住也能触发加速（见 DYHoldBoost）。
     @StateObject private var boost = DYBoostControl()
+    private var immersive: DYImmersiveState { DYImmersiveState.shared }
+    private var immersed: Bool { immersive.on && onBack == nil }
 
     init(item: DYAweme, isCurrent: Bool, insets: EdgeInsets, resume: Double?, liked: Bool, collected: Bool,
          onLike: @escaping () -> Void, onCollect: @escaping () -> Void, onDoubleTap: @escaping () -> Void,
@@ -4145,6 +4154,7 @@ struct DYUpstreamVideoPage: View {
                                     headEndSeconds: nil,
                                     continuationURL: nil,
                                     boost: boost)
+                    .environment(\.duoCleanScreen, immersed)
             } else if usesOfflineFile {
                 ContentUnavailableView("这个离线视频已移除", systemImage: "airplane")
             } else {
@@ -4177,7 +4187,7 @@ struct DYUpstreamVideoPage: View {
                 DYAdaptiveActionRail { edge in
                     HStack(alignment: .bottom, spacing: 12) {
                         if edge == .leading { actionRail(fg, edge: edge) }
-                        if !chromeMode.hidesInfo || (isCurrent && peek.on) { info(fg).transition(.opacity) }
+                        if !immersed, !chromeMode.hidesInfo || (isCurrent && peek.on) { info(fg).transition(.opacity) }
                         Spacer(minLength: 0)
                         if edge == .trailing { actionRail(fg, edge: edge) }
                     }
@@ -4190,7 +4200,7 @@ struct DYUpstreamVideoPage: View {
                 .animation(.easeOut(duration: 0.15), value: boost.boosting)
             } else {
                 HStack(alignment: .bottom, spacing: 12) {
-                    info(fg)
+                    info(fg).opacity(immersed ? 0 : 1).allowsHitTesting(!immersed)
                     Spacer(minLength: 0)
                     actions(fg)
                         .offset(x: DYDuoMetrics.actionRailHorizontalOffset(
@@ -4359,7 +4369,14 @@ struct DYUpstreamVideoPage: View {
                 .accessibilityIdentifier(backIdentifier)
             }
             DYRailCapsule(slots: railSlots(fg), blocksTap: { boost.blocksTap }, boost: boost)
-            moreMenu(fg)
+                .opacity(immersed ? 0 : 1)
+                .allowsHitTesting(!immersed)
+                .accessibilityHidden(immersed)
+            if immersed {
+                DYImmersiveExitButton(tint: fg) { withAnimation(.easeOut(duration: 0.2)) { immersive.on = false } }
+            } else {
+                moreMenu(fg)
+            }
         }
         .themeShadow(.mediaLabel)
     }
@@ -4434,6 +4451,12 @@ struct DYUpstreamVideoPage: View {
             if bridge != nil {
                 Button("稍后再看", systemImage: "clock") { addWatchLater() }
                     .accessibilityIdentifier("douyin.watchlater.add")
+            }
+            if onBack == nil {
+                Button("沉浸模式", systemImage: "arrow.up.left.and.arrow.down.right") {
+                    withAnimation(.easeOut(duration: 0.2)) { immersive.on = true }
+                }
+                .accessibilityIdentifier("douyin.immersive")
             }
 
             if item.images.isEmpty, bridge != nil {
