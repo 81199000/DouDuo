@@ -816,6 +816,12 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                     if Date().timeIntervalSince(parkT0) > 1 {
                         DYLiveModel.log("DDSTREAMPARK \(e.id.suffix(6)) cur=\(DYStreamStore.shared.isCurrent(e.id)) pos=\(String(format: "%.1f", DYStreamStore.shared.position(e.id) ?? -1)) at=\(cursor / 1024)KB allowed=\(allowed / 1024)KB horizon=\(horizon / 1024)KB waited=\(Int(Date().timeIntervalSince(parkT0) * 1000))ms")
                     }
+                    // 非当前条连续 park 太久 = 播放器已划走但资源没释放（泄漏）：主动结束请求，别在后台永远空转。
+                    // 当前条和预热中的条正常都能在几秒内拿到数据，不会走到这里；只有泄漏的请求会一直挂。
+                    if !DYStreamStore.shared.isCurrent(e.id), parks >= 4 {
+                        req.finishLoading(with: URLError(.cancelled))
+                        return
+                    }
                     continue
                 }
                 defer { e.lock.lock(); e.inflight.removeAll { $0 == fetch }; e.lock.unlock() }
