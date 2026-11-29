@@ -216,6 +216,9 @@ final class DYNativeJS {
             if !isPost, d.isEmpty, h?.value(forHTTPHeaderField: "X-Vc-Bdturing-Parameters") != nil {
                 DYNative.lastReadCaptcha = (comps.path, Date())
                 DYLiveModel.log("DDNATIVEJS captcha path=\(comps.path) kind=bdturing")
+            } else if !isPost, d.isEmpty, h?.statusCode == 200 {
+                DYNative.lastReadCaptcha = (comps.path, Date())
+                DYLiveModel.log("DDNATIVEJS captcha path=\(comps.path) kind=empty")
             }
             // 搜索的另一种拦法：200 正常包，但 search_nil_info.search_nil_type = verify_check（要求先做安全验证）
             if !isPost, comps.path.contains("/search/"), d.count < 20000,
