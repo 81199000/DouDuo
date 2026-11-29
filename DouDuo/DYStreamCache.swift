@@ -152,6 +152,7 @@ final class DYStreamEntry: @unchecked Sendable {
     var pumping = false
     /// 正在下载中的区间：别的请求要这段就等它写进来，不重复下
     var inflight: [Range<Int64>] = []
+    var fedEnd: Int64?
     /// 第一次拿文件大小（多个请求同时来只发一次）
     var infoTask: Task<Void, Error>?
     let lock = NSLock()
@@ -235,6 +236,7 @@ final class DYStreamStore: @unchecked Sendable {
     private var items: [String: DYAweme] = [:]
     private var currentID: String?
     private var playhead: [String: Double] = [:]
+    private var buffered: [String: Double] = [:]
     /// 当前条播放位置最后一次推进的时间：一直不动 = 还没起播 / 卡住等数据
     private var advancedAt = Date.distantPast
     /// 本次运行网络总下载量（日志对比用）
@@ -357,10 +359,36 @@ final class DYStreamStore: @unchecked Sendable {
 
     /// 这条现在最多允许下到哪个字节
     func horizon(_ e: DYStreamEntry) -> Int64? {
-        e.lock.lock(); let shape = e.shape; e.lock.unlock()
+        e.lock.lock(); let shape = e.shape, fed = e.fedEnd; e.lock.unlock()
         guard let shape else { return nil }
-        return DYStreamPlan.horizon(shape: shape, playhead: position(e.id), current: isCurrent(e.id),
-                                    cellular: DYNetPath.shared.cellular)
+        let current = isCurrent(e.id), cellular = DYNetPath.shared.cellular
+        let base = DYStreamPlan.horizon(shape: shape, playhead: position(e.id), current: current, cellular: cellular)
+        guard current else { return base }
+        lock.lock(); let ahead = buffered[e.id]; lock.unlock()
+        let out = DYStreamPlan.topUp(base: base, fedEnd: fed, buffered: ahead, shape: shape, cellular: cellular)
+        #if DEBUG
+        lock.lock(); let due = Date().timeIntervalSince(topUpLogged) > 2; if due { topUpLogged = Date() }; lock.unlock()
+        if due { DYLiveModel.log("DDSTREAMTOPUP \(e.id.suffix(6)) pos=\(String(format: "%.1f", position(e.id) ?? -1)) buf=\(ahead.map { String(format: "%.1f", $0) } ?? "-") fed=\((fed ?? 0) / 1024)KB base=\(base / 1024)KB out=\(out / 1024)KB") }
+        #endif
+        return out
+    }
+    private var topUpLogged = Date.distantPast
+
+    func setBuffered(_ id: String, _ seconds: Double) {
+        guard seconds.isFinite else { return }
+        lock.lock(); buffered[id] = seconds; lock.unlock()
+    }
+
+    func noteSeek(_ id: String) {
+        lock.lock(); buffered[id] = nil; let list = entries.values.filter { $0.id == id }; lock.unlock()
+        for e in list { e.lock.lock(); e.fedEnd = nil; e.lock.unlock() }
+    }
+
+    func noteFed(_ e: DYStreamEntry, upTo offset: Int64) {
+        e.lock.lock()
+        let inWindow = e.windows.contains { $0.contains(max(0, offset - 1)) }
+        if !inWindow { e.fedEnd = max(e.fedEnd ?? 0, offset) }
+        e.lock.unlock()
     }
 
     /// 下完整条：硬链接成正式缓存（DYVideoCache 的 <id>.mp4，不多占空间），之后直接本地播
@@ -757,6 +785,7 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                     dr.respond(with: d)
                     DYStreamStore.shared.noteFirstByte(e.id, src: "local")
                     cursor += Int64(d.count)
+                    DYStreamStore.shared.noteFed(e, upTo: cursor)
                     continue
                 }
                 // 2) 别的请求正在下这段：等它写进来（每 60ms 看一次），不重复下
@@ -835,6 +864,7 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                         dr.respond(with: piece)
                         if fed == cursor { DYStreamStore.shared.noteFirstByte(e.id, src: "net") }
                         fed += Int64(piece.count)
+                        DYStreamStore.shared.noteFed(e, upTo: fed)
                     }
                 } catch where DYChunkStream.isRevive(error) && revives < 3 {
                     // 回前台作废了冻住的连接：从已经喂到的位置接着来，新连接马上重拉

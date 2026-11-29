@@ -2190,7 +2190,13 @@ struct PlayerPage: View {
                 if playbackIsActive {
                     DDNowPlaying.note(id, pos, owner: playbackID)
                     let now = p.currentTime().seconds
-                    if now.isFinite { DYStreamStore.shared.setPlayhead(id, now) }
+                    if now.isFinite {
+                        DYStreamStore.shared.setPlayhead(id, now)
+                        if let item = p.currentItem,
+                           let r = item.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.start.seconds <= now + 0.5 && now <= $0.end.seconds + 0.5 }) {
+                            DYStreamStore.shared.setBuffered(id, r.end.seconds - now)
+                        }
+                    }
                 }
                 dmClock.sync(pos, playing: isPlaying && p.rate > 0 && !seeking, rate: Double(playRate))
                 refreshNowPlaying(pos)
@@ -2365,7 +2371,7 @@ struct PlayerPage: View {
         seamAudio.prepareForSeek()
         // 立刻把下载的「播放位置」挪到落点：不等时间观察者 0.25 秒后才报（期间按旧位置算上限，
         // 落点附近要的数据会被当成「超前」挂起，最多等 2 秒才重算）
-        if playbackIsActive { DYStreamStore.shared.setPlayhead(id, pos) }
+        if playbackIsActive { DYStreamStore.shared.noteSeek(id); DYStreamStore.shared.setPlayhead(id, pos) }
         seekGen &+= 1
         let gen = seekGen
         let tol = CMTime(seconds: 0.5, preferredTimescale: 600)
