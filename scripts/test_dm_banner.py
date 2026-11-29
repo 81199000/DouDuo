@@ -12,7 +12,7 @@ probe = (root / "DouDuo/DYDMProbe.swift").read_text()
 start = banner.index("// BEGIN DYDMBannerPolicy\n")
 end = banner.index("// END DYDMBannerPolicy\n", start)
 policy = banner[start:end].replace("// BEGIN DYDMBannerPolicy\n", "").replace("// END DYDMBannerPolicy\n", "")
-assert "static let notificationsOn = true" in banner and "static let showsDetail = true" in banner, "私信通知与会话名称固定开"
+assert 'notifyKey = "doudou.dm.notify.v2"' in banner and "?? true" in banner and "static let showsDetail = true" in banner, "私信通知默认开、可关；会话名称固定开"
 assert "DOUDUO_DM_SENDER" not in banner and "DOUDUO_DM_BANNER" not in banner
 assert "DOUDUO_DM_SHAPE" not in banner
 shape_at = probe.index("DOUDUO_DM_SHAPE")
@@ -131,7 +131,8 @@ route.apply(keep: false, routeID: "conv-a")
 route.cancel()
 precondition(route.route == nil && route.claim(generation: 3, epoch: 2, enabled: true) == nil, "logout clears the route before a tap")
 precondition(DYDMRouteState.normalized(" conversation") == nil)
-precondition(DYDMNotificationSettings.notificationsOn && DYDMNotificationSettings.showsDetail, "notifications and names are always on")
+precondition(DYDMNotificationSettings.notifications(in: UserDefaults(suiteName: "dm-default-\(UUID().uuidString)")!), "notifications default on")
+precondition(DYDMNotificationSettings.showsDetail, "names are always on")
 var named = DYDMBannerPresentation()
 precondition(named.receive(present, first) == 1 && named.title == "甲" && named.enriched)
 named.concealIdentity()
