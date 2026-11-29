@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 struct DYChatComposer: View {
     @ObservedObject var model: DYChatComposerModel
@@ -7,6 +8,10 @@ struct DYChatComposer: View {
     var bridge: DouyinBridge? = nil
     @State private var focused = false
     @State private var emojiOpen = false
+    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var photoDraft: DYCommentImageDraft?
+    @State private var photoLoading = false
+    @State private var photoError: String?
 
     var body: some View {
         VStack(spacing: 8) {
@@ -53,7 +58,7 @@ struct DYChatComposer: View {
                         }
                     }
                     .padding(.leading, focused ? 2 : 20).padding(.trailing, 6)
-                action(.attachment, label: "附件", image: "MessageAttachment", size: 28)
+                photoButton
                 emojiButton
                 action(.send, label: "发送", image: "MessageSend", size: 32)
                     .opacity(model.canSend ? 1 : 0.35)
@@ -76,7 +81,55 @@ struct DYChatComposer: View {
         .task(id: emojiOpen) {
             if emojiOpen, let bridge { await DYEmojiStore.shared.load(bridge: bridge) }
         }
+        .onChange(of: pickedPhoto) { _, item in
+            guard let item else { return }
+            Task { await loadPhoto(item) }
+        }
+        .sheet(item: Binding(get: { photoDraft.map(DYChatPhotoConfirm.Item.init) }, set: { if $0 == nil { photoDraft = nil } })) { item in
+            DYChatPhotoConfirm(image: item.draft.preview, sending: model.working,
+                onCancel: { photoDraft = nil },
+                onSend: {
+                    let draft = item.draft
+                    Task {
+                        _ = await model.sendImage(draft)
+                        photoDraft = nil
+                    }
+                })
+                .presentationDetents([.height(380)])
+                .presentationDragIndicator(.visible)
+                .interactiveDismissDisabled(model.working)
+        }
+        .alert("图片不能发送", isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: { Text(photoError ?? "") }
         .onDisappear { model.isEditing = false }
+    }
+
+    /// 相册选图走原生：网页的上传控件在原生私信里不可见，系统选择器会挂到错误位置。
+    private var photoButton: some View {
+        PhotosPicker(selection: $pickedPhoto, matching: .images, photoLibrary: .shared()) {
+            Group {
+                if photoLoading { ProgressView() }
+                else { Image("MessageAttachment").resizable().scaledToFit().frame(width: 28, height: 28) }
+            }
+            .frame(width: 40, height: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("发送图片")
+        .accessibilityIdentifier("douyin.messages.composer.attachment")
+        .disabled(model.working || !active || photoLoading)
+        .simultaneousGesture(TapGesture().onEnded { focused = false; emojiOpen = false })
+    }
+
+    private func loadPhoto(_ item: PhotosPickerItem) async {
+        photoLoading = true
+        defer { photoLoading = false; pickedPhoto = nil }
+        guard let raw = try? await item.loadTransferable(type: Data.self) else {
+            photoError = "没能读取这张图片"
+            return
+        }
+        let prepared = await Task.detached(priority: .userInitiated) { DYCommentImagePrep.prepare(raw) }.value
+        if let prepared { photoDraft = prepared } else { photoError = "这张图片用不了（格式不支持或太大）" }
     }
 
     /// 表情在原生面板里选：后台网页输入框不可见也不接触摸，不能把网页自己的表情面板弹出来。
@@ -157,5 +210,40 @@ private struct DYChatEmojiPanel: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.messages.composer.emojiPanel")
+    }
+}
+
+/// 发图确认：预览 + 取消 / 发送（对应网页「发送给…」确认框）。
+private struct DYChatPhotoConfirm: View {
+    struct Item: Identifiable {
+        let id = UUID()
+        let draft: DYCommentImageDraft
+    }
+    let image: UIImage
+    let sending: Bool
+    let onCancel: () -> Void
+    let onSend: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("发送图片").font(.headline)
+            Image(uiImage: image)
+                .resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: 220)
+                .clipShape(.rect(cornerRadius: 12))
+            HStack(spacing: 12) {
+                Button(role: .cancel, action: onCancel) { Text("取消").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).controlSize(.large)
+                    .disabled(sending)
+                Button(action: onSend) {
+                    Group { if sending { ProgressView() } else { Text("发送") } }.frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(sending)
+                .accessibilityIdentifier("douyin.messages.photo.send")
+            }
+        }
+        .padding(20)
+        .accessibilityIdentifier("douyin.messages.photo.confirm")
     }
 }

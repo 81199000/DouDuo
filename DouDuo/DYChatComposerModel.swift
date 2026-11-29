@@ -10,6 +10,8 @@ final class DYChatComposerModel: ObservableObject {
     @Published var isEditing = false
     /// 网页输入框发送成功（输入框已清空）后回调：原生聊天先放一条「发送中」占位并加快轮询
     var onSent: ((String) -> Void)?
+    /// 图片经网页上传控件发出后回调：原生聊天加快轮询拉回这条图片消息
+    var onImageSent: (() -> Void)?
     var canSend: Bool { ready && !deliveryUncertain && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var height: CGFloat = 44
     var bottomInset: CGFloat { isEditing ? 8 : 24 }
@@ -92,6 +94,33 @@ final class DYChatComposerModel: ObservableObject {
         emojiSelection = nil
         editRevision += 1
         if !deliveryUncertain { error = nil }
+    }
+
+    /// 发一张已处理好的图片（JPEG/PNG）。成功返回 true。
+    func sendImage(_ image: DYCommentImageDraft) async -> Bool {
+        guard !working, ready, let web else { return false }
+        working = true
+        defer { working = false }
+        let id = conversationID
+        error = nil
+        let mime = image.measured.format == "png" ? "image/png" : "image/jpeg"
+        let result = await DYChatComposerBridge.sendImage(web, id: id, data: image.data, fileName: image.fileName, mime: mime)
+        DYLiveModel.log("DDCHAT image send=\(result.rawValue) bytes=\(image.data.count)")
+        guard conversationID == id else { return false }
+        switch result {
+        case .sent:
+            onImageSent?()
+            return true
+        case .sendUnconfirmed:
+            error = "图片发送结果未确认，请先查看聊天记录。"
+            onImageSent?()
+            return false
+        case .conversationChanged:
+            return false
+        case .uploadUnavailable, .modalUnavailable:
+            error = "图片没发出去，请重试。"
+            return false
+        }
     }
 
     /// 原生表情面板：把 [名称] 插到光标处；发送时随草稿一起同步到网页输入框。
