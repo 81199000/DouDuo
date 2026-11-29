@@ -296,7 +296,15 @@ struct DYFeedLivePage: View {
     private func armStallWatch(_ c: VLCPlayerController) {
         stallTask?.cancel()
         stallTask = Task { @MainActor [weak c] in
-            try? await Task.sleep(for: .seconds(5))
+            var waited = 0.0
+            while waited < 5 {
+                try? await Task.sleep(for: .milliseconds(250))
+                waited += 0.25
+                guard !Task.isCancelled, let c, started, isCurrent, warm == nil, c === player,
+                      c.videoSize.width <= 0 else { return }
+                if waited >= 2, (c.mediaPlayer.media?.statistics.decodedAudio ?? 0) <= 0,
+                   (c.mediaPlayer.media?.statistics.decodedVideo ?? 0) <= 0 { break }
+            }
             guard !Task.isCancelled, let c, started, isCurrent, warm == nil, c === player,
                   c.videoSize.width <= 0, stallRetries < 2 else { return }
             stallRetries += 1
