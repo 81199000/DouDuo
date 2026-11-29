@@ -679,7 +679,10 @@ struct DYMessagesScreen: View {
                     .onAppear { if startsOnMine, mineContent != nil { showingMine = true } }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("douyin.messages.root")
-                    .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock))
+                    // 经典底栏是首页根视图上自绘的浮层：作为底部 Tab 时（无 onClose）要声明 owner，
+                    // 才会给内容让出底栏高度，并在窄屏打开聊天时收起底栏，避免盖住输入框
+                    .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock,
+                                             owner: onClose == nil ? .messages : nil))
                     .ignoresSafeArea(.container, edges: keepsSharedChatDock ? [.top] : [.top, .bottom])
                     .navigationTitle("")
                     .navigationBarTitleDisplayMode(.inline)
