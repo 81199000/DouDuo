@@ -4069,24 +4069,22 @@ struct DYForwardOfficialScreen: View {
                 guard let self, !Task.isCancelled, let web = self.web else { return }
                 let n = (try? await web.callAsyncJavaScript("return window.__ddPicker ? window.__ddPicker.apply(cfg) : -1;",
                                                              arguments: ["cfg": style], contentWorld: .page) as? Int) ?? -2
-                if n > 0 || attempt == 19 {
-                    let d = (try? await web.evaluateJavaScript("JSON.stringify({p:!!document.querySelector('[data-e2e=video-share-container]'),u:document.querySelectorAll('[data-userid]').length,picker:!!window.__ddPicker,url:location.href.slice(0,40)})") as? String) ?? "-"
-                    DYLiveModel.log("DDPICK apply n=\(n) attempt=\(attempt) \(d)")
-                }
+                if n > 0 || attempt == 19 { DYLiveModel.log("DDPICK apply n=\(n) attempt=\(attempt)") }
                 if n > 0 { self.pickerReady = true; return }
                 try? await Task.sleep(for: .milliseconds(300))
             }
         }
     }
-    private struct PickEvent: Decodable { let k: String; let uid: String?; let name: String?; let text: String?; let trusted: Bool? }
+    private struct PickEvent: Decodable { let k: String; let uid: String?; let name: String?; let text: String?; let trusted: Bool?; let total: String? }
     func pickEvent(_ raw: String) {
         guard let e = raw.data(using: .utf8).flatMap({ try? JSONDecoder().decode(PickEvent.self, from: $0) }) else { return }
         switch e.k {
         case "focus":
             DYLiveModel.log("DDPICK webfocus \(e.text ?? "")")
         case "count":
-            pickerCount = Int(e.text ?? "") ?? -1
-            DYLiveModel.log("DDPICK count=\(pickerCount)")
+            let n = Int(e.text ?? "") ?? -1
+            if n != pickerCount { DYLiveModel.log("DDPICK count=\(n) total=\(e.total ?? "-")") }
+            pickerCount = n
         case "tap":
             let uid = e.uid ?? "", name = e.name ?? ""
             DYLiveModel.log("DDPICK tap trusted=\(e.trusted ?? false) kind=\(contacts.first { $0.id.hasSuffix("|" + uid) }?.kind ?? 0)")
@@ -4450,17 +4448,18 @@ struct DYForwardOfficialScreen: View {
     (() => {
       if (window.__ddPicker) return;
       const post = (k, extra) => { try { window.webkit.messageHandlers.ddPick.postMessage(JSON.stringify(Object.assign({k}, extra || {}))); } catch (_) {} };
-      let cfg = null, pending = null, watching = null, timer = null;
+      let cfg = null, pending = null, watching = null, timer = null, query = '';
       const css = c => `
         html, body { background: transparent !important; overflow: hidden !important; }
         body * { visibility: hidden !important; }
         [data-dd-panel], [data-dd-panel] * { visibility: visible !important; }
         [data-dd-panel] [data-dd-hide] { display: none !important; }
         [data-dd-panel] { position: fixed !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100vw !important; height: ${c.h}px !important; min-height: 0 !important; background: transparent !important; overflow: hidden !important; z-index: 2147483001 !important; transform: none !important; margin: 0 !important; padding: 0 !important; }
-        [data-dd-panel] [data-dd-anc] { position: static !important; transform: none !important; margin: 0 !important; padding: 0 !important; width: 100% !important; height: ${c.h}px !important; min-height: 0 !important; max-height: none !important; background: transparent !important; border: 0 !important; box-shadow: none !important; overflow: visible !important; display: block !important; }
-        [data-dd-panel] [data-dd-list] { display: flex !important; flex-direction: row !important; align-items: flex-start !important; gap: ${c.gap}px !important; overflow-x: auto !important; overflow-y: hidden !important; width: 100vw !important; height: ${c.h}px !important; margin: 0 !important; padding: 0 ${c.inset}px !important; box-sizing: border-box !important; background: transparent !important; scrollbar-width: none !important; }
+        [data-dd-panel] [data-dd-anc] { position: static !important; transform: none !important; margin: 0 !important; padding: 0 !important; width: 100% !important; height: auto !important; min-height: 0 !important; max-height: none !important; background: transparent !important; border: 0 !important; box-shadow: none !important; overflow: visible !important; display: block !important; }
+        [data-dd-panel] [data-dd-list] { display: flex !important; flex-direction: row !important; align-items: flex-start !important; gap: ${c.gap}px !important; overflow-x: auto !important; overflow-y: hidden !important; width: 100vw !important; height: 20000px !important; max-height: none !important; margin: 0 !important; padding: 0 ${c.inset}px !important; box-sizing: border-box !important; background: transparent !important; scrollbar-width: none !important; }
         [data-dd-list]::-webkit-scrollbar { display: none !important; }
         [data-dd-panel] [data-dd-cell], [data-dd-panel] [data-dd-row], [data-dd-panel] [data-dd-list] { position: relative !important; top: auto !important; left: auto !important; right: auto !important; bottom: auto !important; transform: none !important; }
+        [data-dd-panel] [data-dd-cell][data-dd-off] { display: none !important; }
         [data-dd-panel] [data-dd-cell] { flex: 0 0 ${c.w}px !important; width: ${c.w}px !important; height: auto !important; margin: 0 !important; padding: 0 !important; display: block !important; background: transparent !important; }
         [data-dd-panel] [data-dd-row] { position: relative !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: ${c.gap}px !important; width: ${c.w}px !important; height: auto !important; margin: 0 !important; padding: 0 !important; background: transparent !important; }
         [data-dd-panel] [data-dd-avw] { width: ${c.av}px !important; height: ${c.av}px !important; flex: none !important; margin: 0 !important; padding: 0 !important; border-radius: 50% !important; overflow: hidden !important; background: ${c.fill} !important; }
@@ -4473,15 +4472,23 @@ struct DYForwardOfficialScreen: View {
         const panel = document.querySelector('[data-e2e="video-share-container"]');
         if (!panel) return 0;
         const hits = [...panel.querySelectorAll('[data-userid]')];
-        post('count', {text: String(hits.length)});
-        if (!hits.length) return 0;
-        for (const a of ['data-dd-list','data-dd-cell','data-dd-hide','data-dd-anc','data-dd-row','data-dd-avw','data-dd-av','data-dd-namew','data-dd-name','data-dd-hit'])
+        if (!hits.length) { post('count', {text: '0'}); return 0; }
+        for (const a of ['data-dd-list','data-dd-cell','data-dd-hide','data-dd-anc','data-dd-row','data-dd-avw','data-dd-av','data-dd-namew','data-dd-name','data-dd-hit','data-dd-off'])
           for (const el of panel.querySelectorAll('[' + a + ']')) el.removeAttribute(a);
         const list = hits[0].parentElement && hits[0].parentElement.parentElement && hits[0].parentElement.parentElement.parentElement;
         if (!list || !panel.contains(list)) return 0;
         panel.setAttribute('data-dd-panel', '');
         list.setAttribute('data-dd-list', '');
-        for (const c of list.children) c.setAttribute(c.querySelector('[data-userid]') ? 'data-dd-cell' : 'data-dd-hide', '');
+        let shown = 0;
+        for (const c of list.children) {
+          if (!c.querySelector('[data-userid]')) { c.setAttribute('data-dd-hide', ''); continue; }
+          c.setAttribute('data-dd-cell', '');
+          const m = /translateY\((-?[\d.]+)px\)/.exec(c.getAttribute('style') || '');
+          const ord = m ? String(Math.round(parseFloat(m[1]))) : '0';
+          if (c.style.order !== ord) c.style.order = ord;
+          const nm = (c.textContent || '').replace(/分享$/, '');
+          if (query && !nm.toLowerCase().includes(query.toLowerCase())) c.setAttribute('data-dd-off', ''); else { c.removeAttribute('data-dd-off'); shown++; }
+        }
         for (let n = list; n && n !== panel; n = n.parentElement) {
           if (n !== list) n.setAttribute('data-dd-anc', '');
           const p = n.parentElement; if (!p) break;
@@ -4499,21 +4506,22 @@ struct DYForwardOfficialScreen: View {
             for (const sub of c.querySelectorAll('div')) if (!sub.querySelector('span')) sub.setAttribute('data-dd-hide', '');
           }
         }
+        post('count', {text: String(shown), total: String(hits.length)});
         if (watching !== panel) {
           watching = panel;
-          new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(tag, 80); }).observe(panel, {childList: true, subtree: true});
+          new MutationObserver(ms => {
+            if (ms.every(m => m.type === 'attributes' && m.attributeName !== 'style')) return;
+            clearTimeout(timer); timer = setTimeout(tag, 80);
+          }).observe(panel, {childList: true, subtree: true, attributes: true, attributeFilter: ['style']});
         }
-        return hits.length;
+        return Math.max(shown, 1);
       };
       window.__ddPicker = {
         search(q) {
-          const panel = document.querySelector('[data-e2e="video-share-container"]');
-          const input = panel && panel.querySelector('input');
-          if (!input) return false;
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, q);
-          input.dispatchEvent(new Event('input', {bubbles: true}));
-          input.dispatchEvent(new Event('change', {bubbles: true}));
-          input.blur();
+          query = String(q || '').trim();
+          const list = document.querySelector('[data-dd-list]');
+          if (list) list.scrollLeft = 0;
+          tag();
           return true;
         },
         apply(c) {
@@ -4871,4 +4879,5 @@ private struct DYHorizontalBarOnly<Content: View>: View {
         if edge == nil { content() }
     }
 }
+
 
