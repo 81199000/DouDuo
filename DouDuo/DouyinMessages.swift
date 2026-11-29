@@ -3912,10 +3912,8 @@ struct DYForwardOfficialScreen: View {
         message = "正在发送，请稍候…可关闭面板"
         do {
             let raw = try await web.callAsyncJavaScript(
-                "return JSON.stringify(await window.__ddNativeForward.send(expected, recipient, note, groupName, groupAvatar));",
-                arguments: ["expected": expectedID, "recipient": contact.id, "note": note,
-                            "groupName": contact.kind == 2 ? contact.name : NSNull(), "groupAvatar": contact.avatar ?? NSNull()],
-                contentWorld: .page) as? String
+                "return JSON.stringify(await window.__ddNativeForward.send(expected, recipient, note));",
+                arguments: ["expected": expectedID, "recipient": contact.id, "note": note], contentWorld: .page) as? String
             guard accountScope == account, expectedID == target else { return nil }
             let data = raw?.data(using: .utf8)
             let response = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
@@ -3935,10 +3933,11 @@ struct DYForwardOfficialScreen: View {
             case "note-rejected": message = "视频已分享，但捎句话未发送成功，请到消息中核对，勿重复分享"
             case "note-unconfirmed": message = "视频已分享，捎句话发送结果未确认，请到消息中核对，勿重复分享"
             case "rejected": message = "抖音未接受本次转发，请到消息中核对"
+            case "missing-recipient" where contact.kind == 2: message = "这个群暂时只能在抖音 App 里转发，尚未发送"
             case "not-ready", "wrong-work", "missing-recipient": message = "当前作品或朋友列表已变化，请重新打开转发"
             default: message = "发送未确认，请到抖音消息核对，勿重复发送"
             }
-            DYLiveModel.log("DDFORWARD send=\(response?["state"] ?? "unconfirmed") source=\(response?["source"] ?? "unknown") elapsed_ms=\(response?["elapsed_ms"] ?? "unknown")")
+            DYLiveModel.log("DDFORWARD send=\(response?["state"] ?? "unconfirmed") kind=\(contact.kind) source=\(response?["source"] ?? "unknown") elapsed_ms=\(response?["elapsed_ms"] ?? "unknown")")
         } catch {
             guard accountScope == account, expectedID == target else { return nil }
             message = "发送未确认，请到抖音消息核对，勿重复发送"
@@ -4233,7 +4232,7 @@ struct DYForwardOfficialScreen: View {
           peopleBaseline = peoplePending.rows; peopleHasBaseline = true; peoplePending = null;
           return true;
         },
-        async send(expected, recipient, note = '', groupName = null, groupAvatar = null) {
+        async send(expected, recipient, note = '') {
           let snapshot = inspect(expected), user = null;
           for (let attempt = 0; attempt < 40; attempt++) {
             if (snapshot.state === 'ready') user = snapshot.list.find(row => key(row) === recipient) || null;
@@ -4242,12 +4241,6 @@ struct DYForwardOfficialScreen: View {
             snapshot = inspect(expected);
           }
           if (snapshot.state !== 'ready') return {state: snapshot.state};
-          if (!user && recipient.startsWith('2|') && typeof groupName === 'string') {
-            const template = snapshot.list.find(row => kind(row) === 2);
-            user = {...(template || {}), uid: recipient.slice(2), type: template?.type ?? 2, nickname: groupName,
-                    remark_name: '', avatar_thumb: groupAvatar ? {url_list: [groupAvatar]} : template?.avatar_thumb};
-            snapshot.list.push(user);
-          }
           if (!user) return {state: 'missing-recipient'};
           if (typeof note !== 'string') return {state: 'note-unavailable'};
           const hasNote = !!note.trim(), official = hasNote ? window.__ddOfficialIM?.() : null;
