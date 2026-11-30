@@ -9,6 +9,10 @@ source = (ROOT / 'DouDuo/DouyinMessages.swift').read_text()
 start = source.index('    private func openPanel() {')
 end = source.index('    func webView(', start)
 opening = source[start:end]
+start = source.index('    func applyPicker() {')
+end = source.index('    private struct PickEvent', start)
+picker = source[start:end].replace('func applyPicker()', 'func applyPickerImpl()').replace(
+    'try? await Task.sleep(for: .milliseconds(300))', 'await Task.yield()')
 
 harness = r'''
 import Foundation
@@ -39,12 +43,20 @@ extension Contact: Equatable {}
     var state = "ready"
     var onOpen: (() -> Void)?
     var duringCacheRead: (() -> Void)?
+    var duringPickerRead: (() -> Void)?
+    var pickerChecks = 0
+    var rowsAtCheck = 1
     func evaluateJavaScript(_ script: String) async throws -> Any? {
         onOpen?()
         return "{\"state\":\"\(state)\"}"
     }
     enum World { case page }
     func callAsyncJavaScript(_ script: String, arguments: [String: Any], contentWorld: World) async throws -> Any? {
+        if arguments["cfg"] != nil {
+            pickerChecks += 1
+            duringPickerRead?()
+            return pickerChecks >= rowsAtCheck ? 1 : 0
+        }
         duringCacheRead?()
         return "{\"state\":\"not-ready\"}"
     }
@@ -60,11 +72,14 @@ extension Contact: Equatable {}
     var contacts: [Contact] = []
     var pickerReady = false
     var pickerAttempts = 0
-    func applyPicker() { pickerAttempts += 1; pickerReady = true }
+    var pickerApply: Task<Void, Never>?
+    var pickerStyle: [String: Any]? = [:]
+    func applyPicker() { pickerAttempts += 1; applyPickerImpl() }
     func onCaptchaPage() async -> Bool { false }
     func passCaptcha(generation: UUID, account: String, work: String) async {}
     func run() { openPanel() }
     // OPENING
+    // PICKER
 }
 @main struct Runner {
     @MainActor static func main() async {
@@ -99,13 +114,30 @@ extension Contact: Equatable {}
         guard loggedOut.pickerAttempts == 0 && loggedOut.loginRequired else {
             print("FAIL: login state must not show the picker"); exit(1)
         }
-        print("PASS: picker opens before cache scan, but not after stale navigation or on login")
+        let delayed = Model()
+        delayed.web?.rowsAtCheck = 25
+        delayed.applyPicker()
+        await delayed.pickerApply?.value
+        let switched = Model()
+        switched.web?.duringPickerRead = { [weak switched] in switched?.expectedID = "456" }
+        switched.applyPicker()
+        await switched.pickerApply?.value
+        let redirected = Model()
+        redirected.web?.duringPickerRead = { [weak redirected] in
+            redirected?.web?.url = URL(string: "https://www.douyin.com/video/456")
+        }
+        redirected.applyPicker()
+        await redirected.pickerApply?.value
+        if !delayed.pickerReady { print("FAIL: late website rows never appeared without a cache result") }
+        if switched.pickerReady || redirected.pickerReady { print("FAIL: obsolete work result marked picker ready") }
+        guard delayed.pickerReady && !switched.pickerReady && !redirected.pickerReady else { exit(1) }
+        print("PASS: picker opens before cache scan, accepts late rows, and rejects login and stale work")
     }
 }
 '''
 with tempfile.TemporaryDirectory(prefix='forward-picker-') as tmp:
     swift = Path(tmp) / 'Harness.swift'
     exe = Path(tmp) / 'forward-picker'
-    swift.write_text(harness.replace('    // OPENING', opening))
+    swift.write_text(harness.replace('    // OPENING', opening).replace('    // PICKER', picker))
     subprocess.run(['swiftc', '-parse-as-library', str(swift), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True, timeout=10)

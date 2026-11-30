@@ -4064,15 +4064,19 @@ struct DYForwardOfficialScreen: View {
     func applyPicker() {
         pickerApply?.cancel()
         guard let style = pickerStyle, let web, !fullPage else { return }
-        let generation = navigationGeneration
+        let generation = navigationGeneration, work = expectedID
         pickerApply = Task { [weak self, weak web] in
-            for attempt in 0..<20 {
+            // 网页容器可能先出现，好友行稍后才填入；独立等到网页完成，不依赖缓存扫描回调。
+            let maxAttempts = 80
+            for attempt in 0..<maxAttempts {
                 guard let self, !Task.isCancelled, let web, self.web === web,
-                      self.navigationGeneration == generation else { return }
+                      self.navigationGeneration == generation, self.expectedID == work,
+                      web.url?.lastPathComponent == work else { return }
                 let n = (try? await web.callAsyncJavaScript("return window.__ddPicker ? window.__ddPicker.apply(cfg) : -1;",
                                                              arguments: ["cfg": style], contentWorld: .page) as? Int) ?? -2
-                guard !Task.isCancelled, self.web === web, self.navigationGeneration == generation else { return }
-                if n > 0 || attempt == 19 { DYLiveModel.log("DDPICK apply n=\(n) attempt=\(attempt)") }
+                guard !Task.isCancelled, self.web === web, self.navigationGeneration == generation,
+                      self.expectedID == work, web.url?.lastPathComponent == work else { return }
+                if n > 0 || attempt == maxAttempts - 1 { DYLiveModel.log("DDPICK apply n=\(n) attempt=\(attempt)") }
                 if n > 0 { self.pickerReady = true; return }
                 try? await Task.sleep(for: .milliseconds(300))
             }
