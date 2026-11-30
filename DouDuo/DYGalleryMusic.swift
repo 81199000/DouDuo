@@ -16,6 +16,9 @@ final class DYGalleryAudio: ObservableObject {
     private var rateObs: NSKeyValueObservation?
     private var playRequestedAt: CFAbsoluteTime?
 
+    /// 用户点了画面暂停；换到别的作品、或这一页重新出现时自动恢复
+    @Published private(set) var userPaused = false
+
     /// 全局静音偏好（设置/菜单里的「静音」）
     static var globalMuted: Bool { UserDefaults.standard.bool(forKey: "douyin_muted_v1") }
 
@@ -25,10 +28,18 @@ final class DYGalleryAudio: ObservableObject {
         if currentURL != url {
             teardown()
             currentURL = url
+            userPaused = false
         }
         wantsPlay = active && url != nil
         guard let url else { return }
         if player == nil { build(url) }
+        apply()
+    }
+
+    /// 单击画面：暂停 / 继续背景音乐（与视频的单击一致）
+    func togglePause() {
+        guard player != nil else { return }
+        userPaused.toggle()
         apply()
     }
 
@@ -69,7 +80,7 @@ final class DYGalleryAudio: ObservableObject {
     private func apply() {
         guard let p = player else { return }
         p.isMuted = mutedNow
-        if wantsPlay {
+        if wantsPlay, !userPaused {
             if DDPlayback.shared.coverHold { return }
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: DYLaunchMute.sessionOptions)
             try? AVAudioSession.sharedInstance().setActive(true)
@@ -140,8 +151,22 @@ struct DYImageGallery: View {
             }
         }
         .tabViewStyle(.page(indexDisplayMode: hidesIndex ? .never : .always))
-        // simultaneous：不抢 TabView 左右翻图的滑动
-        .simultaneousGesture(TapGesture(count: 2).onEnded { onDoubleTap?() })
+        .overlay {
+            if isActive && audio.userPaused {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 52))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .shadow(radius: 12)
+                    .allowsHitTesting(false)
+            }
+        }
+        // simultaneous：不抢 TabView 左右翻图的滑动；双击点赞优先，单击暂停/继续音乐
+        .simultaneousGesture(TapGesture(count: 2).exclusively(before: TapGesture(count: 1)).onEnded { value in
+            switch value {
+            case .first: onDoubleTap?()
+            case .second: audio.togglePause()
+            }
+        })
         .accessibilityIdentifier("douyin.gallery")
         .onAppear {
             DYLiveModel.log("DDGALLERY 打开 n=\(images.count) music=\(musicURL?.host ?? "-") active=\(isActive) muted=\(muted)")
