@@ -592,9 +592,10 @@ private struct DYEdgeBottomPanel<Panel: View>: View {
             case .options: min(geo.size.height * 0.78, contentHeight ?? 320)
             case .share: min(geo.size.height, contentHeight ?? DDTheme.shareSheetHeight)
             }
-            let trailingHalf = kind != .comments && geo.size.width >= DYDuoMetrics.legacyWideMin
-            let panelWidth = trailingHalf ? geo.size.width / 2 : geo.size.width
-            ZStack(alignment: .bottomTrailing) {
+            let halfWidth = kind != .comments && geo.size.width >= DYDuoMetrics.legacyWideMin
+            let panelWidth = halfWidth ? geo.size.width / 2 : geo.size.width
+            // 宽屏下半屏宽面板水平居中，随横竖屏切换重新计算。
+            ZStack(alignment: .bottom) {
                 Color.clear.ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { dismiss() }
