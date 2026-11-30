@@ -26,11 +26,11 @@ targets:
       - package: VLCKitSPM
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: me.rrmm.douduo
+        PRODUCT_BUNDLE_IDENTIFIER: me.rrmm.douduo.rb
         PRODUCT_NAME: DouDuo
         # VLCKit 部分接口出错直接抛 ObjC 异常，Swift 接不住，靠 DDObjCCatch 兜
         SWIFT_OBJC_BRIDGING_HEADER: DouDuo/DouDuo-Bridging-Header.h
-        INFOPLIST_KEY_CFBundleDisplayName: DouDuo
+        INFOPLIST_KEY_CFBundleDisplayName: DouDuo 红暴
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

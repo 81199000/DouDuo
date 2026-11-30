@@ -257,7 +257,7 @@ struct DYLiveZone: Hashable {
     ].map { DYLiveZone(id: $0.0, type: "1", name: $0.1) }
 }
 
-private struct DYFeedPage: Decodable { let status: Int; let items: [DYAweme]; let hasMore: Bool; let msg: String?; var diag: String? = nil; var mix: String? = nil }
+private struct DYFeedPage: Decodable { let status: Int; let items: [DYAweme]; let hasMore: Bool; let msg: String?; var diag: String? = nil; var mix: String? = nil; var cursor: String? = nil }
 private struct DYCommentPage: Decodable { let status: Int; let items: [DYComment]; let cursor: Int; let hasMore: Bool; let total: Int; let msg: String? }
 
 enum DYError: LocalizedError {
@@ -573,6 +573,8 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     private var refreshIndex = 1
+    /// App 端推荐流的翻页游标（max_cursor）
+    private var appFeedCursor = "0"
     /// 首次安装时间要固定：以前每次请求都用「现在-15分钟」，服务端会当成刚装的新设备，推荐偏冷启动内容
     static let installTime: Int = {
         let k = "douyin_install_time_v1"
@@ -633,6 +635,15 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         #endif
         let args: [String: Any] = ["refresh": String(refreshIndex), "install": String(Self.installTime),
                                    "pull": refreshIndex <= 2 ? "0" : "2"]
+        // App 端推荐流优先：直连 aweme/v1/feed（原生，不用隐藏网页签名）。
+        // 网页 tab/feed 与 App 的推荐池不同；拿不到再回落网页版。
+        if DYNative.enabled, let ap = await appFeedPage(first: refreshIndex <= 2) {
+            DYLiveModel.log("DDFEED idx=\(refreshIndex) \(ap.diag ?? "-") more=\(ap.hasMore) msg=\(ap.msg ?? "-")")
+            if !ap.items.isEmpty {
+                if let c = ap.cursor, !c.isEmpty { appFeedCursor = c }
+                return (ap.items, ap.hasMore)
+            }
+        }
         let p = try JSONDecoder().decode(DYFeedPage.self, from: try await call(Self.tabFeedJS, args: args))
         DYLiveModel.log("DDFEED idx=\(refreshIndex) \(p.diag ?? "-") more=\(p.hasMore) msg=\(p.msg ?? "-")")
         if let mix = p.mix { DYLiveModel.log("DDFEEDMIX idx=\(refreshIndex) \(mix)") }
@@ -640,6 +651,40 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         if p.items.isEmpty, let m = p.msg, !m.isEmpty { throw DYError.blocked(m) }
         return (p.items, p.hasMore)
     }
+
+    /// App 端推荐流：原生直连 aweme/v1/feed，原始 JSON 交给页面脚本里的 mapA 裁剪。
+    /// 该接口裸 GET 即通（不需要 a_bogus / X-Gorgon），带 sessionid 时按账号推荐。
+    private func appFeedPage(first: Bool) async -> DYFeedPage? {
+        do {
+            let cursor = first ? "0" : appFeedCursor
+            let (status, json) = try await DYNative.appFeed(cursor: cursor, count: 10, pull: first ? 0 : 1)
+            guard status == 200, !json.isEmpty else {
+                DYLiveModel.log("DDFEED appfeed http=\(status) len=\(json.count)")
+                return nil
+            }
+            guard let mapped = await DYNativeJS.shared.run(prelude: Self.requestJS, body: Self.appFeedMapJS,
+                                                           args: ["raw": json], name: "appFeedMap"),
+                  let data = mapped.data(using: .utf8) else {
+                DYLiveModel.log("DDFEED appfeed map-fail")
+                return nil
+            }
+            var page = try JSONDecoder().decode(DYFeedPage.self, from: data)
+            page.diag = "app http=\(status) n=\(page.items.count)"
+            return page
+        } catch {
+            DYLiveModel.log("DDFEED appfeed err \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// App 端 aweme/v1/feed 的 aweme_list 与网页同构，直接复用 requestJS 里的 mapA。
+    private static let appFeedMapJS = #"""
+    const d = JSON.parse(raw);
+    const list = d.aweme_list || [];
+    const items = list.map(a => !a ? null : (a.video ? Object.assign(mapA(a), (a.is_ads || a.raw_ad_data) ? { isAd: true } : {}) : null)).filter(Boolean);
+    return JSON.stringify({ status: (d.status_code === 0 ? 200 : 500), items, hasMore: !!d.has_more,
+      msg: null, cursor: String(d.max_cursor || '0'), diag: 'app n=' + list.length });
+    """#
 
     /// 真点赞（走网页端同一个接口，页面 SDK 自动签名）
     func digg(_ id: String, like: Bool) async throws -> DYActionResult {

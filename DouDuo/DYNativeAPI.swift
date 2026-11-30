@@ -204,6 +204,57 @@ extension DYNative {
         return (Response(status: h?.statusCode ?? -1, data: d, ms: Int(Date().timeIntervalSince(t0) * 1000)),
                 h?.value(forHTTPHeaderField: "Bd-Ticket-Guard-Result"))
     }
+
+    // MARK: - App 端推荐流
+
+    /// App 端推荐流：直连 aweme.snssdk.com/aweme/v1/feed/。
+    /// 该接口裸 GET 即通，不需要 a_bogus / X-Gorgon；带 sessionid 时按账号推荐，
+    /// 不带也返回 App 端通用推荐池（与网页 tab/feed 不是同一个池子）。
+    @MainActor
+    static func appFeed(cursor: String = "0", count: Int = 10, pull: Int = 0) async throws -> (status: Int, json: String) {
+        let ck = await DYNativeCookies.load()
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        let pairs: [(String, String)] = [
+            ("aid", "1128"), ("app_name", "aweme"), ("device_platform", "android"),
+            ("version_code", "360900"), ("version_name", "36.9.0"),
+            ("manifest_version_code", "360900"), ("update_version_code", "360900"),
+            ("os", "android"), ("os_api", "33"), ("os_version", "13"),
+            ("device_type", "2203121C"), ("device_brand", "Xiaomi"),
+            ("channel", "googleplay"), ("language", "zh"), ("dpi", "440"),
+            ("resolution", "1080*2400"), ("ac", "wifi"), ("ssmix", "a"),
+            ("cookie_enabled", "true"),
+            ("cdid", appFeedCDID), ("openudid", appFeedOpenUDID),
+            ("count", String(count)), ("max_cursor", cursor), ("is_copy", "0"),
+            ("spread_app_id", "1128"), ("pull_type", String(pull)),
+            ("_rticket", String(now)),
+        ]
+        let qs = query(pairs)
+        guard let url = URL(string: "https://aweme.snssdk.com/aweme/v1/feed/?" + qs) else { throw Failure.http(-7) }
+        var r = URLRequest(url: url)
+        r.setValue(appFeedUA, forHTTPHeaderField: "User-Agent")
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        let sid = ck.map["sessionid"] ?? ck.map["sessionid_ss"] ?? ""
+        if !sid.isEmpty { r.setValue("sessionid=" + sid, forHTTPHeaderField: "Cookie") }
+        let (d, resp) = try await session.data(for: r)
+        return ((resp as? HTTPURLResponse)?.statusCode ?? -1, String(data: d, encoding: .utf8) ?? "")
+    }
+
+    /// App 端 UA / 设备指纹：与可用组合一致，固定下来避免被当成新设备。
+    static let appFeedUA = "com.ss.android.ugc.aweme/360900 (Linux; U; Android 13; zh_CN; 2203121C; Build/RKQ1.211001.001; Cronet/TTNetVersion:1b5c93c4 2024-05-06 QuicVersion:4688c2f6 2024-05-06)"
+    static let appFeedCDID: String = {
+        let k = "douduo_appfeed_cdid_v1"
+        if let v = UserDefaults.standard.string(forKey: k) { return v }
+        let v = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(v, forKey: k)
+        return v
+    }()
+    static let appFeedOpenUDID: String = {
+        let k = "douduo_appfeed_openudid_v1"
+        if let v = UserDefaults.standard.string(forKey: k) { return v }
+        let v = (0..<8).map { _ in String(format: "%02x", Int.random(in: 0...255)) }.joined()
+        UserDefaults.standard.set(v, forKey: k)
+        return v
+    }()
 }
 
 // MARK: - 评论（写）
