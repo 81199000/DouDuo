@@ -653,11 +653,11 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     /// App 端推荐流：原生直连 aweme/v1/feed，原始 JSON 交给页面脚本里的 mapA 裁剪。
-    /// 该接口裸 GET 即通（不需要 a_bogus / X-Gorgon），带 sessionid 时按账号推荐。
+    /// 该接口裸 GET 即通（不需要 a_bogus / X-Gorgon），按 device_id/iid 设备画像返回 App 端推荐池。
     private func appFeedPage(first: Bool) async -> DYFeedPage? {
         do {
             let cursor = first ? "0" : appFeedCursor
-            let (status, json) = try await DYNative.appFeed(cursor: cursor, count: 10, pull: first ? 0 : 1)
+            let (status, json) = try await DYNative.appFeed(cursor: cursor, count: 18, pull: first ? 0 : 1)
             guard status == 200, !json.isEmpty else {
                 DYLiveModel.log("DDFEED appfeed http=\(status) len=\(json.count)")
                 return nil

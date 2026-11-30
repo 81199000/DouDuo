@@ -208,52 +208,35 @@ extension DYNative {
     // MARK: - App 端推荐流
 
     /// App 端推荐流：直连 aweme.snssdk.com/aweme/v1/feed/。
-    /// 该接口裸 GET 即通，不需要 a_bogus / X-Gorgon；带 sessionid 时按账号推荐，
-    /// 不带也返回 App 端通用推荐池（与网页 tab/feed 不是同一个池子）。
+    /// 该接口裸 GET 即通，不需要 a_bogus / X-Gorgon；按 device_id/iid 设备画像返回 App 端推荐池
+    /// （与网页 tab/feed 不是同一个池子）。不带网页 sessionid——带了会被服务端在几分钟后作废网页登录态。
     @MainActor
-    static func appFeed(cursor: String = "0", count: Int = 10, pull: Int = 0) async throws -> (status: Int, json: String) {
-        let ck = await DYNativeCookies.load()
+    static func appFeed(cursor: String = "0", count: Int = 18, pull: Int = 0) async throws -> (status: Int, json: String) {
         let now = Int(Date().timeIntervalSince1970 * 1000)
+        // 设备身份必须与 device_platform=ios 同源：iPhone 11 真实指纹（从官方极速版沙盒挖出）。
         let pairs: [(String, String)] = [
             ("aid", "1128"), ("app_name", "aweme"),
-            ("device_platform", "ios"),
-            ("version_code", "36.9.0"), ("version_name", "36.9.0"),
-            ("os", "iOS"), ("os_version", "18.5"),
-            ("device_type", "iPhone19,4"), ("device_brand", "Apple"),
-            ("channel", "App Store"), ("language", "zh"),
-            ("dpi", "460"), ("resolution", "1179*2556"),
-            ("ac", "wifi"), ("ssmix", "a"), ("cookie_enabled", "true"),
-            ("count", String(count)), ("max_cursor", cursor), ("is_copy", "0"),
-            ("spread_app_id", "1128"), ("pull_type", String(pull)),
-            ("_rticket", String(now)),
+            ("device_platform", "ios"), ("os", "iOS"),
+            ("device_brand", "Apple"), ("device_type", "iPhone12,1"),
+            ("os_version", "14.0.1"), ("resolution", "828*1792"), ("dpi", "326"),
+            ("channel", "App Store"), ("appStore_country", "CN"),
+            ("version_code", "40.2.0"), ("version_name", "40.2.0"),
+            ("device_id", "4324795168939594"), ("iid", "4324795168943690"),
+            ("count", String(count)), ("max_cursor", cursor),
+            ("feed_style", "0"), ("filter_warn", "0"), ("volume", "0.0"),
+            ("pull_type", String(pull)), ("_rticket", String(now)),
         ]
         let qs = query(pairs)
         guard let url = URL(string: "https://aweme.snssdk.com/aweme/v1/feed/?" + qs) else { throw Failure.http(-7) }
         var r = URLRequest(url: url)
         r.setValue(appFeedUA, forHTTPHeaderField: "User-Agent")
         r.setValue("application/json", forHTTPHeaderField: "Accept")
-        let sid = ck.map["sessionid"] ?? ck.map["sessionid_ss"] ?? ""
-        if !sid.isEmpty { r.setValue("sessionid=" + sid, forHTTPHeaderField: "Cookie") }
         let (d, resp) = try await session.data(for: r)
         return ((resp as? HTTPURLResponse)?.statusCode ?? -1, String(data: d, encoding: .utf8) ?? "")
     }
 
-    /// App 端 UA：iOS 版返回的转码档位比 Android 多一档高码率（720_1_1）。
-    static let appFeedUA = "Aweme/36.9.0 (iPhone; iOS 18.5; Scale/3.00)"
-    static let appFeedCDID: String = {
-        let k = "douduo_appfeed_cdid_v1"
-        if let v = UserDefaults.standard.string(forKey: k) { return v }
-        let v = UUID().uuidString.lowercased()
-        UserDefaults.standard.set(v, forKey: k)
-        return v
-    }()
-    static let appFeedOpenUDID: String = {
-        let k = "douduo_appfeed_openudid_v1"
-        if let v = UserDefaults.standard.string(forKey: k) { return v }
-        let v = (0..<8).map { _ in String(format: "%02x", Int.random(in: 0...255)) }.joined()
-        UserDefaults.standard.set(v, forKey: k)
-        return v
-    }()
+    /// App 端 UA：与 iOS 参数 + 真机设备身份配套（iPhone 11 / iOS 14.0.1 / 极速版 40.2.0）。
+    static let appFeedUA = "AwemeLite/402000 (iPhone; iOS 14.0.1; Scale/2.00)"
 }
 
 // MARK: - 评论（写）
