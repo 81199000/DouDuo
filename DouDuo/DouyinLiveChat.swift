@@ -36,9 +36,14 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         case unavailable(String)
     }
     @Published private(set) var composer: Composer = .loading
+    /// 这个会话能不能原生直发：能的话完全不依赖官网输入框有没有渲染出来
+    @Published private(set) var canSendNatively = false
     let web: WKWebView
     private var timer: Timer?
     private var room: String?
+    /// 网页里拿到的数字 room_id（原生发言要用它，URL 末尾那串是 web_rid）
+    private var nativeRoomID: String?
+    private var nativeRoomFor: String?
     private var openedAt = ProcessInfo.processInfo.systemUptime
     private var composerLogged = false
     private var seq = 0
@@ -87,6 +92,8 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         composerLogged = false
         DYLiveModel.log("DDCHAT_OPEN room=\(webRid)")
         composer = .loading
+        nativeRoomID = nil
+        nativeRoomFor = nil
         messages = []
         ticker = nil
         stats = DYLiveRoomStats()
@@ -98,12 +105,45 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
+        Task { [weak self] in
+            let logged = await DYNativeCookies.loggedIn()
+            let ok = DYNative.enabled && logged
+            guard let self, self.room == webRid else { return }
+            self.canSendNatively = ok
+        }
     }
 
     /// 在官网编辑器提交，并等待 /webcast/room/chat/ 的真实业务确认；不自动重试。
     func send(_ text: String) async -> String? {
         guard let targetRoom = room else { return "评论区连接中，请稍后再试" }
         let token = generation
+        // 先走原生直发（跟发评论同一套签名），失败再回到网页里由官方编辑器提交
+        if DYNative.enabled, let rid = await resolveNativeRoomID() {
+            let outcome = await DYNative.sendLiveChat(roomID: rid, webRID: targetRoom, content: text)
+            guard room == targetRoom, generation == token else {
+                return "直播间已切换，原发言结果未确认，请勿连续重发"
+            }
+            switch outcome {
+            case .sent(let id):
+                DYLiveModel.log("DDSEND live via=native state=sent messageID=\(id ?? "-")")
+                return nil
+            case .rejected(let code, let msg):
+                // 明确被拒 = 没发出去，可以安全回落网页；网页那边的拒绝理由更贴近用户
+                DYLiveModel.log("DDSEND live via=native state=rejected code=\(code) message=\(msg ?? "-")")
+                if code == 20003 {
+                    // 会话没登录（或登录态过期）：直接告诉用户，不再去网页里白跑一遍
+                    composer = .loginRequired
+                    canSendNatively = false
+                    return "直播发言需要先登录"
+                }
+            case .unknown(let why):
+                // 结果不明时绝不回落：原生其实可能已经发出去了，再发一次就是刷屏
+                DYLiveModel.log("DDSEND live via=native state=unknown why=\(why)")
+                return "发言结果未确认，请先看聊天区核对，勿连续重发"
+            case .unavailable(let why):
+                DYLiveModel.log("DDSEND live via=native state=unavailable why=\(why)")
+            }
+        }
         do {
             let raw = try await web.callAsyncJavaScript(Self.sendJS, arguments: ["text": text], contentWorld: .page)
             guard room == targetRoom, generation == token else { return "直播间已切换，原发言结果未确认，请勿连续重发" }
@@ -315,6 +355,40 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
     })();
     """#
 
+    /// 从网页里取数字 room_id：URL 末尾的 web_rid 不能直接当 room_id 用
+    static let roomIDJS = #"""
+    (() => {
+      const dig = (o, p) => p.split('.').reduce((a, k) => (a && a[k] != null) ? a[k] : undefined, o);
+      const state = window.__INITIAL_SSR_STATE__;
+      for (const path of ['roomStore.roomInfo.room', 'roomInfo.room', 'room']) {
+        const r = state ? dig(state, path) : null;
+        if (r && (r.id_str || r.id)) return String(r.id_str || r.id);
+      }
+      const html = document.documentElement.innerHTML;
+      const m = html.match(/"room_id_str"\s*:\s*"(\d{6,})"/) || html.match(/"room_id"\s*:\s*"?(\d{6,})/);
+      return m ? m[1] : '';
+    })()
+    """#
+
+    private func resolveNativeRoomID() async -> String? {
+        guard let webRid = room else { return nil }
+        if nativeRoomFor == webRid, let id = nativeRoomID, !id.isEmpty { return id }
+        // 页面刚打开时 SSR 状态可能还没写好：能原生直发就多等几轮，别让用户为了一个 id 去等输入框
+        let attempts = canSendNatively ? 10 : 1
+        for attempt in 0..<attempts {
+            if let raw = try? await web.evaluateJavaScript(Self.roomIDJS),
+               let id = raw as? String, !id.isEmpty {
+                guard room == webRid else { return nil }
+                nativeRoomID = id
+                nativeRoomFor = webRid
+                return id
+            }
+            if attempt + 1 < attempts { try? await Task.sleep(nanoseconds: 400_000_000) }
+            if Task.isCancelled { return nil }
+        }
+        return nil
+    }
+
     /// 重新加载官网页面（登录态变了 / 页面显示登录墙时用），房间不变
     func refresh() {
         guard room != nil else { return }
@@ -328,6 +402,8 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         generation = UUID()
         room = nil
         composer = .loading
+        nativeRoomID = nil
+        nativeRoomFor = nil
         messages = []
         ticker = nil
         stats = DYLiveRoomStats()

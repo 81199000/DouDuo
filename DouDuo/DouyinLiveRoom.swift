@@ -2438,19 +2438,21 @@ struct DYLiveFeed: View {
 
     /// 输入框提示：登录墙 / 禁言 / 加载中要分开说，不能一律显示「连接中」
     private var composerHint: String {
+        if chat.canSendNatively { return "说点什么…" }
         switch chat.composer {
-        case .ready: "说点什么…"
-        case .loading: "评论区连接中…（可以先把话打完）"
-        case .loginRequired: "登录后才能发言"
-        case .unavailable: "当前直播间不能发言"
+        case .ready: return "说点什么…"
+        case .loading: return "评论区连接中…（可以先把话打完）"
+        case .loginRequired: return "登录后才能发言"
+        case .unavailable: return "当前直播间不能发言"
         }
     }
 
     /// 登录墙和发言限制时按钮置灰；只是还在加载时允许点，点了排队自动发
     private var isSendBlocked: Bool {
+        if chat.canSendNatively { return false }
         switch chat.composer {
-        case .loginRequired, .unavailable: true
-        case .loading, .ready: false
+        case .loginRequired, .unavailable: return true
+        case .loading, .ready: return false
         }
     }
 
@@ -2460,20 +2462,22 @@ struct DYLiveFeed: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !sending else { return }
         guard chatRoom != nil else { sendError = "评论区连接中，稍后再试"; return }
-        switch chat.composer {
-        case .loginRequired:
-            sendError = "直播发言需要先登录"
-            onWeb(DouyinWeb.home)
-            return
-        case .unavailable(let note):
-            sendError = note
-            return
-        case .loading:
-            queuedSend = text
-            sendError = nil
-            return
-        case .ready:
-            break
+        if !chat.canSendNatively {
+            switch chat.composer {
+            case .loginRequired:
+                sendError = "直播发言需要先登录"
+                onWeb(DouyinWeb.home)
+                return
+            case .unavailable(let note):
+                sendError = note
+                return
+            case .loading:
+                queuedSend = text
+                sendError = nil
+                return
+            case .ready:
+                break
+            }
         }
         queuedSend = nil
         sending = true
