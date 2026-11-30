@@ -215,15 +215,14 @@ extension DYNative {
         let ck = await DYNativeCookies.load()
         let now = Int(Date().timeIntervalSince1970 * 1000)
         let pairs: [(String, String)] = [
-            ("aid", "1128"), ("app_name", "aweme"), ("device_platform", "android"),
-            ("version_code", "360900"), ("version_name", "36.9.0"),
-            ("manifest_version_code", "360900"), ("update_version_code", "360900"),
-            ("os", "android"), ("os_api", "33"), ("os_version", "13"),
-            ("device_type", "2203121C"), ("device_brand", "Xiaomi"),
-            ("channel", "googleplay"), ("language", "zh"), ("dpi", "440"),
-            ("resolution", "1080*2400"), ("ac", "wifi"), ("ssmix", "a"),
-            ("cookie_enabled", "true"),
-            ("cdid", appFeedCDID), ("openudid", appFeedOpenUDID),
+            ("aid", "1128"), ("app_name", "aweme"),
+            ("device_platform", "ios"),
+            ("version_code", "36.9.0"), ("version_name", "36.9.0"),
+            ("os", "iOS"), ("os_version", "18.5"),
+            ("device_type", "iPhone19,4"), ("device_brand", "Apple"),
+            ("channel", "App Store"), ("language", "zh"),
+            ("dpi", "460"), ("resolution", "1179*2556"),
+            ("ac", "wifi"), ("ssmix", "a"), ("cookie_enabled", "true"),
             ("count", String(count)), ("max_cursor", cursor), ("is_copy", "0"),
             ("spread_app_id", "1128"), ("pull_type", String(pull)),
             ("_rticket", String(now)),
@@ -239,8 +238,8 @@ extension DYNative {
         return ((resp as? HTTPURLResponse)?.statusCode ?? -1, String(data: d, encoding: .utf8) ?? "")
     }
 
-    /// App 端 UA / 设备指纹：与可用组合一致，固定下来避免被当成新设备。
-    static let appFeedUA = "com.ss.android.ugc.aweme/360900 (Linux; U; Android 13; zh_CN; 2203121C; Build/RKQ1.211001.001; Cronet/TTNetVersion:1b5c93c4 2024-05-06 QuicVersion:4688c2f6 2024-05-06)"
+    /// App 端 UA：iOS 版返回的转码档位比 Android 多一档高码率（720_1_1）。
+    static let appFeedUA = "Aweme/36.9.0 (iPhone; iOS 18.5; Scale/3.00)"
     static let appFeedCDID: String = {
         let k = "douduo_appfeed_cdid_v1"
         if let v = UserDefaults.standard.string(forKey: k) { return v }
