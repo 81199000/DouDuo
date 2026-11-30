@@ -26,7 +26,16 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
     #if DEBUG
     private var imShapeLogged: [String: Int] = [:]
     #endif
-    @Published private(set) var composerReady = false
+    /// 官网输入框的状态：登录墙 / 禁言这类限制要跟「还在加载」区分开，不能一直显示「连接中」
+    enum Composer: Equatable {
+        case loading
+        case ready
+        /// 官网页面在未登录时不渲染输入框
+        case loginRequired
+        /// 页面给出了发言限制（禁言、评论关闭等）
+        case unavailable(String)
+    }
+    @Published private(set) var composer: Composer = .loading
     let web: WKWebView
     private var timer: Timer?
     private var room: String?
@@ -77,7 +86,7 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         openedAt = ProcessInfo.processInfo.systemUptime
         composerLogged = false
         DYLiveModel.log("DDCHAT_OPEN room=\(webRid)")
-        composerReady = false
+        composer = .loading
         messages = []
         ticker = nil
         stats = DYLiveRoomStats()
@@ -101,7 +110,7 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
             guard let string = raw as? String, let data = string.data(using: .utf8),
                   let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let state = result["state"] as? String else { return "未收到发言确认，请勿连续重发" }
-            DYLiveModel.log("DDSEND live state=\(state) code=\(result["code"] ?? "-") messageID=\(result["messageID"] ?? "-")")
+            DYLiveModel.log("DDSEND live state=\(state) code=\(result["code"] ?? "-") messageID=\(result["messageID"] ?? "-") hint=\(result["hint"] ?? "-")")
             if state == "sent" { return nil }
             return result["message"] as? String ?? "直播发言尚未确认，输入内容已保留，请勿连续重发"
         } catch {
@@ -110,17 +119,30 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         }
     }
 
-    static let composerReadyJS = #"""
+    /// 输入框状态：可用 / 还在加载 / 需要登录 / 被限制。
+    /// 未登录时官网不渲染输入框，只在聊天区显示「需先登录，才能开始聊天」，光看有没有输入框会误判成「连接中」。
+    static let composerStateJS = #"""
     (() => {
       const box = document.querySelector('[data-e2e="live-chatting"] [contenteditable="true"], textarea, [contenteditable="true"]');
-      return !!box && !box.disabled && !box.readOnly && box.getAttribute('aria-disabled') !== 'true';
+      if (box && !box.disabled && !box.readOnly && box.getAttribute('aria-disabled') !== 'true') return { ready: true };
+      const text = (document.body && document.body.innerText) || '';
+      if (/需先登录|请先登录|登录后(?:才能|即可)/.test(text)) return { ready: false, wall: 'login' };
+      const limit = text.match(/(?:已被?禁言|评论(?:已)?关闭|无法发言|发言已关闭)[^\n]{0,12}/);
+      if (limit) return { ready: false, wall: 'limited', note: limit[0] };
+      return { ready: false };
     })()
     """#
 
     static let sendJS = #"""
     return await (async () => {
       const box = document.querySelector('[data-e2e="live-chatting"] [contenteditable="true"], textarea, [contenteditable="true"]');
-      const fail = (state, message) => JSON.stringify({ state, message });
+      // 失败时把页面上的限制提示一起带回去：登录墙 / 禁言 / 需要验证，光看状态码分不清
+      const hint = () => {
+        const t = (document.body && document.body.innerText) || '';
+        const m = t.match(/(?:需先登录|请先登录|登录后(?:才能|即可)发言|已被?禁言|评论(?:已)?关闭|完成验证|安全验证|验证码)[^\n]{0,10}/);
+        return m ? m[0] : null;
+      };
+      const fail = (state, message) => JSON.stringify({ state, message, hint: hint() });
       if (!box) return fail('loading', '评论区连接中，请等待输入框加载完成');
       if (box.disabled || box.readOnly || box.getAttribute('aria-disabled') === 'true') return fail('disabled', '直播间暂不能发言，请查看官网限制提示');
       if (window.__ddLiveSending) return fail('busy', '上一条直播发言仍在确认中，请勿重复提交');
@@ -293,11 +315,19 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
     })();
     """#
 
+    /// 重新加载官网页面（登录态变了 / 页面显示登录墙时用），房间不变
+    func refresh() {
+        guard room != nil else { return }
+        composer = .loading
+        composerLogged = false
+        web.reload()
+    }
+
     func close() {
         timer?.invalidate(); timer = nil
         generation = UUID()
         room = nil
-        composerReady = false
+        composer = .loading
         messages = []
         ticker = nil
         stats = DYLiveRoomStats()
@@ -314,12 +344,25 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
     private func poll() {
         ticks += 1
         let token = generation
-        let script = "({items: \(Self.pollJS), ready: \(Self.composerReadyJS)})"
+        let script = "({items: \(Self.pollJS), state: \(Self.composerStateJS)})"
         web.evaluateJavaScript(script) { [weak self] r, _ in
             guard let self, self.generation == token, let payload = r as? [String: Any],
                   let arr = payload["items"] as? [[String]] else { return }
-            let ready = payload["ready"] as? Bool ?? false
-            if self.composerReady != ready { DYLiveModel.log("DDCHAT composerReady=\(ready)") }
+            let state = payload["state"] as? [String: Any] ?? [:]
+            let ready = state["ready"] as? Bool ?? false
+            let current: Composer
+            if ready {
+                current = .ready
+            } else if state["wall"] as? String == "login" {
+                current = .loginRequired
+            } else if let note = state["note"] as? String {
+                current = .unavailable(note)
+            } else {
+                current = .loading
+            }
+            if self.composer != current {
+                DYLiveModel.log("DDCHAT composer=\(current) ready=\(ready) wall=\(state["wall"] ?? "-")")
+            }
             if ready, !self.composerLogged {
                 self.composerLogged = true
                 #if DEBUG
@@ -329,7 +372,7 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
                 #endif
                 DYLiveModel.log("DDCHAT_COMPOSER_READY elapsed=\(String(format: "%.3f", ProcessInfo.processInfo.systemUptime - self.openedAt))")
             }
-            self.composerReady = ready
+            self.composer = current
             if self.ticks % 10 == 1 {
                 DYLiveModel.log("DDCHAT tick=\(self.ticks) new=\(arr.count) first=\(arr.first?.joined(separator: "：") ?? "-")")
                 #if DEBUG
