@@ -934,7 +934,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DouDuo/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = DouDuo;
+				INFOPLIST_KEY_CFBundleDisplayName = "DouDuo 红暴";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "发布作品时拍摄视频或照片";
@@ -949,7 +949,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.douduo;
+				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.douduo.rb;
 				PRODUCT_NAME = DouDuo;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "DouDuo/DouDuo-Bridging-Header.h";
@@ -981,7 +981,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DouDuo/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = DouDuo;
+				INFOPLIST_KEY_CFBundleDisplayName = "DouDuo 红暴";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "发布作品时拍摄视频或照片";
@@ -996,7 +996,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.douduo;
+				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.douduo.rb;
 				PRODUCT_NAME = DouDuo;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "DouDuo/DouDuo-Bridging-Header.h";
