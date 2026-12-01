@@ -848,6 +848,36 @@ extension DouyinBridge {
     """#
 }
 
+/// 播放时保持屏幕常亮：短视频 / 直播正在出画时登记，暂停、切后台、离开页面时撤销。
+/// 没有任何登记者（或 App 不在前台）就交还给系统自动锁定。
+@MainActor enum DDScreenAwake {
+    private static var holders: Set<UUID> = []
+    private static var observing = false
+
+    static func set(_ owner: UUID, awake: Bool) {
+        install()
+        if awake { holders.insert(owner) } else { holders.remove(owner) }
+        apply()
+    }
+
+    private static func install() {
+        guard !observing else { return }
+        observing = true
+        let nc = NotificationCenter.default
+        for name in [UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification,
+                     UIApplication.didEnterBackgroundNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { apply() }
+            }
+        }
+    }
+
+    private static func apply() {
+        let want = !holders.isEmpty && UIApplication.shared.applicationState == .active
+        if UIApplication.shared.isIdleTimerDisabled != want { UIApplication.shared.isIdleTimerDisabled = want }
+    }
+}
+
 /// 当前在播视频的进度（PlayerPage 周期性写入；发弹幕时取）
 @MainActor enum DDNowPlaying {
     static var id = ""
