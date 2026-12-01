@@ -809,9 +809,9 @@ struct DYMessagesScreen: View {
             if id == nil { composer.disconnect(); nativeChat.close(); composerAttach?.cancel(); composerAttach = nil; composerAttachFailed = nil }
         }
         .onAppear {
-            composer.onSent = { [weak nativeChat] text, quote in
+            composer.onSent = { [weak nativeChat] text in
                 guard DYNativeChat.enabled, let nativeChat else { return }
-                nativeChat.appendLocal(text, quote: quote)
+                nativeChat.appendLocal(text)
                 nativeChat.bumpPolling()
                 Task { try? await Task.sleep(for: .milliseconds(600)); await nativeChat.refreshLatest() }
             }
@@ -1761,9 +1761,7 @@ struct DYMessagesScreen: View {
                         }
                     },
                     onProfile: row.kind == 1 && !(row.sec ?? "").isEmpty
-                        ? { chatAuthor = .init(name: row.name, avatar: row.avatar, secUid: row.sec) } : nil,
-                    onReply: composer.isConnected(to: navigation.chatID)
-                        ? { m, label in Task { await composer.reply(to: String(m.serverID), label: label) } } : nil)
+                        ? { chatAuthor = .init(name: row.name, avatar: row.avatar, secUid: row.sec) } : nil)
                     .task { await DYEmojiStore.shared.load(bridge: bridge) }
             }
             if !DYNativeChat.enabled, !chatDOMReady, navigation.isChat {
