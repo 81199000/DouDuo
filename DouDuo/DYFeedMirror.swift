@@ -83,6 +83,37 @@ enum DYFeedMirror {
         }
         let list = resolved.compactMap { $0 }
         DYLiveModel.log("DDMIRROR cursor=\(cursor)->\(page.cursor) got=\(items.count) ok=\(list.count)")
+        await MainActor.run { Heartbeat.shared.start() }
         return (list, page.hasMore)
+    }
+
+    /// 跟播心跳：每秒把正在播的作品和进度报给中继，另一台手机照着播同一条。
+    /// 「在播」按进度有没有往前走判断，暂停、卡住、切后台都算没在播；切后台时定时器停，中继几秒收不到就让手机停。
+    @MainActor final class Heartbeat {
+        static let shared = Heartbeat()
+        private var timer: Timer?
+        private var lastID = ""
+        private var lastTime = -1.0
+
+        func start() {
+            guard timer == nil else { return }
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                Task { @MainActor in Heartbeat.shared.tick() }
+            }
+        }
+
+        private func tick() {
+            guard DYFeedMirror.enabled else { timer?.invalidate(); timer = nil; return }
+            let id = DDNowPlaying.id
+            let t = DDNowPlaying.time
+            let playing = !id.isEmpty && id == lastID && t.isFinite && lastTime >= 0 && abs(t - lastTime) > 0.05
+            lastID = id; lastTime = t.isFinite ? t : -1
+            guard let url = URL(string: "\(DYFeedMirror.baseURL)/watch") else { return }
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["id": id, "pos": t.isFinite ? t : 0, "playing": playing])
+            URLSession.shared.dataTask(with: req).resume()
+        }
     }
 }
