@@ -1158,6 +1158,21 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
       return Object.keys(best).map(k => ({ res: +k, url: best[k].url })).filter(g => g.url).sort((x, y) => y.res - x.res);
     };
     // 抖音作品 → 精简结构（推荐 / 关注 / 搜索 / 喜欢 / 收藏 / 历史 / 作品 共用）
+    // 图文的背景音乐：音乐播放地址优先；部分作品的 play_url 是空的（授权曲目常见），
+    // 这时作品自带的视频地址就是一条纯音频音轨，直接拿来当背景音乐。
+    const audioURL = o => {
+      if (!o) return null;
+      const list = Array.isArray(o.url_list) ? o.url_list : [];
+      const u = list.find(x => typeof x === 'string' && /^https?:\/\//.test(x));
+      if (u) return u;
+      return (typeof o.uri === 'string' && /^https?:\/\//.test(o.uri)) ? o.uri : null;
+    };
+    const galleryMusic = a => {
+      const m = audioURL(a && a.music && a.music.play_url);
+      if (m) return m;
+      if (!(a && a.images && a.images.length)) return null;
+      return audioURL(a && a.video && a.video.play_addr);
+    };
     const mapA = a => {
       const v = a.video || {}, urls = (v.play_addr && v.play_addr.url_list) || [];
       const st = a.statistics || {};
@@ -1192,7 +1207,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         aiDeclaration: a.risk_infos && typeof a.risk_infos.content === 'string' && /(?:\bAI\b|人工智能)/i.test(a.risk_infos.content) ? (a.risk_infos.content.trim() || null) : null,
         stats: { digg: st.digg_count || 0, comment: st.comment_count || 0, collect: st.collect_count || 0, share: st.share_count || 0, play: st.play_count == null ? null : Number(st.play_count) },
         music: (a.music && a.music.title) || '',
-        musicURL: (a.music && a.music.play_url && (((a.music.play_url.url_list || [])[0]) || a.music.play_url.uri)) || null,
+        musicURL: galleryMusic(a),
         musicID: (a.music && (a.music.id_str || (a.music.id != null ? String(a.music.id) : ''))) || null,
         mixID: (a.mix_info && a.mix_info.mix_id) ? String(a.mix_info.mix_id) : null,
         mixName: (a.mix_info && a.mix_info.mix_name) || null,
@@ -1392,7 +1407,7 @@ final class DYPreloader {
         handedOut = handedOut.filter { near.contains($0) || ids.contains($0) }
         for a in window where players[a.id] == nil && !handedOut.contains(a.id) {
             guard a.images.isEmpty, let s = a.play, let url = URL(string: s) else {
-                if let c = a.images.first.flatMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
+                for c in a.images.prefix(4).compactMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
                 // 图文没有视频要解码，直接算「可播」，否则分页器会一直把它拦下（图文页根本划不过去）
                 DYReadiness.mark(a.id)
                 continue
@@ -4071,8 +4086,14 @@ struct DYUpstreamVideoPage: View {
     @Environment(\.dyOfflineVideoPlayback) private var offlinePlayback
     private var usesOfflineFile: Bool { offlinePlayback?.inLibrary == true }
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     private var railWidth: CGFloat { hSize == .compact ? 50 : 54 }
     private var actionColumnWidth: CGFloat { 54 }
+    /// 右侧按钮列离底部的额外抬高：横屏矮屏只留一点，否则整列顶出屏幕上沿
+    private var actionsLift: CGFloat {
+        guard item.images.isEmpty else { return 0 }
+        return vSize == .compact ? 8 : 56
+    }
     private var chromeSidePadding: CGFloat { 12 }
     // Full-bleed ancestors may report zero safe-area insets. Read the app's
     // foreground key window as a fallback, never a guessed device/rail width.
@@ -4230,7 +4251,7 @@ struct DYUpstreamVideoPage: View {
                             opticalLeadingInset: theme.media.expandedRailOpticalInset))
                         .modifier(DYRailReservedNudge())
                         .offset(x: hSize == .compact ? -9 : 0)
-                        .padding(.bottom, item.images.isEmpty ? 56 : 0)
+                        .padding(.bottom, actionsLift)
                 }
                 .padding(.horizontal, chromeSidePadding)
                 .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 36 : 24))
@@ -4243,6 +4264,7 @@ struct DYUpstreamVideoPage: View {
                 DYDanmakuBar(model: dm, focused: $danmakuFocused, onSend: sendDanmaku).padding(.bottom, max(insets.bottom, 12) + 6)
             }
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: liked) { old, new in !old && new }
         .preference(key: DYFeedInputActivePreference.self, value: isCurrent && dm.showInput)
         .preference(key: DYFeedComposerPreference.self, value: composerEntry)
         .preference(key: DYFeedRailPreference.self, value: railEntry(fg))
@@ -4359,7 +4381,7 @@ struct DYUpstreamVideoPage: View {
                 actions(fg)
                     .fixedSize()
                     .modifier(DYRailReservedNudge(railEdge: edge))
-                    .padding(.bottom, item.images.isEmpty ? 56 : 0)
+                    .padding(.bottom, actionsLift)
             }
         }
         .padding(.horizontal, hSize == .compact ? 9 : 0)

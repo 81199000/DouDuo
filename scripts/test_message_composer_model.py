@@ -23,7 +23,9 @@ protocol ObservableObject {}
     var sends: [String] = []
 }
 @MainActor enum DYChatComposerBridge {
-    struct Snapshot { let text: String; let canSend: Bool }
+    struct Snapshot { let text: String; let canSend: Bool; var reply: String? = nil }
+    enum ReplyResult: String { case ok, missing, unavailable, conversationChanged }
+    static func setReply(_ web: WKWebView, id: String, serverID: String) async -> ReplyResult { .unavailable }
     enum Action { case attachment, emoji, send }
     enum ImageSendResult: String { case sent, sendUnconfirmed, uploadUnavailable, modalUnavailable, conversationChanged }
     static func sendImage(_ web: WKWebView, id: String, data: Data, fileName: String, mime: String) async -> ImageSendResult { .uploadUnavailable }
