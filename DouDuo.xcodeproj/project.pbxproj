@@ -171,6 +171,7 @@
 		E6227188FE852800A22A9CEB /* FCFeedbackApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 625A861AD9A0F0C7B5F86B13 /* FCFeedbackApp.swift */; };
 		E8947411A4BBD5F7E9876ECB /* DYDanmakuEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F1DFA94B73649EE84FAC2B /* DYDanmakuEngine.swift */; };
 		EBAD0704B8441D3D1B94EDF2 /* DYAutoPiP.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC3A384734E6ED3D8281B959 /* DYAutoPiP.swift */; };
+		EC15842E09538805F321A4C1 /* DYFeedMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = A600075CD13819ED4E897586 /* DYFeedMirror.swift */; };
 		ECBBEEBFD407D53112CF9166 /* DouyinLiveAmbientBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AE40E01B71513061E9C456E /* DouyinLiveAmbientBackground.swift */; };
 		ED973DD86BA6E69D19EE7DD1 /* DYConversationCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45F438BF3690CFD4BD6A0051 /* DYConversationCell.swift */; };
 		F15B6677718D7B73EBBD7C15 /* DYSearchPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFA82DC2A7F234948CEC0BB9 /* DYSearchPresentation.swift */; };
@@ -303,6 +304,7 @@
 		9E79B1B7855114828E14FCBA /* DouyinDuoLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinDuoLayout.swift; sourceTree = "<group>"; };
 		A4EB949397190E39BDFDD1D0 /* DYStorageRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYStorageRing.swift; sourceTree = "<group>"; };
 		A4F1DFA94B73649EE84FAC2B /* DYDanmakuEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDanmakuEngine.swift; sourceTree = "<group>"; };
+		A600075CD13819ED4E897586 /* DYFeedMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYFeedMirror.swift; sourceTree = "<group>"; };
 		A6754C7BC29DD87FCABDB757 /* DouDuoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouDuoUITests.swift; sourceTree = "<group>"; };
 		A94155DE2FCE85290C6491D7 /* DYFirstFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYFirstFrame.swift; sourceTree = "<group>"; };
 		A98C6CBE4EB4A9999CFB3D03 /* DYDanmakuInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYDanmakuInput.swift; sourceTree = "<group>"; };
@@ -456,6 +458,7 @@
 				90ADAC650921F8A5BCDB381F /* DYEdgeBack.swift */,
 				AF5917F7837D3EDF95FE38DE /* DYFeedLivePage.swift */,
 				34AB86D50A6F1526F8345B3C /* DYFeedLiveWarm.swift */,
+				A600075CD13819ED4E897586 /* DYFeedMirror.swift */,
 				93E1C4B6340A84BAFB38739F /* DYFeedPager.swift */,
 				A94155DE2FCE85290C6491D7 /* DYFirstFrame.swift */,
 				1172CA3BD3E88F1B0C316895 /* DYForwardCompose.swift */,
@@ -782,6 +785,7 @@
 				39BE12046979C591BDEC27A3 /* DYEdgeBack.swift in Sources */,
 				C2F6F568CF7E8EEBF512B41C /* DYFeedLivePage.swift in Sources */,
 				11FF6E2A8136E1C5839CD1A1 /* DYFeedLiveWarm.swift in Sources */,
+				EC15842E09538805F321A4C1 /* DYFeedMirror.swift in Sources */,
 				2D5E21709C22466A5A6AF6EA /* DYFeedPager.swift in Sources */,
 				CC3BC2AA34F9BC71A428B48F /* DYFirstFrame.swift in Sources */,
 				F48005038963386EC4E3A7F0 /* DYForwardCompose.swift in Sources */,
@@ -934,10 +938,11 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DouDuo/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = DouDuo;
+				INFOPLIST_KEY_CFBundleDisplayName = "抖落镜像";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "发布作品时拍摄视频或照片";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "推荐镜像需要连接局域网里的中继";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "发布作品时录制视频的声音";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "保存视频和图集到相册";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "发布作品时从相册选择视频或图片";
@@ -949,7 +954,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.douduo;
+				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.douduo.mirror;
 				PRODUCT_NAME = DouDuo;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "DouDuo/DouDuo-Bridging-Header.h";
@@ -981,10 +986,11 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DouDuo/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = DouDuo;
+				INFOPLIST_KEY_CFBundleDisplayName = "抖落镜像";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "发布作品时拍摄视频或照片";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "推荐镜像需要连接局域网里的中继";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "发布作品时录制视频的声音";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "保存视频和图集到相册";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "发布作品时从相册选择视频或图片";
@@ -996,7 +1002,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.douduo;
+				PRODUCT_BUNDLE_IDENTIFIER = me.rrmm.douduo.mirror;
 				PRODUCT_NAME = DouDuo;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "DouDuo/DouDuo-Bridging-Header.h";

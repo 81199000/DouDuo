@@ -623,6 +623,15 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
     """
 
     func fetchFeed() async throws -> (items: [DYAweme], hasMore: Bool) {
+        if DYFeedMirror.enabled {
+            do {
+                let m = try await DYFeedMirror.fetch(bridge: self)
+                if !m.items.isEmpty { return m }
+                DYLiveModel.log("DDMIRROR empty → web feed")
+            } catch {
+                DYLiveModel.log("DDMIRROR err \(error.localizedDescription) → web feed")
+            }
+        }
         refreshIndex += 1
         #if DEBUG
         // 复现「开 App 时拉推荐失败」：前 N 次直接当网络失败（DOUDUO_FAIL_FEED=N）

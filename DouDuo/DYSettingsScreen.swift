@@ -19,6 +19,8 @@ struct DYSettingsScreen: View {
     @AppStorage(DYHashtagFilter.storageKey) private var blockedHashtags = ""
     @AppStorage(DYFeedExtras.liveKey) private var feedLive = true
     @AppStorage(DYFeedExtras.adKey) private var feedAds = true
+    @AppStorage(DYFeedMirror.enabledKey) private var feedMirror = false
+    @AppStorage(DYFeedMirror.urlKey) private var feedMirrorURL = ""
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
@@ -125,6 +127,18 @@ struct DYSettingsScreen: View {
                     DDSettingRow(icon: "rectangle.portrait.fill", tint: .mint, title: "竖屏时固定 70% 竖屏视频", subtitle: "关掉按抖音推荐原顺序") {
                         Toggle("竖屏时固定 70% 竖屏视频", isOn: $portraitMix).labelsHidden().tint(accent)
                             .accessibilityIdentifier("settings.portrait.mix")
+                    }
+                    DDSettingRow(icon: "iphone.radiowaves.left.and.right", tint: .red, title: "推荐镜像", subtitle: "用局域网中继里另一台手机刷到的推荐，连不上自动回到网页推荐") {
+                        Toggle("推荐镜像", isOn: $feedMirror).labelsHidden().tint(accent)
+                            .accessibilityIdentifier("settings.feed.mirror")
+                    }
+                    if feedMirror {
+                        DDSettingRow(icon: "link", tint: .gray, title: "中继地址") {
+                            TextField(DYFeedMirror.defaultURL, text: $feedMirrorURL)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .keyboardType(.URL).multilineTextAlignment(.trailing).font(.footnote)
+                                .frame(maxWidth: 220)
+                        }
                     }
                     DDSettingRow(icon: "dot.radiowaves.left.and.right", tint: .pink, title: "推荐里插入直播间") {
                         Toggle("推荐里插入直播间", isOn: $feedLive).labelsHidden().tint(accent)

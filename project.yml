@@ -26,11 +26,11 @@ targets:
       - package: VLCKitSPM
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: me.rrmm.douduo
+        PRODUCT_BUNDLE_IDENTIFIER: me.rrmm.douduo.mirror
         PRODUCT_NAME: DouDuo
         # VLCKit 部分接口出错直接抛 ObjC 异常，Swift 接不住，靠 DDObjCCatch 兜
         SWIFT_OBJC_BRIDGING_HEADER: DouDuo/DouDuo-Bridging-Header.h
-        INFOPLIST_KEY_CFBundleDisplayName: DouDuo
+        INFOPLIST_KEY_CFBundleDisplayName: 抖落镜像
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -44,6 +44,7 @@ targets:
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 保存视频和图集到相册
         INFOPLIST_KEY_NSCameraUsageDescription: 发布作品时拍摄视频或照片
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 发布作品时录制视频的声音
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 推荐镜像需要连接局域网里的中继
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 发布作品时从相册选择视频或图片
     info:
       path: DouDuo/Info.plist
