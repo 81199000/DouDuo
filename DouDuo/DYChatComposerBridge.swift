@@ -9,6 +9,8 @@ enum DYChatComposerBridge {
         let id: String
         let text: String
         let canSend: Bool
+        /// 网页输入框当前引用的消息 serverId（没有引用为 nil）
+        var reply: String?
     }
     enum Action: String { case attachment, emoji, send }
     enum EditFailure: String, Error {
@@ -29,6 +31,62 @@ enum DYChatComposerBridge {
             "action": action.rawValue, "expected": expected, "start": selection.location, "length": selection.length
         ])
     }
+
+    enum ReplyResult: String { case ok, missing, unavailable, conversationChanged }
+
+    /// 让网页输入框进入/退出「引用某条消息」状态：只调用官网私信 store 自己的 setReplayMessageServerId，
+    /// 发送仍点官网发送按钮，由网页自己带上被引用消息。serverID 为空 = 取消引用。
+    static func setReply(_ web: WKWebView, id: String, serverID: String) async -> ReplyResult {
+        let raw = try? await web.callAsyncJavaScript(imStoreJS + replyJS,
+            arguments: ["id": id, "serverId": serverID], contentWorld: .page)
+        return (raw as? String).flatMap(ReplyResult.init(rawValue:)) ?? .unavailable
+    }
+
+    /// 找到官网私信 store（mobx 单例，含 setReplayMessageServerId / serverIdMessageMap）。模块号每次发版会变，按形状找；找不到就不提供引用。
+    static let imStoreJS = #"""
+    const imStore=()=>{
+      const cached=window.__ddIMStoreRef;
+      if(cached && typeof cached.setReplayMessageServerId==='function') return cached;
+      if(window.__ddIMStoreMissAt && Date.now()-window.__ddIMStoreMissAt<30000) return null;
+      try {
+        let runtime=window.__ddWebpackRuntime;
+        if(!runtime?.m) {
+          const chunks=window.webpackChunkdouyin_web;
+          if(!Array.isArray(chunks)) return null;
+          chunks.push([['dd-im-store-'+Date.now()],{},loader=>{runtime=loader;}]);
+          if(runtime?.m) window.__ddWebpackRuntime=runtime;
+        }
+        if(runtime?.m) {
+          for(const [key,factory] of Object.entries(runtime.m)) {
+            const source=String(factory);
+            if(!source.includes('setReplayMessageServerId(){') || !source.includes('serverIdMessageMap')) continue;
+            for(const value of Object.values(runtime(key)||{})) {
+              if(value && typeof value.setReplayMessageServerId==='function' && value.serverIdMessageMap) {
+                window.__ddIMStoreRef=value;
+                return value;
+              }
+            }
+          }
+        }
+      } catch(_) {}
+      window.__ddIMStoreMissAt=Date.now();
+      return null;
+    };
+    """#
+
+    static let replyJS = #"""
+    if(window.__ddNativeChatID!==id) return 'conversationChanged';
+    const store=imStore();
+    if(!store) return 'unavailable';
+    if(!serverId) { store.setReplayMessageServerId(); return 'ok'; }
+    if(!(store.serverIdMessageMap||{})[serverId]) return 'missing';
+    store.setReplayMessageServerId(serverId);
+    for(let i=0;i<20;i++) {
+      if(String(store.replayMessageServerId)===serverId) return 'ok';
+      await new Promise(r=>setTimeout(r,25));
+    }
+    return 'unavailable';
+    """#
 
     enum ImageSendResult: String { case sent, sendUnconfirmed, uploadUnavailable, modalUnavailable, conversationChanged }
 
@@ -73,7 +131,7 @@ enum DYChatComposerBridge {
     """#
 
     private static func evaluate(_ web: WKWebView, id: String, script: String, values: [String: Any]) async throws -> Snapshot {
-        let raw = try await web.callAsyncJavaScript(DYChatWebBridge.helpersJS + helpersJS + script,
+        let raw = try await web.callAsyncJavaScript(DYChatWebBridge.helpersJS + imStoreJS + helpersJS + script,
             arguments: values.merging(["id": id]) { _, new in new }, contentWorld: .page)
         if let code = raw as? String, let failure = EditFailure(rawValue: code) { throw failure }
         guard let raw = raw as? String, let data = raw.data(using: .utf8),
@@ -115,8 +173,9 @@ enum DYChatComposerBridge {
         element.__ddNativeFocusGuard=true;
       }
       const send=sendButton();
+      const replying=imStore()?.replayMessageServerId;
       return JSON.stringify({id,text:rawText(),canSend:!!send && !send.disabled && send.getAttribute('aria-disabled')!=='true'
-        && Number(getComputedStyle(send).opacity)>0.5});
+        && Number(getComputedStyle(send).opacity)>0.5,reply:replying==null?null:String(replying)});
     };
     // Map the displayed text to model offsets. An emoji/mention may occupy one
     // model token but several displayed characters; retain untouched attributes.

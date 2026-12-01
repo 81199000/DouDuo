@@ -129,6 +129,15 @@ struct DYIMMessage: Equatable, Identifiable {
     var status: Int = 0             // 12 status
     var clientID: String = ""       // ext s:client_message_id
     var ext: [String: String] = [:]
+    /// 引用回复的原消息摘要（MessageBody 18 reference_info 的 hint）：「昵称：内容」，没有引用为空
+    var quote: String = ""
+    /// 网页私信页能引用的消息类型（同官方 referenceHint 构造函数支持的类型）
+    static let quotableTypes: Set<Int> = [5, 7, 8, 27, 30, 51, 77, 83, 91, 92, 104, 110, 111]
+    var quotable: Bool {
+        guard serverID > 0, !isSystem, Self.quotableTypes.contains(type) else { return false }
+        if case .recalled = body { return false }
+        return true
+    }
     /// 系统提示（SYSTEM=1 / SYSTEM_COMPAT=1006 / 服务端下发）：如「对方回复或关注你之前，只能发送一条文字消息」
     var isSystem: Bool { type == 1 || type == 1006 || ext["a:is_server"] == "true" }
     /// 同官方 Message.visible：服务端禁用(status=1)、特殊消息(≥50000)不显示；s:visible / s:invisible 名单按自己 uid 判断
@@ -590,7 +599,21 @@ final class DYNativeIM {
         m.status = Int(f.int(12) ?? 0)
         m.ext = Self.map(f[9])
         m.clientID = m.ext["s:client_message_id"] ?? ""
+        if let ref = f.sub(18) { m.quote = Self.quote(ref) }
         return m
+    }
+
+    /// ReferenceInfo：2 hint（JSON：nickname / content）、4 被引用消息状态（3 撤回 / 4 删除）
+    static func quote(_ ref: DYPB.Fields) -> String {
+        let status = ref.int(4) ?? 0
+        if status == 3 { return "引用的消息已撤回" }
+        if status == 4 || status == 1 { return "引用的消息已删除" }
+        guard let hint = ref.string(2), let d = hint.data(using: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return "" }
+        let content = (o["content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = o["nickname"] as? String ?? ""
+        guard !content.isEmpty else { return name.isEmpty ? "" : name + "：[消息]" }
+        return name.isEmpty ? content : name + "：" + content
     }
 
     /// protobuf map<string,string>（每项是 {1: key, 2: value}）

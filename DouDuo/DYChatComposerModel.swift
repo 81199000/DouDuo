@@ -8,8 +8,12 @@ final class DYChatComposerModel: ObservableObject {
     @Published private(set) var working = false
     @Published private(set) var error: String?
     @Published var isEditing = false
+    /// 正在引用回复的消息（网页输入框已进入引用状态才有值）
+    @Published private(set) var replying: (id: String, label: String)?
+    /// 进入引用回复后请求弹出键盘
+    @Published private(set) var focusRequest = 0
     /// 网页输入框发送成功（输入框已清空）后回调：原生聊天先放一条「发送中」占位并加快轮询
-    var onSent: ((String) -> Void)?
+    var onSent: ((String, String) -> Void)?
     var onImageSent: (() -> Void)?
     var canSend: Bool { ready && !deliveryUncertain && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var height: CGFloat = 44
@@ -42,6 +46,7 @@ final class DYChatComposerModel: ObservableObject {
         acknowledgedText = ""
         ready = false
         error = nil
+        replying = nil
         selection = NSRange(location: 0, length: 0)
         emojiSelection = nil
         deliveryUncertain = false
@@ -58,6 +63,8 @@ final class DYChatComposerModel: ObservableObject {
         let revision = editRevision
         guard let snapshot = try? await DYChatComposerBridge.read(web, id: id, height: height, bottom: bottomInset),
               !Task.isCancelled, conversationID == id, editRevision == revision, !working else { return }
+        // 网页侧引用状态被清掉（发送完成、引用的消息被撤回/删除）时同步收起引用条
+        if let replying, snapshot.reply != replying.id { self.replying = nil }
         if !ready {
             let draft = drafts.removeValue(forKey: id)
             acknowledgedText = draft?.previous ?? snapshot.text
@@ -119,6 +126,29 @@ final class DYChatComposerModel: ObservableObject {
             error = "图片没发出去，请重试。"
             return false
         }
+    }
+
+    /// 引用某条消息回复：网页输入框确认进入引用状态后才显示引用条
+    func reply(to serverID: String, label: String) async {
+        guard ready, !working, let web, !serverID.isEmpty else { return }
+        let id = conversationID
+        let result = await DYChatComposerBridge.setReply(web, id: id, serverID: serverID)
+        DYLiveModel.log("DDCHAT reply set=\(result.rawValue)")
+        guard conversationID == id else { return }
+        switch result {
+        case .ok: replying = (serverID, label); error = nil; focusRequest += 1
+        case .missing: error = "这条消息暂时不能回复，请往下翻到较新的消息再试。"
+        case .unavailable: error = "暂时无法回复这条消息。"
+        case .conversationChanged: break
+        }
+    }
+
+    func cancelReply() {
+        guard replying != nil else { return }
+        replying = nil
+        guard let web else { return }
+        let id = conversationID
+        Task { _ = await DYChatComposerBridge.setReply(web, id: id, serverID: "") }
     }
 
     func insert(_ token: String) {
@@ -184,9 +214,10 @@ final class DYChatComposerModel: ObservableObject {
         let scope = accountScope
         let draft = text
         let previous = acknowledgedText
+        let quote = replying?.label ?? ""
         error = nil
         // 原生直发私信（imapi）：不经过网页输入框。只有「确定没发出去」才回落网页。
-        if action == .send, DYNative.imSendEnabled, id.hasPrefix("conversation:") {
+        if action == .send, DYNative.imSendEnabled, replying == nil, id.hasPrefix("conversation:") {
             let convID = String(id.dropFirst("conversation:".count))
             do {
                 _ = try await DYNativeIM.shared.sendText(draft, to: convID)
@@ -238,7 +269,10 @@ final class DYChatComposerModel: ObservableObject {
             if action == .send {
                 acknowledgedText = result.text
                 replaceLocalText(result.text)
-                if result.text.isEmpty { onSent?(draft) }
+                if result.text.isEmpty {
+                    replying = nil
+                    onSent?(draft, quote)
+                }
             }
         } catch {
             guard conversationID == id, self.web === web, accountScope == scope else { return }
