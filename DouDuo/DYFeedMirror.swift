@@ -62,7 +62,8 @@ enum DYFeedMirror {
     static func fetch(bridge: DouyinBridge, count: Int = 10) async throws -> (items: [DYAweme], hasMore: Bool) {
         let cursor = UserDefaults.standard.integer(forKey: cursorKey)
         guard let url = URL(string: "\(baseURL)/feed?cursor=\(cursor)&count=\(count)") else { throw DYError.bad("镜像地址无效") }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        // 中继没货时会等手机补货（最多 12 秒），超时要比它长
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 16)
         req.httpMethod = "GET"
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw DYError.blocked("镜像中继不可用") }
