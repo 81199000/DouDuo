@@ -24,6 +24,23 @@ struct DYChatComposer: View {
                     .glassEffect(.regular, in: .capsule)
                     .accessibilityIdentifier("douyin.messages.composer.error")
             }
+            if let replying = model.replying {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrowshape.turn.up.left").font(.caption).foregroundStyle(.secondary)
+                    Text(replying.label).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button { model.cancelReply() } label: {
+                        Image(systemName: "xmark.circle.fill").font(.body).foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("取消回复")
+                    .accessibilityIdentifier("douyin.messages.composer.reply.cancel")
+                }
+                .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 2)
+                .glassEffect(.regular, in: .capsule)
+                .accessibilityIdentifier("douyin.messages.composer.reply")
+            }
             if emojiOpen {
                 DYChatEmojiPanel(onInsert: model.insert, onDelete: model.deleteBackward)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -73,6 +90,7 @@ struct DYChatComposer: View {
         .animation(.easeOut(duration: 0.15), value: focused)
         .animation(.easeOut(duration: 0.2), value: emojiOpen)
         .onChange(of: active) { _, active in if !active { focused = false; emojiOpen = false } }
+        .onChange(of: model.focusRequest) { _, _ in if active { emojiOpen = false; focused = true } }
         .onChange(of: focused) { _, focused in
             model.isEditing = focused
             if focused { emojiOpen = false }

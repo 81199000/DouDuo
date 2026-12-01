@@ -130,12 +130,13 @@ final class DYNativeChatModel: ObservableObject {
     }
 
     /// 发送后先放一条本地消息占位（发送中），回执到了由 merge 替换
-    func appendLocal(_ text: String) {
+    func appendLocal(_ text: String, quote: String = "") {
         let content = (try? JSONSerialization.data(withJSONObject: ["aweType": 700, "text": text]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? ""
         var m = DYIMMessage(serverID: 0, type: 7, sender: selfUID, createdMS: UInt64(Date().timeIntervalSince1970 * 1000), content: content)
         m.clientID = "local-" + UUID().uuidString
         m.status = -1
+        m.quote = quote
         messages.append(m)
         revision += 1
     }
@@ -160,7 +161,7 @@ final class DYNativeChatModel: ObservableObject {
 /// 每个会话最近 60 条消息落盘：再次打开立刻有内容
 @MainActor
 enum DYNativeChatStore {
-    private struct Item: Codable { let s: UInt64; let t: Int; let u: UInt64; let c: UInt64; let b: String; let sec: String; let i: UInt64; let cid: String }
+    private struct Item: Codable { let s: UInt64; let t: Int; let u: UInt64; let c: UInt64; let b: String; let sec: String; let i: UInt64; let cid: String; var q: String? }
     private static func url(_ id: String) -> URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("native-chat", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -172,12 +173,12 @@ enum DYNativeChatStore {
         guard let d = try? Data(contentsOf: url(id)), let items = try? JSONDecoder().decode([Item].self, from: d) else { return [] }
         return items.map {
             var m = DYIMMessage(serverID: $0.s, type: $0.t, sender: $0.u, createdMS: $0.c, content: $0.b)
-            m.secSender = $0.sec; m.index = $0.i; m.clientID = $0.cid
+            m.secSender = $0.sec; m.index = $0.i; m.clientID = $0.cid; m.quote = $0.q ?? ""
             return m
         }
     }
     static func save(_ id: String, _ list: [DYIMMessage]) {
-        let items = list.filter { $0.serverID > 0 }.map { Item(s: $0.serverID, t: $0.type, u: $0.sender, c: $0.createdMS, b: $0.content, sec: $0.secSender, i: $0.index, cid: $0.clientID) }
+        let items = list.filter { $0.serverID > 0 }.map { Item(s: $0.serverID, t: $0.type, u: $0.sender, c: $0.createdMS, b: $0.content, sec: $0.secSender, i: $0.index, cid: $0.clientID, q: $0.quote.isEmpty ? nil : $0.quote) }
         if let d = try? JSONEncoder().encode(items) { try? d.write(to: url(id), options: .atomic) }
     }
 }
@@ -193,6 +194,8 @@ struct DYNativeChatView: View {
     /// 加密图片解密后的原图（点开看大图用）
     var onPhotoData: (UIImage) -> Void = { _ in }
     var onProfile: (() -> Void)?
+    /// 长按气泡选「回复」：引用这条消息回复（nil = 输入框未连上，不提供）
+    var onReply: ((DYIMMessage, String) -> Void)?
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
 
@@ -268,11 +271,40 @@ struct DYNativeChatView: View {
         } else {
             HStack(alignment: .top, spacing: 8) {
                 if mine { Spacer(minLength: 48) } else { avatar(for: m) }
-                content(m, mine: mine)
-                    .opacity(m.status == -1 ? 0.6 : 1)
+                VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+                    content(m, mine: mine)
+                        .contentShape(.contextMenuPreview, .rect(cornerRadius: 16))
+                        .contextMenu { bubbleMenu(m, mine: mine) }
+                    if !m.quote.isEmpty {
+                        Text(m.quote)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
+                            .accessibilityIdentifier("douyin.messages.chat.quote")
+                    }
+                }
+                .opacity(m.status == -1 ? 0.6 : 1)
                 if mine { avatarMine } else { Spacer(minLength: 48) }
             }
         }
+    }
+
+    @ViewBuilder
+    private func bubbleMenu(_ m: DYIMMessage, mine: Bool) -> some View {
+        if let onReply, m.quotable {
+            Button { onReply(m, quoteLabel(m, mine: mine)) } label: { Label("回复", systemImage: "arrowshape.turn.up.left") }
+                .accessibilityIdentifier("douyin.messages.chat.reply")
+        }
+        if case .text(let t) = m.body {
+            Button { UIPasteboard.general.string = t } label: { Label("复制", systemImage: "doc.on.doc") }
+        }
+    }
+
+    /// 输入框上方引用条的文字：「昵称：内容」
+    private func quoteLabel(_ m: DYIMMessage, mine: Bool) -> String {
+        let name = mine ? "我" : (model.users[String(m.sender)]?.name ?? row.name)
+        return name + "：" + m.preview
     }
 
     private func avatar(for m: DYIMMessage) -> some View {
@@ -304,7 +336,6 @@ struct DYNativeChatView: View {
             emojiStore.rich(t)
                 .font(.body)
                 .foregroundStyle(mine ? Color.white : Color.primary)
-                .textSelection(.enabled)
                 .padding(.horizontal, 12).padding(.vertical, 9)
                 .background(mine ? theme.accent.color(for: scheme) : Color(.secondarySystemBackground),
                             in: .rect(cornerRadius: 16))
