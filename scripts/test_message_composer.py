@@ -88,7 +88,7 @@ runner = r'''
 })().catch(e=>parent.postMessage({ok:false,error:e.stack},'*'));
 '''
 runner = runner.replace('HELPERS', raw('DYChatWebBridge.swift', 'helpersJS'))
-runner = runner.replace('COMPOSER', raw('DYChatComposerBridge.swift', 'imStoreJS') + raw('DYChatComposerBridge.swift', 'helpersJS'))
+runner = runner.replace('COMPOSER', raw('DYChatComposerBridge.swift', 'helpersJS'))
 runner = runner.replace('EDIT', raw('DYChatComposerBridge.swift', 'editJS'))
 runner = runner.replace('ACTION', raw('DYChatComposerBridge.swift', 'actionJS'))
 fixture = raw('DYMessageFixture.swift', 'html').replace('</body>', '<script>' + runner + '</script></body>')
