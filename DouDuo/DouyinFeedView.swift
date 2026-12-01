@@ -4071,8 +4071,14 @@ struct DYUpstreamVideoPage: View {
     @Environment(\.dyOfflineVideoPlayback) private var offlinePlayback
     private var usesOfflineFile: Bool { offlinePlayback?.inLibrary == true }
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     private var railWidth: CGFloat { hSize == .compact ? 50 : 54 }
     private var actionColumnWidth: CGFloat { 54 }
+    /// 右侧按钮列离底部的额外抬高：横屏矮屏只留一点，否则整列顶出屏幕上沿
+    private var actionsLift: CGFloat {
+        guard item.images.isEmpty else { return 0 }
+        return vSize == .compact ? 8 : 56
+    }
     private var chromeSidePadding: CGFloat { 12 }
     // Full-bleed ancestors may report zero safe-area insets. Read the app's
     // foreground key window as a fallback, never a guessed device/rail width.
@@ -4230,7 +4236,7 @@ struct DYUpstreamVideoPage: View {
                             opticalLeadingInset: theme.media.expandedRailOpticalInset))
                         .modifier(DYRailReservedNudge())
                         .offset(x: hSize == .compact ? -9 : 0)
-                        .padding(.bottom, item.images.isEmpty ? 56 : 0)
+                        .padding(.bottom, actionsLift)
                 }
                 .padding(.horizontal, chromeSidePadding)
                 .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 36 : 24))
@@ -4359,7 +4365,7 @@ struct DYUpstreamVideoPage: View {
                 actions(fg)
                     .fixedSize()
                     .modifier(DYRailReservedNudge(railEdge: edge))
-                    .padding(.bottom, item.images.isEmpty ? 56 : 0)
+                    .padding(.bottom, actionsLift)
             }
         }
         .padding(.horizontal, hSize == .compact ? 9 : 0)
