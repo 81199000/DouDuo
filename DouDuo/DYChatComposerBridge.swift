@@ -37,9 +37,11 @@ enum DYChatComposerBridge {
     /// 让网页输入框进入/退出「引用某条消息」状态：只调用官网私信 store 自己的 setReplayMessageServerId，
     /// 发送仍点官网发送按钮，由网页自己带上被引用消息。serverID 为空 = 取消引用。
     static func setReply(_ web: WKWebView, id: String, serverID: String) async -> ReplyResult {
-        let raw = try? await web.callAsyncJavaScript(imStoreJS + replyJS,
-            arguments: ["id": id, "serverId": serverID], contentWorld: .page)
-        return (raw as? String).flatMap(ReplyResult.init(rawValue:)) ?? .unavailable
+        let raw = (try? await web.callAsyncJavaScript(imStoreJS + replyJS,
+            arguments: ["id": id, "serverId": serverID], contentWorld: .page)) as? String ?? "unavailable|js"
+        let parts = raw.split(separator: "|", maxSplits: 1).map(String.init)
+        DYLiveModel.log("DDCHAT reply detail=\(parts.count > 1 ? parts[1] : "")")
+        return ReplyResult(rawValue: parts.first ?? "") ?? .unavailable
     }
 
     /// 找到官网私信 store（mobx 单例，含 setReplayMessageServerId / serverIdMessageMap）。模块号每次发版会变，按形状找；找不到就不提供引用。
@@ -72,20 +74,59 @@ enum DYChatComposerBridge {
       window.__ddIMStoreMissAt=Date.now();
       return null;
     };
+    /// 官网 IM SDK 封装类（静态方法 getMessgeByServerId），同样按形状找
+    const imSDK=()=>{
+      const cached=window.__ddIMSDKRef;
+      if(cached && typeof cached.getMessgeByServerId==='function') return cached;
+      try {
+        if(!window.__ddWebpackRuntime?.m) imStore();
+        const runtime=window.__ddWebpackRuntime;
+        if(!runtime?.m) return null;
+        for(const [key,factory] of Object.entries(runtime.m)) {
+          const source=String(factory);
+          if(!source.includes('static async getMessgeByServerId(')) continue;
+          for(const value of Object.values(runtime(key)||{})) {
+            if(value && typeof value.getMessgeByServerId==='function') {
+              window.__ddIMSDKRef=value;
+              return value;
+            }
+          }
+        }
+      } catch(_) {}
+      return null;
+    };
     """#
 
     static let replyJS = #"""
-    if(window.__ddNativeChatID!==id) return 'conversationChanged';
+    if(window.__ddNativeChatID!==id) return 'conversationChanged|';
     const store=imStore();
-    if(!store) return 'unavailable';
-    if(!serverId) { store.setReplayMessageServerId(); return 'ok'; }
-    if(!(store.serverIdMessageMap||{})[serverId]) return 'missing';
+    if(!store) return 'unavailable|store';
+    if(!serverId) { store.setReplayMessageServerId(); return 'ok|clear'; }
+    const map=store.serverIdMessageMap||{};
+    const keys=Object.keys(map);
+    let diag='map='+keys.length+' last='+(keys[keys.length-1]||'-')+' want='+serverId+' conv='+String(store.curConversationId||'-').slice(-6);
+    // 网页只缓存最近加载过的消息；不在缓存里时按官网自己的做法用 IM SDK 按 serverId 取回再放进缓存
+    if(!map[serverId]) {
+      const sdk=imSDK(), conv=store.curConversation;
+      diag+=' sdk='+!!sdk+' curConv='+!!conv;
+      if(sdk && conv) {
+        try {
+          const msg=await Promise.race([
+            sdk.getMessgeByServerId({conversation:conv,serverMessageId:serverId}),
+            new Promise(r=>setTimeout(()=>r(null),4000))
+          ]);
+          diag+=' fetched='+!!msg;
+          if(msg) store.serverIdMessageMap[serverId]=msg;
+        } catch(e) { diag+=' fetchErr'; }
+      }
+    }
+    if(!(store.serverIdMessageMap||{})[serverId]) return 'missing|'+diag;
     store.setReplayMessageServerId(serverId);
     for(let i=0;i<20;i++) {
-      if(String(store.replayMessageServerId)===serverId) return 'ok';
+      if(String(store.replayMessageServerId)===serverId) return 'ok|'+diag;
       await new Promise(r=>setTimeout(r,25));
     }
-    return 'unavailable';
+    return 'unavailable|'+diag+' notSet';
     """#
 
     enum ImageSendResult: String { case sent, sendUnconfirmed, uploadUnavailable, modalUnavailable, conversationChanged }
