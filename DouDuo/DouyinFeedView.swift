@@ -1834,6 +1834,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State private var myUser: DYUser?
     @State private var authorTarget: DYAweme.Author?
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @State private var showMessages = false
     /// 从模块菜单「我的」打开信息页时直接停在「我的」
     @State private var messagesStartOnMine = false
@@ -2514,7 +2515,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     /// The selector and current video actions share the same outer-column geometry.
     /// Empty and live pages reserve the same slots, so changing modules never moves the selector.
     private func rootActionRail(_ entry: DYFeedRailEntry?, selector: Bool) -> some View {
-        let groupHeight = 3 * CGFloat(50) + 44 + 3 * theme.media.actionItemSpacing + 16
+        // 横屏矮屏时按钮胶囊的行高、行距已收紧（见 DYRailCapsule），占位高度跟着算
+        let short = vSize == .compact
+        let groupHeight = 3 * CGFloat(short ? 46 : 50) + 44 + 3 * (short ? 4 : theme.media.actionItemSpacing) + (short ? 12 : 16)
         let railHeight = 50 + theme.media.actionGroupSpacing + groupHeight + theme.media.actionGroupSpacing + 50
         return DYAdaptiveActionRail { edge in
             // Read the current container's inset before expanding into the outer column.
@@ -2524,6 +2527,15 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 // Preserve the theme's optical inset so the circles align with system status glyphs.
                 let outerPadding = columnInset > 0 ? max(0, (columnInset - 54) / 2 + theme.media.expandedRailOpticalInset) : 12
                 GeometryReader { geometry in
+                    let railX = edge == .leading ? outerPadding : geometry.size.width - outerPadding - 54
+                    let railFrame = CGRect(x: railX, y: geometry.size.height - 92 - railHeight, width: 54, height: railHeight)
+                    let cameraDrop: CGFloat = {
+                        guard short, #available(iOS 27.1, *) else { return 0 }
+                        return DYReservedNudge.mirroredBottomDrop(
+                            geometry, rail: railFrame,
+                            screenSpan: -safeGeometry.safeAreaInsets.top...(geometry.size.height + safeGeometry.safeAreaInsets.bottom),
+                            maxDrop: 92)
+                    }()
                     // 长按加速时整列淡出（入口 + 按钮 + 进度环），和默认模式一致（issue #4）
                     DDBoostFade {
                         VStack(spacing: theme.media.actionGroupSpacing) {
@@ -2542,6 +2554,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     }
                     .frame(width: 54, height: railHeight, alignment: .top)
                     .modifier(DYRailReservedNudge(railEdge: edge, verticalSpace: (-max(0, geometry.size.height - railHeight - 92))...92))
+                    .offset(y: cameraDrop)
                     .padding(.horizontal, outerPadding)
                     .padding(.bottom, 92)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
