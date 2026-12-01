@@ -6,12 +6,13 @@ enum DYFeedMirror {
     static let enabledKey = "douyin_feed_mirror_v1"
     static let urlKey = "douyin_feed_mirror_url_v1"
     static let cursorKey = "douyin_feed_mirror_cursor_v1"
-    static let defaultURL = "http://192.168.10.107:8899"
+    static let defaultURL = "http://192.168.10.107:18899"
 
     static var enabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
     static var baseURL: String {
         let s = (UserDefaults.standard.string(forKey: urlKey) ?? "").trimmingCharacters(in: .whitespaces)
-        return s.isEmpty ? defaultURL : s
+        // 旧默认端口被局域网里别的服务占了，存过旧默认值的一律换成新默认
+        return s.isEmpty || s == "http://192.168.10.107:8899" ? defaultURL : s
     }
 
     private struct Page: Decodable {
