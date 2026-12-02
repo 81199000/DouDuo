@@ -77,7 +77,8 @@ enum DYPassportVerify {
     static func runDemoIfRequested() {
         guard let dec = ProcessInfo.processInfo.environment["DOUDUO_VERIFY_DEMO"], !dec.isEmpty else { return }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4))
+            let delay = Double(ProcessInfo.processInfo.environment["DOUDUO_VERIFY_DEMO_DELAY"] ?? "") ?? 4
+            try? await Task.sleep(for: .seconds(delay))
             let r = await run(decision: dec)
             let text: String
             switch r { case .passed: text = "passed"; case .cancelled: text = "cancelled"; case .failed(let w): text = "failed:" + w }
