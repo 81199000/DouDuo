@@ -3498,6 +3498,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 DYLiveModel.log("DDSWIPECOST focus=\(Int((t1-t0)*1000))ms save=\(Int((t2-t1)*1000))ms watch=\(Int((t3-t2)*1000))ms n=\(feed.items.count)")
             }
         }
+        // 侧栏作者主页与视频并排时，划到下一条视频要换成新视频作者的主页
+        .onChange(of: commentAweme?.id) { _, _ in followAuthorPane() }
         // 开 App 时推荐没拉到（签名还没好 / 网络抖一下）：签名一就绪立刻补拉，之后每 2 秒检查一次（补拉本身 3 秒节流）
         .onReceive(bridge.$signReady) { ok in if ok { refillIfStuck(reason: "sign") } }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in refillIfStuck(reason: "timer") }
@@ -3793,6 +3795,14 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     private func openCurrentAuthor() {
         guard tab == .recommend, let author = current?.author else { return }
         showComments = false
+        authorTarget = author
+    }
+
+    /// 并排显示的作者主页跟随当前视频；作品全屏打开时不动，免得把作品页一起换掉
+    private func followAuthorPane() {
+        guard supportsSidePanel, !authorWorkOpen, let shown = authorTarget,
+              let author = commentAweme?.author, author.id != shown.id else { return }
+        DYLiveModel.log("DDAUTHOR pane follow from=\(shown.id.suffix(6)) to=\(author.id.suffix(6))")
         authorTarget = author
     }
 
