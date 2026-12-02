@@ -82,12 +82,44 @@ final class DYFeedLiveWarm {
     func update(current: DYAweme?, next: DYAweme?) {
         if Self.plain {
             prefetchStats(next: next)
+            // 看视频时不连下一间直播，只记住它；手指开始往它那边划才连（见 intent）
+            if let w = warm, w.roomID == current?.live?.roomID { armed = nil; return }
+            armed = next?.live != nil ? next : nil
+            // 正在往这间划（列表中途刷新也会走到这里）：别断，交给时限或回弹去收
+            if let w = warm, w.roomID == next?.live?.roomID { return }
+            release(reason: "moved")
             return
         }
         if let w = warm, w.roomID == current?.live?.roomID { return }
         guard let next, let live = next.live, Self.allowed else { release(reason: "next-not-live"); return }
         if warm?.roomID == live.roomID { return }
         release(reason: "switch")
+        begin(live, cap: Self.maxWarm)
+    }
+
+    /// 下一条是直播时记住它，手指往它那边划才开始连
+    private var armed: DYAweme?
+    /// 划动意图连上后，这么久还没划过去就断开（弹回 / 犹豫）
+    static let intentWarm: TimeInterval = 3
+
+    /// 手指刚开始往下一条划：下一条正好是记住的直播，就趁划动这段时间先连上。
+    /// 松手停住时页面直接接过去；没划过去（弹回）就断开，只花了这零点几秒的流量。
+    func intent(to id: String) {
+        guard Self.plain, let a = armed, a.id == id, let live = a.live, warm?.roomID != live.roomID,
+              DYFeedExtras.liveEnabled, !DYStream.saving,
+              VLCPlayerCensus.releaseBacklog < 2, !DYThreadGuard.pressured else { return }
+        release(reason: "switch")
+        begin(live, cap: Self.intentWarm)
+        DYLiveModel.log("DDLIVEWARM intent room=\(live.roomID.suffix(6))")
+    }
+
+    /// 划动回弹：连了但没划过去，立刻断开
+    func intentCancelled() {
+        guard Self.plain, warm != nil else { return }
+        release(reason: "bounce")
+    }
+
+    private func begin(_ live: DYAweme.FeedLive, cap limit: TimeInterval) {
         let sources = live.room.liveStreams
         guard let s = sources.first, let window = Self.window else { return }
         let c = VLCPlayerController()
@@ -123,7 +155,7 @@ final class DYFeedLiveWarm {
         }
         cap?.cancel()
         cap = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(Self.maxWarm))
+            try? await Task.sleep(for: .seconds(limit))
             guard !Task.isCancelled else { return }
             self?.release(reason: "cap")
         }

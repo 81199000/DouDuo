@@ -226,11 +226,18 @@ struct DYFeedLivePage: View {
             shownAt = CACurrentMediaTime()
             // 预热时是音量 0、没静音：直接把音量拉回来，声音立刻有（不走取消静音，那会重启音频输出）
             // 只有拿到出声权（分页器已提交到这一页）才拉音量；预热可以提前，出声不行
-            let token = muted ? nil : DDAudioFloor.token(item.id)
-            h.controller.outputMuted = token == nil
-            if token == nil { h.controller.mediaPlayer.audio?.isMuted = true }
-            h.controller.mediaPlayer.audio?.volume = token == nil ? 0 : 100
-            if let token { noteGranted(h.controller, token: token) }
+            if DYFeedLiveWarm.plain {
+                // 划动时才连的那一路：已经停在这一页了，按静音设置直接出声
+                h.controller.outputMuted = muted
+                h.controller.mediaPlayer.audio?.isMuted = muted
+                h.controller.mediaPlayer.audio?.volume = muted ? 0 : 100
+            } else {
+                let token = muted ? nil : DDAudioFloor.token(item.id)
+                h.controller.outputMuted = token == nil
+                if token == nil { h.controller.mediaPlayer.audio?.isMuted = true }
+                h.controller.mediaPlayer.audio?.volume = token == nil ? 0 : 100
+                if let token { noteGranted(h.controller, token: token) }
+            }
             h.controller.onError = {
                 Task { @MainActor in
                     // 预热那一路断了：丢掉它，走现连
