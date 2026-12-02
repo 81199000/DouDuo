@@ -13,7 +13,6 @@ final class DYFeedLiveWarm {
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 DYFeedLiveWarm.shared.release(reason: "background")
-                DYFeedLiveWarm.shared.stopProbe(reason: "background")
             }
         }
     }
@@ -70,81 +69,10 @@ final class DYFeedLiveWarm {
     }
 
 
-    private(set) var frames: [String: UIImage] = [:]
-    private var frameAt: [String: Date] = [:]
-    private var probe: (roomID: String, controller: VLCPlayerController, view: VLCPlayerUIView, task: Task<Void, Never>)?
-    static let frameFresh: TimeInterval = 20
-    static let frameShow: TimeInterval = 90
-
-    func frame(for roomID: String) -> UIImage? {
-        guard let at = frameAt[roomID], Date().timeIntervalSince(at) < Self.frameShow else { return nil }
-        return frames[roomID]
-    }
-
-    func captureFrame(next: DYAweme?) {
+    /// 下一条是直播：先把在线人数等统计拉好，划到时直接显示
+    func prefetchStats(next: DYAweme?) {
         if let rid = next?.live?.webRid, !rid.isEmpty, DYLiveEnterClient.cachedStats(webRid: rid) == nil {
             Task { _ = await DYLiveEnterClient.stats(webRid: rid) }
-        }
-        guard let live = next?.live, DYFeedExtras.liveEnabled, !DYStream.saving,
-              VLCPlayerCensus.releaseBacklog < 2, !DYThreadGuard.pressured else { return }
-        if let at = frameAt[live.roomID], Date().timeIntervalSince(at) < Self.frameFresh { return }
-        if probe?.roomID == live.roomID { return }
-        stopProbe(reason: "switch")
-        guard let s = live.room.liveStreams.first, let window = Self.window else { return }
-        let c = VLCPlayerController()
-        c.outputMuted = true
-        let v = VLCPlayerUIView(frame: window.bounds)
-        v.controller = c
-        v.backgroundColor = .clear
-        v.isUserInteractionEnabled = false
-        v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        window.insertSubview(v, at: 0)
-        c.boundSurface = v
-        c.mediaPlayer.drawable = v
-        c.play(url: s.url, headers: DYMedia.liveHeaders, cachingMs: s.cacheMS)
-        c.mediaPlayer.audio?.isMuted = true
-        let roomID = live.roomID
-        let t0 = CACurrentMediaTime()
-        let task = Task { @MainActor [weak self] in
-            while !Task.isCancelled, CACurrentMediaTime() - t0 < 5 {
-                if c.mediaPlayer.hasVideoOut, c.videoSize.width > 0, c.current > 0 { break }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            guard !Task.isCancelled, let self, self.probe?.controller === c else { return }
-            let image = c.mediaPlayer.hasVideoOut && c.videoSize.width > 0 ? await Self.snapshot(c) : nil
-            guard self.probe?.controller === c else { return }
-            if let image {
-                self.frames[roomID] = image
-                self.frameAt[roomID] = Date()
-                while self.frameAt.count > 8, let oldest = self.frameAt.min(by: { $0.value < $1.value })?.key {
-                    self.frameAt[oldest] = nil; self.frames[oldest] = nil
-                }
-            }
-            DYLiveModel.log("DDFEEDLIVE frame room=\(roomID.suffix(6)) ok=\(image != nil ? 1 : 0) after=\(Int((CACurrentMediaTime() - t0) * 1000))ms")
-            self.stopProbe(reason: image == nil ? "miss" : "done")
-        }
-        probe = (roomID, c, v, task)
-    }
-
-    func stopProbe(reason: String) {
-        guard let p = probe else { return }
-        probe = nil
-        p.task.cancel()
-        Self.dispose(Handle(roomID: p.roomID, controller: p.controller, view: p.view))
-    }
-
-    private static let snapshotQueue = DispatchQueue(label: "douduo.feed.live.frame", qos: .userInitiated)
-    private static func snapshot(_ c: VLCPlayerController) async -> UIImage? {
-        guard let mp = c.mediaPlayer else { return nil }
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("dd-feed-live-\(UUID().uuidString).png").path
-        return await withCheckedContinuation { (cont: CheckedContinuation<UIImage?, Never>) in
-            snapshotQueue.async {
-                var reason: NSString?
-                let ok = DDTryObjC({ mp.saveVideoSnapshot(at: path, withWidth: 720, andHeight: 0) }, &reason)
-                let image = ok ? (try? Data(contentsOf: URL(fileURLWithPath: path))).flatMap(UIImage.init(data:)).map { $0.preparingForDisplay() ?? $0 } : nil
-                try? FileManager.default.removeItem(atPath: path)
-                cont.resume(returning: image)
-            }
         }
     }
 
@@ -153,8 +81,7 @@ final class DYFeedLiveWarm {
     /// 上一版在这里把它停了，导致一次都没接上。
     func update(current: DYAweme?, next: DYAweme?) {
         if Self.plain {
-            if let id = current?.live?.roomID, probe?.roomID == id { stopProbe(reason: "current") }
-            captureFrame(next: next)
+            prefetchStats(next: next)
             return
         }
         if let w = warm, w.roomID == current?.live?.roomID { return }
