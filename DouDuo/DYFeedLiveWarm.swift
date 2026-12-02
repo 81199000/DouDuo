@@ -106,6 +106,7 @@ final class DYFeedLiveWarm {
     /// 松手停住时页面直接接过去；没划过去（弹回）就断开，只花了这零点几秒的流量。
     func intent(to id: String) {
         guard Self.plain, let a = armed, a.id == id, let live = a.live, warm?.roomID != live.roomID,
+              !DYLiveEnterClient.isEnded(webRid: live.webRid),
               DYFeedExtras.liveEnabled, !DYStream.saving,
               VLCPlayerCensus.releaseBacklog < 2, !DYThreadGuard.pressured else { return }
         release(reason: "switch")

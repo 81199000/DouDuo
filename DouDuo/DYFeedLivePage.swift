@@ -29,12 +29,16 @@ struct DYFeedLivePage: View {
     let isCurrent: Bool
     let insets: EdgeInsets
     let onEnter: (DYLiveRoom) -> Void
+    /// 划到时主播已经下播：由列表提示「直播间已关闭」、切到下一条并删掉这张卡
+    var onEnded: () -> Void = {}
     @StateObject private var holder = DYFeedLivePlayerHolder()
     private var player: VLCPlayerController { holder.player }
     @State private var playingSource: DYLiveStream?
     @State private var started = false
     @State private var sourceIndex = 0
     @State private var failed = false
+    /// 主播已经下播：不再连，交给列表删卡
+    @State private var ended = false
     /// 变成当前条的时刻：记「视频划到直播 → 直播出画」等了多久（DDFEEDLIVE firstframe）
     @State private var shownAt: CFTimeInterval = 0
     /// 从预热拿来的那一路（有值时用它，不用自己的 player）
@@ -78,18 +82,22 @@ struct DYFeedLivePage: View {
                 }
                 .id(warm?.roomID ?? "cold")
             }
-            if isCurrent, room.isAudioOnly { DYLiveAudioOnlyCover(room: room) }
+            if isCurrent, room.isAudioOnly, !ended { DYLiveAudioOnlyCover(room: room) }
             // 同抖音 App：「点击进入直播间」放在下方居中、紧挨左下信息上面，不挡画面中间
             VStack(spacing: 14) {
                 Spacer()
-                enterButton
-                    .frame(maxWidth: .infinity)
+                if !ended {
+                    enterButton
+                        .frame(maxWidth: .infinity)
+                }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("直播中")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(fg)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(theme.status.danger.color(for: scheme)))
+                    if !ended {
+                        Text("直播中")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(fg)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 3).fill(theme.status.danger.color(for: scheme)))
+                    }
                     // 同普通视频左下角：@博主名 + 标题（两行），字号 / 颜色跟视频页一致
                     Text("@" + live.owner).font(.headline.weight(.bold)).foregroundStyle(fg).lineLimit(1)
                     Text(live.title.isEmpty ? "\(live.owner) 正在直播" : live.title)
@@ -107,7 +115,7 @@ struct DYFeedLivePage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .contentShape(Rectangle())
-        .onTapGesture { enter() }
+        .onTapGesture { if !ended { enter() } }
         .ignoresSafeArea()
         .onAppear { if isCurrent { start() } }
         .onChange(of: isCurrent) { _, cur in cur ? start() : stop() }
@@ -161,6 +169,7 @@ struct DYFeedLivePage: View {
             guard isCurrent, !live.webRid.isEmpty else { return }
             if let c = DYLiveEnterClient.cachedStats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers; liveTotal = c.total; return }
             if let c = await DYLiveEnterClient.stats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers; liveTotal = c.total }
+            else if isCurrent, DYLiveEnterClient.isEnded(webRid: live.webRid) { markEnded() }
         }
         .accessibilityIdentifier("douyin.feed.live")
     }
@@ -217,7 +226,25 @@ struct DYFeedLivePage: View {
         DYFeedLiveWarm.shared.handOff(.init(roomID: live.roomID, source: source, controller: c, view: view))
     }
 
+    /// 主播已下播：停掉正在连的那一路，不再重连
+    private func markEnded() {
+        guard !ended else { return }
+        ended = true
+        DYLiveModel.log("DDFEEDLIVE ended room=\(live.roomID.suffix(6))")
+        stop()
+        holder.detach()
+        if isCurrent { Task { @MainActor in onEnded() } }
+    }
+
     private func start() {
+        if DYLiveEnterClient.isEnded(webRid: live.webRid) {
+            if let w = DYFeedLiveWarm.shared.take(live.roomID) { DYFeedLiveWarm.dispose(w) }
+            ended = true
+            DYLiveModel.log("DDFEEDLIVE ended room=\(live.roomID.suffix(6)) skip=1")
+            // 不在视图刷新途中改列表
+            Task { @MainActor in onEnded() }
+            return
+        }
         if warm == nil, let h = DYFeedLiveWarm.shared.take(live.roomID) {
             warm = h
             playingSource = live.room.liveStreams.first
@@ -293,6 +320,7 @@ struct DYFeedLivePage: View {
             }
             guard !Task.isCancelled, let c, started, isCurrent, warm == nil, c === player,
                   c.videoSize.width <= 0, stallRetries < 2 else { return }
+            if DYLiveEnterClient.isEnded(webRid: live.webRid) { markEnded(); return }
             stallRetries += 1
             DYLiveModel.log("DDFEEDLIVE stall-rebuild room=\(live.roomID.suffix(6)) state=\(c.mediaPlayer.state.rawValue) try=\(stallRetries)")
             stop()
