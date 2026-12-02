@@ -2814,7 +2814,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     if let live = item.live {
                         DYFeedLivePage(item: item, live: live,
                                        isCurrent: isCurrentItem && web == nil && tab == .recommend && !overlayOpen && !showSettings,
-                                       insets: insets, onEnter: { enterFeedLive($0) })
+                                       insets: insets, onEnter: { enterFeedLive($0) },
+                                       onEnded: { dropEndedLive(item.id) })
                     } else {
                         page(for: item, isCurrentItem: isCurrentItem)
                     }
@@ -4038,7 +4039,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                     if let live = item.live {
                         DYFeedLivePage(item: item, live: live,
                                        isCurrent: audible && isCurrentItem && web == nil && !overlayOpen && !showSettings,
-                                       insets: insets, onEnter: { enterFeedLive($0) })
+                                       insets: insets, onEnter: { enterFeedLive($0) },
+                                       onEnded: { dropEndedLive(item.id) })
                     } else {
                         page(for: item, isCurrentItem: isCurrentItem, audible: audible, interactive: interactive)
                     }

@@ -51,6 +51,9 @@ enum DYLiveEnterClient {
     }()
 
     private static var statsCache: [String: (like: Int?, viewers: String?, total: String?)] = [:]
+    /// 进房接口说已经下播的房间（推荐列表是早先拉的，划到时主播可能已经下播）
+    private static var endedRooms = Set<String>()
+    static func isEnded(webRid: String) -> Bool { !webRid.isEmpty && endedRooms.contains(webRid) }
     static func cachedStats(webRid: String) -> (like: Int?, viewers: String?, total: String?)? { statsCache[webRid] }
     static func stats(webRid: String) async -> (like: Int?, viewers: String?, total: String?)? {
         if let c = statsCache[webRid] { return c }
@@ -81,7 +84,9 @@ enum DYLiveEnterClient {
             guard let (data, resp) = try? await session.data(for: r) else { return nil }
             let http = (resp as? HTTPURLResponse)?.statusCode ?? -1
             if let s = DYLiveEnterStreams.parse(data) { return s }
-            DYLiveModel.log("DDLIVE_H264 why=enter-miss http=\(http) bytes=\(data.count) attempt=\(attempt)")
+            let status = DYLiveEnterStreams.roomStatus(data)
+            if status == 4 { endedRooms.insert(webRid) }
+            DYLiveModel.log("DDLIVE_H264 why=enter-miss http=\(http) bytes=\(data.count) attempt=\(attempt) status=\(status.map(String.init) ?? "-")")
             // 空包多半是这个 ttwid 被限了：换一个再试一次；有内容但不是在播的房间就不用再试
             if !data.isEmpty { return nil }
         }
