@@ -520,6 +520,18 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         return false
     }
 
+    /// 写请求被拒（403）后重开签名页一次，等挂钩装好再放行；原生登录的会话不经过签名页，直接放行。
+    func rearmWritePage() async -> Bool {
+        if await MainActor.run(body: { DYNativeTicket.hasTicket }) { return true }
+        ready = false
+        markSignPending()
+        web.load(URLRequest(url: startURL))
+        await waitReady()
+        let ok = await waitWriteHooks(seconds: 8)
+        DYLiveModel.log("DDSEND rearm-after-403 ok=\(ok)")
+        return ok
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let s = action.request.url?.scheme?.lowercased() ?? ""
