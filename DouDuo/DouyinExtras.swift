@@ -1342,8 +1342,37 @@ final class DYListPlayback {
     init(items: [DYAweme], start: Int) {
         self.items = items
         currentID = items.indices.contains(start) ? items[start].id : items.first?.id
-        liked = Set(items.filter { $0.userDigged == 1 }.map(\.id))
+        var initialLiked = Set(items.filter { $0.userDigged == 1 }.map(\.id))
+        for (id, value) in DYLikeSyncCenter.shared.overrides {
+            if value { initialLiked.insert(id) } else { initialLiked.remove(id) }
+        }
+        liked = initialLiked
         collected = Set(items.filter { $0.isCollect == 1 }.map(\.id))
+    }
+
+    func mergeIncoming(_ incoming: [DYAweme], prepend: Bool) {
+        let seen = Set(items.map(\.id))
+        let fresh = incoming.filter { !seen.contains($0.id) }
+        guard !fresh.isEmpty else { return }
+        for item in fresh {
+            if DYLikeSyncCenter.shared.overrides[item.id] ?? (item.userDigged == 1) {
+                liked.insert(item.id)
+            }
+            if item.isCollect == 1 { collected.insert(item.id) }
+        }
+        if prepend {
+            items.insert(contentsOf: fresh, at: 0)
+        } else {
+            items.append(contentsOf: fresh)
+        }
+    }
+
+    func applyExternalLikeChange(_ change: DYLikeChange?) {
+        guard let change else { return }
+        if change.liked { liked.insert(change.id) } else { liked.remove(change.id) }
+        if let index = items.firstIndex(where: { $0.id == change.id }) {
+            items[index].userDigged = change.liked ? 1 : 0
+        }
     }
 
     func restoreOfflineCheckpoint(_ checkpoint: DYOfflineVideoStore.PlaybackCheckpoint) {
@@ -1498,8 +1527,7 @@ struct DYListPlayer: View {
                 playback.loadingMore = true
                 Task {
                     let more = await loadMore()
-                    let seen = Set(playback.items.map(\.id))
-                    playback.items.append(contentsOf: more.filter { !seen.contains($0.id) })
+                    playback.mergeIncoming(more, prepend: false)
                     playback.loadingMore = false
                 }
             }
@@ -1509,6 +1537,9 @@ struct DYListPlayer: View {
                 preloader.update(playback.items, current: i)
                 loadOlderIfNeeded(around: i)
             }
+        }
+        .onReceive(DYLikeSyncCenter.shared.$lastChange) { change in
+            playback.applyExternalLikeChange(change)
         }
         .onDisappear {
             scrollEndTask?.cancel()
@@ -1630,8 +1661,7 @@ struct DYListPlayer: View {
         playback.loadingOlder = true
         Task {
             let older = await loadOlder()
-            let seen = Set(playback.items.map(\.id))
-            playback.items.insert(contentsOf: older.filter { !seen.contains($0.id) }, at: 0)
+            playback.mergeIncoming(older, prepend: true)
             playback.loadingOlder = false
         }
     }
@@ -1648,8 +1678,7 @@ struct DYListPlayer: View {
         playback.loadingMore = true
         Task {
             let more = await loadMore()
-            let seen = Set(playback.items.map(\.id))
-            playback.items.append(contentsOf: more.filter { !seen.contains($0.id) })
+            playback.mergeIncoming(more, prepend: false)
             playback.loadingMore = false
             if let j = playback.items.firstIndex(where: { $0.id == id }), j + 1 < playback.items.count {
                 advance(from: id, to: playback.items[j + 1].id)
@@ -1666,12 +1695,30 @@ struct DYListPlayer: View {
         guard requireConnection() else { return }
         let has = playback.liked.contains(id), want = force ?? !has
         guard want != has else { return }
+        let index = playback.items.firstIndex(where: { $0.id == id })
+        let item = index.map { playback.items[$0] }
+        let previousDigged = item?.userDigged
         if want { playback.liked.insert(id) } else { playback.liked.remove(id) }
-        Task {
-            let r = try? await bridge.digg(id, like: want)
-            if case .ok = r { return }
+        if let index { playback.items[index].userDigged = want ? 1 : 0 }
+        func revert(_ message: String) {
             if want { playback.liked.remove(id) } else { playback.liked.insert(id) }
-            show(r.map { if case .notLoggedIn = $0 { return "抖音未登录" } else { return "点赞失败" } } ?? "点赞失败")
+            if let i = playback.items.firstIndex(where: { $0.id == id }) { playback.items[i].userDigged = previousDigged }
+            show(message)
+        }
+        Task {
+            do {
+                switch try await bridge.digg(id, like: want, itemType: item?.diggItemType ?? 0) {
+                case .ok:
+                    let latest = playback.items.first(where: { $0.id == id }) ?? item
+                    DYLikeSyncCenter.shared.record(id: id, item: latest, liked: want)
+                case .notLoggedIn:
+                    revert("抖音未登录：菜单 → 网页版 / 登录")
+                case .failed(let why):
+                    revert("点赞失败：\(why)")
+                }
+            } catch {
+                revert("点赞失败：\(error.localizedDescription)")
+            }
         }
     }
 
@@ -1691,33 +1738,250 @@ struct DYListPlayer: View {
     }
 }
 
+// MARK: - 全局喜欢同步状态与缓存协调
+
+// BEGIN DYLikeSync
+protocol DYLikeSyncItem {
+    var id: String { get }
+    var userDigged: Int? { get set }
+}
+
+/// 跨页面点赞状态机：维护会话内红心覆盖、乐观置顶队列与取消喜欢抑制窗口（TTL 45s）。
+struct DYLikeSyncState<Item: DYLikeSyncItem> {
+    typealias Page = (items: [Item], cursor: String, hasMore: Bool)
+
+    private(set) var overrides: [String: Bool] = [:]
+    private(set) var pendingAddOrder: [String] = []
+    private(set) var pendingAdds: [String: (item: Item, at: Date)] = [:]
+    private(set) var pendingRemovals: [String: Date] = [:]
+    private(set) var needsLikePageSync = false
+    let pendingTTL: TimeInterval
+
+    init(pendingTTL: TimeInterval = 45) {
+        self.pendingTTL = pendingTTL
+    }
+
+    mutating func reset() {
+        overrides.removeAll()
+        pendingAddOrder.removeAll()
+        pendingAdds.removeAll()
+        pendingRemovals.removeAll()
+        needsLikePageSync = false
+    }
+
+    mutating func record(id: String, item: Item?, liked: Bool, now: Date = Date()) {
+        overrides[id] = liked
+        if liked {
+            pendingRemovals.removeValue(forKey: id)
+            if var likedItem = item {
+                likedItem.userDigged = 1
+                pendingAddOrder.removeAll { $0 == id }
+                pendingAddOrder.insert(id, at: 0)
+                pendingAdds[id] = (likedItem, now)
+            }
+            needsLikePageSync = true
+        } else {
+            pendingAddOrder.removeAll { $0 == id }
+            pendingAdds.removeValue(forKey: id)
+            pendingRemovals[id] = now
+        }
+    }
+
+    mutating func pruneExpired(now: Date = Date()) {
+        let expiredAdds = Set(pendingAdds.compactMap { now.timeIntervalSince($0.value.at) > pendingTTL ? $0.key : nil })
+        if !expiredAdds.isEmpty {
+            pendingAddOrder.removeAll { expiredAdds.contains($0) }
+            for id in expiredAdds { pendingAdds.removeValue(forKey: id) }
+        }
+        for (id, at) in pendingRemovals where now.timeIntervalSince(at) > pendingTTL {
+            pendingRemovals.removeValue(forKey: id)
+        }
+    }
+
+    func activePendingAdds(now: Date = Date()) -> [Item] {
+        pendingAddOrder.compactMap { id in
+            guard let entry = pendingAdds[id], now.timeIntervalSince(entry.at) <= pendingTTL else { return nil }
+            return entry.item
+        }
+    }
+
+    func isRemoved(_ id: String, now: Date = Date()) -> Bool {
+        pendingRemovals[id].map { now.timeIntervalSince($0) <= pendingTTL } ?? false
+    }
+
+    mutating func project(items: [Item], now: Date = Date()) -> [Item] {
+        pruneExpired(now: now)
+        let adds = activePendingAdds(now: now)
+        let addIDs = Set(adds.map(\.id))
+        var result = adds
+        result.reserveCapacity(adds.count + items.count)
+        for var item in items where !isRemoved(item.id, now: now) && !addIDs.contains(item.id) {
+            item.userDigged = 1
+            result.append(item)
+        }
+        return result
+    }
+
+    mutating func filterPageItems(_ items: [Item], now: Date = Date()) -> [Item] {
+        pruneExpired(now: now)
+        let addIDs = Set(activePendingAdds(now: now).map(\.id))
+        return items.compactMap { item in
+            guard !isRemoved(item.id, now: now), !addIDs.contains(item.id) else { return nil }
+            var copy = item
+            copy.userDigged = 1
+            return copy
+        }
+    }
+
+    /// explicit = true 时以服务端第 0 页为准并清空待确认队列；false 时保留 TTL 内的乐观项。
+    mutating func reconcileFirstPage(server: Page, existing: Page, explicit: Bool, now: Date = Date()) -> Page {
+        needsLikePageSync = false
+        if explicit {
+            pendingAddOrder.removeAll()
+            pendingAdds.removeAll()
+            pendingRemovals.removeAll()
+            let confirmed = server.items.map { item -> Item in
+                var copy = item
+                copy.userDigged = 1
+                return copy
+            }
+            return (confirmed, server.cursor, server.hasMore)
+        }
+
+        pruneExpired(now: now)
+        for item in server.items where pendingAdds[item.id] != nil {
+            pendingAdds.removeValue(forKey: item.id)
+            pendingAddOrder.removeAll { $0 == item.id }
+        }
+
+        let remainingAdds = activePendingAdds(now: now)
+        let remainingAddIDs = Set(remainingAdds.map(\.id))
+        var mergedHead = remainingAdds
+        for var item in server.items where !isRemoved(item.id, now: now) && !remainingAddIDs.contains(item.id) {
+            item.userDigged = 1
+            mergedHead.append(item)
+        }
+
+        // 已翻过后续分页时保留尾部条目与游标，不丢阅读进度。
+        let keepTail = existing.cursor != "0"
+            && existing.cursor != server.cursor
+            && !server.items.isEmpty
+            && existing.items.count > server.items.count + remainingAddIDs.count
+        if keepTail {
+            var seen = Set(mergedHead.map(\.id))
+            var combined = mergedHead
+            for var item in existing.items.dropFirst(min(existing.items.count, server.items.count)) {
+                guard !isRemoved(item.id, now: now), seen.insert(item.id).inserted else { continue }
+                item.userDigged = 1
+                combined.append(item)
+            }
+            return (combined, existing.cursor, existing.hasMore)
+        }
+
+        return (mergedHead, server.cursor, server.hasMore)
+    }
+}
+// END DYLikeSync
+
+extension DYAweme: DYLikeSyncItem {}
+
+extension EnvironmentValues {
+    @Entry var dyMineVisible = true
+}
+
+struct DYLikeChange {
+    let id: String
+    let liked: Bool
+}
+
+@MainActor
+final class DYLikeSyncCenter: ObservableObject {
+    static let shared = DYLikeSyncCenter()
+
+    @Published private(set) var lastChange: DYLikeChange?
+    private(set) var state = DYLikeSyncState<DYAweme>()
+    private(set) var lastSyncedAt: Date?
+
+    var overrides: [String: Bool] { state.overrides }
+    var hasPendingAdds: Bool { !state.activePendingAdds().isEmpty }
+
+    func record(id: String, item: DYAweme?, liked: Bool) {
+        state.record(id: id, item: item, liked: liked)
+        lastChange = DYLikeChange(id: id, liked: liked)
+        DYLiveModel.log("DDLIKESYNC record id=\(id) liked=\(liked) pendingAdds=\(state.activePendingAdds().count)")
+    }
+
+    func project(items: [DYAweme]) -> [DYAweme] {
+        state.project(items: items)
+    }
+
+    func filterPageItems(_ items: [DYAweme]) -> [DYAweme] {
+        state.filterPageItems(items)
+    }
+
+    func reconcileFirstPage(
+        server: DYPagedModel.PagePayload,
+        existing: DYPagedModel.PagePayload,
+        explicit: Bool
+    ) -> DYPagedModel.PagePayload {
+        lastSyncedAt = Date()
+        return state.reconcileFirstPage(server: server, existing: existing, explicit: explicit)
+    }
+
+    func reset(reason: String) {
+        guard !state.overrides.isEmpty || !state.pendingAdds.isEmpty || !state.pendingRemovals.isEmpty
+                || state.needsLikePageSync || lastChange != nil else { return }
+        state.reset()
+        lastSyncedAt = nil
+        lastChange = nil
+        DYLiveModel.log("DDLIKESYNC reset reason=\(reason)")
+    }
+}
+
 // MARK: - 通用分页列表模型
 
 @MainActor
 final class DYPagedModel: ObservableObject {
+    typealias PagePayload = (items: [DYAweme], cursor: String, hasMore: Bool)
     @Published var items: [DYAweme] = []
     @Published var loading = false
     @Published var error: String?
     @Published var hasMore = true
+    private(set) var hasLoadedFirstPage = false
     private var cursor = "0"
-    private let fetch: (String) async throws -> (items: [DYAweme], cursor: String, hasMore: Bool)
+    private let fetch: (String) async throws -> PagePayload
+    private let reconcile: ((_ reqCursor: String, _ server: PagePayload, _ existing: PagePayload, _ explicit: Bool) -> PagePayload)?
 
-    init(fetch: @escaping (String) async throws -> (items: [DYAweme], cursor: String, hasMore: Bool)) {
+    init(
+        fetch: @escaping (String) async throws -> PagePayload,
+        reconcile: ((_ reqCursor: String, _ server: PagePayload, _ existing: PagePayload, _ explicit: Bool) -> PagePayload)? = nil
+    ) {
         self.fetch = fetch
+        self.reconcile = reconcile
     }
 
-    func reset() { items = []; cursor = "0"; hasMore = true; error = nil }
+    func reset() { items = []; cursor = "0"; hasMore = true; error = nil; hasLoadedFirstPage = false }
 
     /// 下拉刷新：重新拉第一页。拉到了才替换（旧内容先留着，失败也不清空页面）
-    func refresh() async {
+    func refresh(explicit: Bool = true) async {
         while loading { try? await Task.sleep(for: .milliseconds(100)) }
         loading = true
         defer { loading = false }
         do {
             let r = try await fetch("0")
-            items = r.items.filter { $0.play != nil || !$0.images.isEmpty }
-            hasMore = r.hasMore && !r.items.isEmpty && r.cursor != "0"
-            cursor = r.cursor
+            let playable = r.items.filter { $0.play != nil || !$0.images.isEmpty }
+            let serverHasMore = r.hasMore && !r.items.isEmpty && r.cursor != "0"
+            hasLoadedFirstPage = true
+            if let reconcile {
+                let next = reconcile("0", (playable, r.cursor, serverHasMore), (items, cursor, hasMore), explicit)
+                items = next.items
+                cursor = next.cursor
+                hasMore = next.hasMore
+            } else {
+                items = playable
+                hasMore = serverHasMore
+                cursor = r.cursor
+            }
             error = nil
         } catch {
             if items.isEmpty { self.error = error.localizedDescription }
@@ -1728,14 +1992,28 @@ final class DYPagedModel: ObservableObject {
     @discardableResult
     func loadMore() async -> [DYAweme] {
         guard !loading, hasMore else { return [] }
+        let reqCursor = cursor
         loading = true
         defer { loading = false }
         do {
-            let r = try await fetch(cursor)
+            let r = try await fetch(reqCursor)
+            let playable = r.items.filter { $0.play != nil || !$0.images.isEmpty }
+            let serverHasMore = r.hasMore && !r.items.isEmpty && r.cursor != reqCursor
+            if reqCursor == "0", !hasLoadedFirstPage, let reconcile {
+                hasLoadedFirstPage = true
+                let next = reconcile("0", (playable, r.cursor, serverHasMore), (items, cursor, hasMore), false)
+                items = next.items
+                cursor = next.cursor
+                hasMore = next.hasMore
+                error = nil
+                return next.items
+            }
+            if reqCursor == "0" { hasLoadedFirstPage = true }
             let seen = Set(items.map(\.id))
-            let fresh = r.items.filter { !seen.contains($0.id) && ($0.play != nil || !$0.images.isEmpty) }
+            let candidates = reconcile?(reqCursor, (playable, r.cursor, serverHasMore), (items, cursor, hasMore), false).items ?? playable
+            let fresh = candidates.filter { !seen.contains($0.id) }
             items.append(contentsOf: fresh)
-            hasMore = r.hasMore && !r.items.isEmpty && r.cursor != cursor
+            hasMore = serverHasMore
             cursor = r.cursor
             error = nil
             return fresh
@@ -2136,6 +2414,7 @@ struct FlowLayout: Layout {
 struct DYMineScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
+    @Environment(\.dyMineVisible) private var mineVisible
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     let bridge: DouyinBridge
     let onLogin: () -> Void
@@ -2152,6 +2431,7 @@ struct DYMineScreen: View {
     @State private var userErr: String?
     @State private var kind: DYListKind = DYMineScreen.cachedKind
     @State private var models: [DYListKind: DYPagedModel] = DYMineScreen.cachedModels
+    @State private var likeResyncTask: Task<Void, Never>?
     @State private var open: DYListTarget?
     @State private var relations: DYRelationsTarget?
     @State private var manageMsg: String?
@@ -2216,6 +2496,8 @@ struct DYMineScreen: View {
 
     /// 切换 / 退出 / 添加账号后：签名页重载，清空当前页面数据，重新读资料
     private func accountChanged(showLoginAfter: Bool = false) async {
+        cancelLikeResync()
+        DYLikeSyncCenter.shared.reset(reason: "accountChanged")
         user = nil; userErr = nil; models = [:]
         Self.cachedUser = nil; Self.cachedModels = [:]
         bridge.reload()
@@ -2249,7 +2531,11 @@ struct DYMineScreen: View {
             DYLiveModel.log("DDMINE self err " + error.localizedDescription)
         }
         // 同一账号再进来：列表沿用缓存（不清空、不重拉），只有换了账号才重建
-        if let u = user, previous?.secUid != u.secUid || models.isEmpty {
+        if let u = user, previous?.secUid != u.secUid {
+            cancelLikeResync()
+            DYLikeSyncCenter.shared.reset(reason: "secUidChanged")
+            models = [:]; Self.cachedModels = [:]; ensure(kind)
+        } else if user != nil, models.isEmpty {
             models = [:]; Self.cachedModels = [:]; ensure(kind)
         }
     }
@@ -2409,8 +2695,22 @@ struct DYMineScreen: View {
         }) {
             DYAppLoginScreen()
         }
-        .onAppear { ensure(kind) }
-        .onChange(of: kind) { _, k in manageMsg = nil; managing = false; picked = []; Self.cachedKind = k; ensure(k) }
+        .onAppear {
+            ensure(kind)
+            reconcileLikesIfVisible()
+        }
+        .onDisappear { cancelLikeResync() }
+        .onChange(of: mineVisible) { _, visible in
+            if visible { reconcileLikesIfVisible() } else { cancelLikeResync() }
+        }
+        .onChange(of: kind) { _, k in
+            manageMsg = nil; managing = false; picked = []; Self.cachedKind = k; ensure(k)
+            reconcileLikesIfVisible()
+        }
+        .onReceive(DYLikeSyncCenter.shared.$lastChange) { _ in reconcileLikesIfVisible() }
+        .onChange(of: open?.id) { _, opened in
+            if opened == nil { reconcileLikesIfVisible() }
+        }
         .confirmationDialog(confirmBatch?.title ?? "", isPresented: Binding(get: { confirmBatch != nil }, set: { if !$0 { confirmBatch = nil } }),
                             titleVisibility: .visible) {
             if let b = confirmBatch {
@@ -2452,12 +2752,56 @@ struct DYMineScreen: View {
     /// 其它栏的缓存作废，切过去时再拉新的。拉不到就保留原内容。
     private func pullRefresh(_ m: DYPagedModel) async {
         DYLiveModel.log("DDMINE pull-refresh kind=\(kind.rawValue)")
+        if kind == .like { cancelLikeResync() }
         async let profile: Void = refreshProfile()
-        await m.refresh()
+        await m.refresh(explicit: true)
         await profile
         let current = kind
         for k in models.keys where k != current { models[k] = nil }
         Self.cachedModels = models
+    }
+
+    private func cancelLikeResync() {
+        likeResyncTask?.cancel()
+        likeResyncTask = nil
+    }
+
+    private func applyLikeProjection() {
+        guard let m = models[.like], m.hasLoadedFirstPage else { return }
+        let projected = DYLikeSyncCenter.shared.project(items: m.items)
+        let sameIDs = m.items.count == projected.count && zip(m.items, projected).allSatisfy {
+            $0.id == $1.id && $0.userDigged == $1.userDigged
+        }
+        if !sameIDs { m.items = projected }
+    }
+
+    private func reconcileLikesIfVisible() {
+        guard let m = models[.like] else { return }
+        applyLikeProjection()
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["DOUDUO_GRID_FIXTURE"] == "1" { return }
+        #endif
+        guard mineVisible, kind == .like, open == nil, m.hasLoadedFirstPage, !m.loading else { return }
+        let sync = DYLikeSyncCenter.shared
+        let stale = sync.lastSyncedAt.map { Date().timeIntervalSince($0) > 15 } ?? true
+        guard sync.state.needsLikePageSync || sync.hasPendingAdds || stale else { return }
+        startLikesPageSync(m, delayFirst: false)
+    }
+
+    private func startLikesPageSync(_ m: DYPagedModel, delayFirst: Bool) {
+        cancelLikeResync()
+        likeResyncTask = Task {
+            if delayFirst {
+                try? await Task.sleep(for: .seconds(2.5))
+            } else {
+                await m.refresh(explicit: false)
+                guard !Task.isCancelled, mineVisible, kind == .like, open == nil, DYLikeSyncCenter.shared.hasPendingAdds else { return }
+                try? await Task.sleep(for: .seconds(2.5))
+            }
+            guard !Task.isCancelled, mineVisible, kind == .like, open == nil,
+                  DYLikeSyncCenter.shared.hasPendingAdds, !m.loading else { return }
+            await m.refresh(explicit: false)
+        }
     }
 
     private func refreshProfile() async {
@@ -2545,6 +2889,9 @@ struct DYMineScreen: View {
             case .ok:
                 let done = Set(b.ids).subtracting(r.failedIDs)
                 if b.removesFromList { m.items.removeAll { done.contains($0.id) } }
+                if case .unlike = b {
+                    for id in done { DYLikeSyncCenter.shared.record(id: id, item: nil, liked: false) }
+                }
                 manageMsg = r.failedIDs.isEmpty ? "\(b.button)完成（\(done.count) 条）" : "\(done.count) 条成功，\(r.failedIDs.count) 条没处理掉"
                 picked = Set(r.failedIDs)
                 if r.failedIDs.isEmpty { managing = false }
@@ -2578,17 +2925,28 @@ struct DYMineScreen: View {
         }
         #endif
         guard models[k] == nil else { return }
-        let m = DYPagedModel { [bridge] cur in
+        let reconcileLike: ((_ reqCursor: String, _ server: DYPagedModel.PagePayload, _ existing: DYPagedModel.PagePayload, _ explicit: Bool) -> DYPagedModel.PagePayload)? = k == .like ? { reqCursor, server, existing, explicit in
+            if reqCursor == "0" {
+                return DYLikeSyncCenter.shared.reconcileFirstPage(server: server, existing: existing, explicit: explicit)
+            }
+            return (DYLikeSyncCenter.shared.filterPageItems(server.items), server.cursor, server.hasMore)
+        } : nil
+        let m = DYPagedModel(fetch: { [bridge] cur in
             let r = try await bridge.myList(k, cursor: cur)
             // 诊断：「我的」作品封面不显示——看接口给没给封面地址、是什么样的地址
             let noCover = r.items.filter { ($0.cover ?? "").isEmpty }.count
             let sample = r.items.first?.cover ?? "-"
             DYLiveModel.log("DDMINE list=\(k.rawValue) n=\(r.items.count) noCover=\(noCover) sample=\(sample)")
             return r
-        }
+        }, reconcile: reconcileLike)
         models[k] = m
         Self.cachedModels[k] = m
-        Task { await m.loadMore() }
+        Task {
+            await m.loadMore()
+            if k == .like, mineVisible, kind == .like, open == nil, DYLikeSyncCenter.shared.hasPendingAdds {
+                startLikesPageSync(m, delayFirst: true)
+            }
+        }
     }
 
     @ViewBuilder
@@ -3018,8 +3376,14 @@ struct DYFollowFeed: View {
     @State private var scrollPos: String?
     @State private var preloader = DYPreloader()
     @State private var resume: [String: Double] = [:]
-    @State private var liked: Set<String> = []
+    @State private var likedState: [String: Bool] = [:]
     @State private var collected: Set<String> = []
+
+    private func isLiked(_ item: DYAweme) -> Bool {
+        if let local = likedState[item.id] { return local }
+        if let synced = DYLikeSyncCenter.shared.overrides[item.id] { return synced }
+        return item.userDigged == 1
+    }
 
     var body: some View {
         let m = list.model(bridge)
@@ -3051,7 +3415,7 @@ struct DYFollowFeed: View {
                 ScrollView(.vertical) {
                     DYPagerStack(items: m.items, currentID: currentID.wrappedValue, page: { item in
                             DYVideoPage(item: item, isCurrent: active && item.id == currentID.wrappedValue, insets: insets,
-                                        resume: resume[item.id], liked: liked.contains(item.id) || item.userDigged == 1,
+                                        resume: resume[item.id], liked: isLiked(item),
                                         collected: collected.contains(item.id) || item.isCollect == 1,
                                         onLike: { like(item.id, force: nil) }, onCollect: { collect(item.id) },
                                         onDoubleTap: { like(item.id, force: true) }, onComments: { onComments(item) },
@@ -3114,18 +3478,51 @@ struct DYFollowFeed: View {
         }
         // 关注页只放关注作品。关注主播开播统一走直播页的「我的关注」。
         .onChange(of: active) { _, a in if !a { preloader.clear() } }
+        .onReceive(DYLikeSyncCenter.shared.$lastChange) { change in
+            if let change {
+                likedState[change.id] = change.liked
+                if let i = m.items.firstIndex(where: { $0.id == change.id }) {
+                    m.items[i].userDigged = change.liked ? 1 : 0
+                }
+            } else {
+                likedState.removeAll()
+            }
+        }
         .onDisappear { preloader.clear() }
     }
 
     private func like(_ id: String, force: Bool?) {
-        let has = liked.contains(id), want = force ?? !has
+        let m = list.model(bridge)
+        let index = m.items.firstIndex(where: { $0.id == id })
+        let item = index.map { m.items[$0] }
+        let has = item.map(isLiked) ?? (likedState[id] ?? DYLikeSyncCenter.shared.overrides[id] ?? false)
+        let want = force ?? !has
         guard want != has else { return }
-        if want { liked.insert(id) } else { liked.remove(id) }
+        let previousLocal = likedState[id]
+        let previousDigged = item?.userDigged
+        likedState[id] = want
+        if let index { m.items[index].userDigged = want ? 1 : 0 }
+        func revert() {
+            likedState[id] = previousLocal
+            if let i = m.items.firstIndex(where: { $0.id == id }) { m.items[i].userDigged = previousDigged }
+        }
         Task {
-            let r = try? await bridge.digg(id, like: want)
-            if case .ok = r { return }
-            if want { liked.remove(id) } else { liked.insert(id) }
-            onToast("点赞失败")
+            do {
+                switch try await bridge.digg(id, like: want, itemType: item?.diggItemType ?? 0) {
+                case .ok:
+                    let latest = m.items.first(where: { $0.id == id }) ?? item
+                    DYLikeSyncCenter.shared.record(id: id, item: latest, liked: want)
+                case .notLoggedIn:
+                    revert()
+                    onToast("抖音未登录：菜单 → 网页版 / 登录")
+                case .failed(let why):
+                    revert()
+                    onToast("点赞失败：\(why)")
+                }
+            } catch {
+                revert()
+                onToast("点赞失败：\(error.localizedDescription)")
+            }
         }
     }
 

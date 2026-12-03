@@ -46,10 +46,12 @@ struct DYAweme: Identifiable, Codable, Equatable, Sendable {
     var mixID: String? = nil
     var mixName: String? = nil
     /// 该视频在你账号里是否已点赞 / 已收藏（未登录时一般没有这些字段）
-    let userDigged: Int?
+    var userDigged: Int?
     let isCollect: Int?
     /// 0=视频 68=图文；上报观看时要带
     var awemeType: Int? = nil
+    /// 抖音 digg / 批量取消接口的 item_type：107 = 西瓜视频 → 1，其余 0
+    var diggItemType: Int { awemeType == 107 ? 1 : 0 }
     /// 作品原始发布时间（Unix 秒）；可选以兼容已保存的旧播放会话。
     var publishedAt: TimeInterval? = nil
     /// Optional work-level fields; old sessions remain decodable.
@@ -131,12 +133,54 @@ enum DYActionResult {
     case failed(String)
 }
 
+// BEGIN DYDiggEvaluation
 struct DYActionResp: Decodable {
     let status: Int
     let statusCode: Int?
     let msg: String?
-    enum CodingKeys: String, CodingKey { case status, statusCode = "statusCode", msg }
+    var hooked: Bool? = nil
+    var verify: String? = nil
+    var bdt: Int? = nil
 }
+
+enum DYDiggOutcome: Equatable {
+    case ok
+    case notLoggedIn
+    case needsVerify(String)
+    case needsRearm(String)
+    case failed(String)
+}
+
+enum DYDiggEvaluator {
+    /// 严格校验点赞回执：拒绝「HTTP 200 空回执 / 缺 status_code」被误判为成功，并识别挂钩缺失 / 风控验证
+    static func evaluate(_ r: DYActionResp) -> DYDiggOutcome {
+        if r.statusCode == 8 || (r.msg ?? "").contains("未登录") {
+            return .notLoggedIn
+        }
+        if r.status == 200, r.statusCode == 0 {
+            return .ok
+        }
+        if let decision = r.verify?.trimmingCharacters(in: .whitespacesAndNewlines), !decision.isEmpty {
+            return .needsVerify(decision)
+        }
+        if (r.bdt ?? 0) != 0 {
+            let reason = r.msg?.isEmpty == false ? r.msg! : "需要完成安全验证，请先在网页版完成验证后重试"
+            return .failed(reason)
+        }
+        if r.hooked == false || r.status == 403 {
+            let reason = r.msg?.isEmpty == false ? r.msg! : "HTTP \(r.status)"
+            return .needsRearm(reason)
+        }
+        if let msg = r.msg, !msg.isEmpty {
+            return .failed(msg)
+        }
+        if r.status == 200 && r.statusCode == nil {
+            return .failed("抖音返回空响应，点赞未确认生效")
+        }
+        return .failed("HTTP \(r.status) / code \(r.statusCode ?? -1)")
+    }
+}
+// END DYDiggEvaluation
 
 struct DYComment: Identifiable, Decodable, Equatable {
     let id: String
@@ -550,16 +594,20 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
             throw DYError.bad("本地标签回归已禁用网络请求")
         }
         #endif
-        // 只读脚本先在原生引擎里跑（Swift 签名直连，不等签名页）；跑不了再走网页
+        let isWrite = DYNativeJS.isWrite(body)
+        let hasNativeTicket = DYNativeTicket.hasTicket
+        // 读脚本和原生登录的写脚本优先在原生引擎里跑；原生票据写失败时绝不回落到 Safari 网页，防止双端环境混用伤登录态
         if DYNative.enabled, let name = DYNativeJS.name(of: body) {
             let started = Date()
             if let s = await DYNativeJS.shared.run(prelude: Self.requestJS, body: body, args: args, name: name),
                let d = s.data(using: .utf8) {
                 let blocked = await MainActor.run { DYNative.lastReadCaptcha.map { $0.at >= started } ?? false }
-                if !blocked || DYNative.nativeOnly { return d }
+                if !blocked || DYNative.nativeOnly || (isWrite && hasNativeTicket) { return d }
                 DYLiveModel.log("DDNATIVEJS captcha-fallback name=\(name) → page")
-            } else if DYNative.nativeOnly { throw DYError.bad("原生接口失败：\(name)") }
-        } else if DYNative.nativeOnly, !DYNativeJS.isPageOnly(body), !(body.contains("'POST'") || body.contains("\"POST\"")) {
+            } else if DYNative.nativeOnly || (isWrite && hasNativeTicket) {
+                throw DYError.bad("原生接口失败：\(name)")
+            }
+        } else if DYNative.nativeOnly, !DYNativeJS.isPageOnly(body), !isWrite {
             // 这段脚本依赖网页（DOM / 页面 SDK），原生跑不了：只走原生模式下照实报出来
             let tag = body.range(of: #"/(aweme|webcast|web)/v\d/[a-zA-Z0-9_/]+"#, options: .regularExpression).map { String(body[$0]) } ?? "页面脚本"
             DYLiveModel.log("DDNATIVEJS needs-page \(tag)")
@@ -653,14 +701,50 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         return (p.items, p.hasMore)
     }
 
-    /// 真点赞（走网页端同一个接口，页面 SDK 自动签名）
-    func digg(_ id: String, like: Bool) async throws -> DYActionResult {
-        let d = try await call(Self.diggJS, args: ["id": id, "type": like ? "1" : "0"])
-        let r = try JSONDecoder().decode(DYActionResp.self, from: d)
-        #if DEBUG
-        ddWrite("DDACT digg id=\(id) like=\(like) status=\(r.status) code=\(r.statusCode ?? -1) msg=\(r.msg ?? "-")")
-        #endif
-        return Self.interpret(r)
+    /// 真点赞 / 取消喜欢（网页签名 SDK 或原生票据签名，禁止静默吞掉 200 空回执）
+    func digg(_ id: String, like: Bool, itemType: Int = 0) async throws -> DYActionResult {
+        let nativeWrite = DYNativeTicket.hasTicket
+        if !nativeWrite {
+            guard await ensureWriteReady() else {
+                #if DEBUG
+                ddWrite("DDACT digg abort not-ready id=\(id) like=\(like) itemType=\(itemType)")
+                #endif
+                return .failed("签名页未就绪，点赞未发送")
+            }
+        }
+        let args: [String: Any] = ["id": id, "type": like ? "1" : "0", "itemType": String(itemType)]
+        func requestOnce() async throws -> DYDiggOutcome {
+            let d = try await call(Self.diggJS, args: args, attempts: 1)
+            let r = try JSONDecoder().decode(DYActionResp.self, from: d)
+            #if DEBUG
+            ddWrite("DDACT digg id=\(id) like=\(like) itemType=\(itemType) status=\(r.status) code=\(r.statusCode ?? -1) hooked=\(r.hooked.map { $0 ? 1 : 0 } ?? -1) bdt=\(r.bdt ?? 0) vp=\(r.verify != nil ? 1 : 0) msg=\(r.msg ?? "-")")
+            #endif
+            return DYDiggEvaluator.evaluate(r)
+        }
+
+        var outcome = try await requestOnce()
+        if case .needsRearm(let why) = outcome {
+            guard !nativeWrite, await rearmWritePage() else { return .failed(why) }
+            outcome = try await requestOnce()
+        }
+        if case .needsVerify(let decision) = outcome {
+            DYLiveModel.log("DDACT digg verify-required id=\(id) like=\(like)")
+            switch await DYPassportVerify.run(decision: decision) {
+            case .passed:
+                if nativeWrite { await DYCookieJar.shared.pullFromWebKit(tag: "digg") }
+                outcome = try await requestOnce()
+            case .cancelled:
+                return .failed("已取消身份验证")
+            case .failed(let why):
+                return .failed("身份验证没完成（\(why)）")
+            }
+        }
+        switch outcome {
+        case .ok: return .ok
+        case .notLoggedIn: return .notLoggedIn
+        case .needsVerify: return .failed("验证通过了，但抖音仍要求验证，请稍后再试")
+        case .needsRearm(let why), .failed(let why): return .failed(why)
+        }
     }
 
     /// 不感兴趣：网页版同一个接口（commit/dislike/item），抖音据此减少同类推荐
@@ -1018,12 +1102,24 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
     """#
 
     private static let diggJS = #"""
-    if (typeof sdkReady === 'function') await sdkReady(6000);
+    const sdkOk = typeof sdkReady === 'function' ? await sdkReady(6000) : true;
+    if (!sdkOk) {
+      return JSON.stringify({ status: 403, statusCode: null, msg: '签名模块未就绪', hooked: false, verify: null, bdt: 0 });
+    }
+    const it = (typeof itemType === 'string' && itemType) ? itemType : '0';
     // 网页版同款：参数在表单里（只放 query、body 为空时会被人机验证 bdturing 拦下）
     const u = '/aweme/v1/web/commit/item/digg/?' + q({});
-    const r = await req('POST', u, new URLSearchParams({ aweme_id: id, item_type: '0', type: type }).toString());
-    const d = parse(r.t) || {};
-    return JSON.stringify({ status: r.s, statusCode: d.status_code, msg: d.status_msg || (r.s === 200 ? '' : r.t.slice(0, 120)) });
+    const r = await req('POST', u, new URLSearchParams({ aweme_id: id, item_type: it, type: type }).toString());
+    const raw = r.t || '';
+    const d = parse(raw) || {};
+    const statusCode = typeof d.status_code === 'number' ? d.status_code : null;
+    const h = String(r.h || '');
+    const vm = h.match(/\nx-tt-verify-passport-decision:\s*([^\r\n]*)/i);
+    const verify = statusCode !== 0 && vm && vm[1].trim() ? vm[1].trim() : null;
+    const bdt = statusCode !== 0 && /\nx-vc-bdturing-parameters:/i.test(h) ? 1 : 0;
+    const empty200 = r.s === 200 && statusCode === null && !raw.trim();
+    const fallback = empty200 ? '抖音返回空响应，点赞未确认生效' : (r.s === -10 ? '登录签名票据未就绪' : (r.s === 200 ? '' : raw.slice(0, 120)));
+    return JSON.stringify({ status: r.s, statusCode, msg: d.status_msg || fallback, hooked: true, verify, bdt });
     """#
 
     private static let dislikeJS = #"""
@@ -2195,6 +2291,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     /// 登录页 / 网页关掉后：重开签名页重新读登录态，再刷推荐，推荐流跟着账号走
     private func reloadAfterLogin() {
+        DYLikeSyncCenter.shared.reset(reason: "reloadAfterLogin")
         live.reset()
         reloadRecommendationsAfterLogin()
         if tab == .live { Task { await live.load(bridge, reset: true) } }
@@ -2275,6 +2372,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .modifier(DYDMBannerModifier(messagesVisible: showMessages, openMessages: { showMessages = true }))
         // 启动查新版本 / 刚升级完显示一次本次更新内容
         .modifier(DDReleaseNotesModifier())
+        .onReceive(DYLikeSyncCenter.shared.$lastChange) { feed.applyExternalLikeChange($0) }
     }
 
     @ViewBuilder
@@ -3324,6 +3422,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
 
     /// 登录页 / 网页关掉后：重开签名页重新读登录态，再刷推荐，推荐流跟着账号走
     private func reloadAfterLogin() {
+        DYLikeSyncCenter.shared.reset(reason: "reloadAfterLogin")
         live.reset()
         followList.resetModel(); followCurrentID = nil
         reloadRecommendationsAfterLogin()
@@ -3572,6 +3671,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         .modifier(DYDMBannerModifier(messagesVisible: showMessages, openMessages: { showMessages = true }))
         // 启动查新版本 / 刚升级完显示一次本次更新内容
         .modifier(DDReleaseNotesModifier())
+        .onReceive(DYLikeSyncCenter.shared.$lastChange) { feed.applyExternalLikeChange($0) }
     }
 
     private var systemTabs: some View {
@@ -3584,6 +3684,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { authorTarget = item.author }
                              },
                              onMessages: { mainTab = .messages })
+                    .environment(\.dyMineVisible, mainTab == .mine)
                     .tint(nil)
             }
             Tab("消息", systemImage: "bubble.left.and.bubble.right", value: DYMainTab.messages) {
@@ -6428,31 +6529,57 @@ extension DYFeedModel {
         let has = self.liked.contains(id)
         let want = force ?? !has
         guard want != has else { return }
+        let item = self.items.first(where: { $0.id == id })
+        let previousDigged = item?.userDigged
         if want { self.liked.insert(id) } else { self.liked.remove(id) }
+        if let index = self.items.firstIndex(where: { $0.id == id }) {
+            self.items[index].userDigged = want ? 1 : 0
+        }
+        let itemType = item?.diggItemType ?? 0
+        func rollback(_ message: String) {
+            if want { self.liked.remove(id) } else { self.liked.insert(id) }
+            if let index = self.items.firstIndex(where: { $0.id == id }) {
+                self.items[index].userDigged = previousDigged
+            }
+            self.showToast(message)
+        }
         Task {
             do {
-                switch try await bridge.digg(id, like: want) {
+                switch try await bridge.digg(id, like: want, itemType: itemType) {
                 case .ok:
-                    break
+                    let latest = self.items.first(where: { $0.id == id }) ?? item
+                    DYLikeSyncCenter.shared.record(id: id, item: latest, liked: want)
                 case .notLoggedIn:
-                    await MainActor.run {
-                        if want { self.liked.remove(id) } else { self.liked.insert(id) }
-                        self.showToast("抖音未登录：菜单 → 网页版 / 登录")
-                    }
+                    rollback("抖音未登录：菜单 → 网页版 / 登录")
                 case .failed(let why):
-                    await MainActor.run {
-                        if want { self.liked.remove(id) } else { self.liked.insert(id) }
-                        self.showToast("点赞失败：\(why)")
-                    }
+                    rollback("点赞失败：\(why)")
                 }
             } catch {
                 #if DEBUG
                 ddWrite("DDACT digg ERROR \(error)")
                 #endif
-                await MainActor.run {
-                    if want { self.liked.remove(id) } else { self.liked.insert(id) }
-                    self.showToast("点赞失败：\(error.localizedDescription)")
-                }
+                rollback("点赞失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    func applyExternalLikeChange(_ change: DYLikeChange?) {
+        guard let change else { return }
+        if change.liked { liked.insert(change.id) } else { liked.remove(change.id) }
+        if let index = items.firstIndex(where: { $0.id == change.id }) {
+            items[index].userDigged = change.liked ? 1 : 0
+        }
+    }
+
+    func syncLikedOverrides() {
+        let overrides = DYLikeSyncCenter.shared.overrides
+        guard !overrides.isEmpty else { return }
+        for (id, want) in overrides {
+            if want { liked.insert(id) } else { liked.remove(id) }
+        }
+        for index in items.indices {
+            if let want = overrides[items[index].id] {
+                items[index].userDigged = want ? 1 : 0
             }
         }
     }
