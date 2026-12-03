@@ -15,3 +15,17 @@ m = re.search(r"private var statusBarImmersive: Bool \{(.*?)\n    \}", feed, re.
 assert m and "cleanScreen" in m.group(1) and "DYImmersiveState.shared.on" in m.group(1) and "mainTab == .home" in m.group(1), \
     "经典首页：底栏沉浸按钮和更多菜单沉浸都算，只在首页"
 print("ok immersive status bar")
+
+# 推荐流刷到直播卡也保持沉浸：沉浸判断不再排除直播卡
+assert "current?.live != nil)" not in re.search(r"private var immersiveOn: Bool \{(.*?)\n    \}", feed, re.S).group(1), "上游首页：直播卡不能退出沉浸"
+assert "current?.live" not in re.search(r"private var statusBarImmersive: Bool \{(.*?)\n    \}", feed, re.S).group(1), "经典首页：直播卡不能退出沉浸"
+live = (root / "DYFeedLivePage.swift").read_text()
+assert "private var immersed: Bool { menuImmersive || cleanScreen }" in live, "直播卡要认两种沉浸"
+assert ".opacity(immersed ? 0 : 1)" in live and ".allowsHitTesting(!immersed)" in live, "沉浸时直播卡的入口和信息要藏"
+m = re.search(r"private var railEntry: \[DYFeedRailEntry\] \{(.*?)\n    \}", live, re.S)
+assert m and "if menuImmersive" in m.group(1) and "exitImmersiveButton" in m.group(1), "侧栏模式沉浸时只留退出键"
+assert "if menuImmersive, rootRailTab == nil" in live, "没有侧栏时直播卡自己放退出键"
+assert "hidesWhilePlaying: false" in live, "直播卡没有暂停态，退出键要一直显示"
+dock = (root / "DYNavigationDock.swift").read_text()
+assert "DYHiddenWhilePlaying(enabled: hidesWhilePlaying)" in dock
+print("ok immersive on feed live card")

@@ -58,6 +58,11 @@ struct DYFeedLivePage: View {
     @State private var liveViewers: String?
     @State private var liveTotal: String?
 
+    /// 沉浸：更多菜单里的沉浸模式（DYImmersiveState）或经典底栏的沉浸（duoCleanScreen）
+    @Environment(\.duoCleanScreen) private var cleanScreen
+    private var menuImmersive: Bool { DYImmersiveState.shared.on }
+    private var immersed: Bool { menuImmersive || cleanScreen }
+
     private var room: DYLiveRoom { live.room }
     private var fg: Color { theme.media.onMedia.color(for: scheme) }
 
@@ -111,6 +116,17 @@ struct DYFeedLivePage: View {
                 .padding(.trailing, 80)
             }
             .padding(.bottom, max(insets.bottom, 12) + 28)
+            // 沉浸时只留画面：入口按钮和左下信息淡出，点画面仍可进直播间
+            .opacity(immersed ? 0 : 1)
+            .allowsHitTesting(!immersed)
+            .accessibilityHidden(immersed)
+            // 侧栏模式由根视图的侧栏放退出键（railEntries），这里只管没有侧栏的界面
+            if menuImmersive, rootRailTab == nil {
+                exitImmersiveButton
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 8)
+                .padding(.bottom, max(insets.bottom, 12) + 28)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
@@ -176,7 +192,17 @@ struct DYFeedLivePage: View {
 
     private var railEntry: [DYFeedRailEntry] {
         guard isCurrent, let rootRailTab else { return [] }
+        // 沉浸时侧栏只留退出沉浸，位置与视频页一致
+        if menuImmersive {
+            return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(exitImmersiveButton))]
+        }
         return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(railActions))]
+    }
+
+    private var exitImmersiveButton: some View {
+        DYImmersiveExitButton(tint: fg, hidesWhilePlaying: false) {
+            withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false }
+        }
     }
 
     private var railActions: some View {

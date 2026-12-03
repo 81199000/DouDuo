@@ -1902,7 +1902,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State private var wideToken = UUID()
 
     private var immersiveOn: Bool {
-        DYImmersiveState.shared.on && tab != .live && !(tab == .recommend && current?.live != nil)
+        DYImmersiveState.shared.on && tab != .live
     }
 
     private var chrome: some View {
@@ -3261,7 +3261,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     @State private var cleanScreen = false
     private var statusBarImmersive: Bool {
         guard mainTab == .home else { return false }
-        let menuImmersive = DYImmersiveState.shared.on && tab != .live && !(tab == .recommend && current?.live != nil)
+        let menuImmersive = DYImmersiveState.shared.on && tab != .live
         return cleanScreen || menuImmersive
     }
     private var showMine: Bool {
