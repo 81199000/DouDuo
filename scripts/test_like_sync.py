@@ -259,7 +259,7 @@ struct Runner {
         let expired = state.project(items: [v1, v2], now: t0.addingTimeInterval(60))
         check(expired.map(\.id) == ["1", "2"], "TTL expiry removes unconfirmed optimistic projections")
 
-        // Explicit pull-to-refresh trusts server and clears pending queues
+        // Explicit refresh resets pagination without resurrecting stale likes
         state.record(id: vNew.id, item: vNew, liked: true, now: t0.addingTimeInterval(70))
         state.record(id: "2", item: nil, liked: false, now: t0.addingTimeInterval(70))
         let explicit = state.reconcileFirstPage(
@@ -268,8 +268,14 @@ struct Runner {
             explicit: true,
             now: t0.addingTimeInterval(71)
         )
-        check(explicit.items.map(\.id) == ["1", "2"], "explicit pull-refresh resets pending queues")
-        check(state.pendingAdds.isEmpty && state.pendingRemovals.isEmpty, "pending queues cleared")
+        check(explicit.items.map(\.id) == ["3", "1"], "explicit refresh keeps recently acknowledged changes over stale data")
+        check(explicit.cursor == "18" && !explicit.hasMore, "explicit refresh resets pagination to the server head")
+        check(state.filterPageItems([v2], now: t0.addingTimeInterval(72)).isEmpty, "a later page must not resurrect a recent unlike")
+        let caughtUp = state.reconcileFirstPage(
+            server: ([vNew, v1], "20", false), existing: explicit, explicit: true,
+            now: t0.addingTimeInterval(73)
+        )
+        check(caughtUp.items.map(\.id) == ["3", "1"] && state.pendingAdds.isEmpty, "confirmed likes are not duplicated")
 
         // Like without cached item still sets override and requests sync
         state.record(id: "99", item: nil, liked: true, now: t0.addingTimeInterval(72))

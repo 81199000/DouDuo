@@ -1833,20 +1833,9 @@ struct DYLikeSyncState<Item: DYLikeSyncItem> {
         }
     }
 
-    /// explicit = true 时以服务端第 0 页为准并清空待确认队列；false 时保留 TTL 内的乐观项。
+    /// 主动刷新重置分页，但仍用近期已确认的操作过滤尚未同步的列表。
     mutating func reconcileFirstPage(server: Page, existing: Page, explicit: Bool, now: Date = Date()) -> Page {
         needsLikePageSync = false
-        if explicit {
-            pendingAddOrder.removeAll()
-            pendingAdds.removeAll()
-            pendingRemovals.removeAll()
-            let confirmed = server.items.map { item -> Item in
-                var copy = item
-                copy.userDigged = 1
-                return copy
-            }
-            return (confirmed, server.cursor, server.hasMore)
-        }
 
         pruneExpired(now: now)
         for item in server.items where pendingAdds[item.id] != nil {
@@ -1863,7 +1852,7 @@ struct DYLikeSyncState<Item: DYLikeSyncItem> {
         }
 
         // 已翻过后续分页时保留尾部条目与游标，不丢阅读进度。
-        let keepTail = existing.cursor != "0"
+        let keepTail = !explicit && existing.cursor != "0"
             && existing.cursor != server.cursor
             && !server.items.isEmpty
             && existing.items.count > server.items.count + remainingAddIDs.count
