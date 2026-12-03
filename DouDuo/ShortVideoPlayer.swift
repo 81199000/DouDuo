@@ -491,6 +491,9 @@ struct PlayerPage: View {
     @State private var lastPreviewAt: Double = 0
     /// 每次跳转 +1：旧跳转的踢 / 卡死检查 / 日志看到不是自己就收手
     @State private var seekGen = 0
+    /// 跳转发出后还没落地的目标位置：这期间 currentTime() 仍是跳之前的旧位置（还在往前走），
+    /// 不能拿它去改下载的播放位置和进度条，否则落点被覆盖回去，下载不给落点数据，两边互等卡死
+    @State private var seekInFlight: Double?
     @State private var holdAnchor: Double = 0
     @State private var rateBoost = false
     /// 设置里选的速度（全局、持久化）：所有视频都按它播
@@ -1840,6 +1843,7 @@ struct PlayerPage: View {
     private func rebuild() {
         cancelUpgrade()
         teardownPlayerOnly()
+        seekInFlight = nil
         #if DEBUG
         ddWrite("DDREBUILD \(id) alt=\(altURL != nil)")
         #endif
@@ -1913,6 +1917,17 @@ struct PlayerPage: View {
     }
 
     /// 快进卡死兜底：落点之后 8 秒画面一点没走（踢也踢不动 = 数据真没来 / 播放器卡住）→ 在落点重建播放器
+    /// 跳转一直不落地（完成回调不来，上面那个兜底就永远挂不上）：从发出跳转起 6 秒还没落地，在落点重建
+    private func watchSeekNeverLands(_ p: AVPlayer, target: Double, gen: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            guard gen == seekGen, seekInFlight != nil, player === p, canControlPlayback, isPlaying, !userPaused, !seeking, vlc == nil else { return }
+            DYLiveModel.log("DDSEEKSTUCK \(id.suffix(6)) to=\(String(format: "%.1f", target)) 跳转没落地 t=\(String(format: "%.1f", p.currentTime().seconds)) tcs=\(p.timeControlStatus.rawValue) buf=\(String(format: "%.1f", DYPlaybackTelemetry.bufferedAhead(p)))s")
+            seekInFlight = nil
+            current = target
+            rebuild()
+        }
+    }
+
     private func watchSeekStuck(_ p: AVPlayer, target: Double, gen: Int) {
         let from = p.currentTime().seconds
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
@@ -2176,7 +2191,7 @@ struct PlayerPage: View {
         timeToken = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { t in
             MainActor.assumeIsolated {
                 let pos = seamAudio.currentMediaTime ?? t.seconds
-                if !seeking && pendingOfflineSeek == nil { current = pos }
+                if !seeking && pendingOfflineSeek == nil && seekInFlight == nil { current = pos }
                 if !firstFrame, t.seconds > 0.02 { firstFrame = true }
                 recordOfflinePosition(pos)
                 if p.rate > 0, t.seconds >= playbackRecordThreshold { noteSavedPlayback(completed: false) }
@@ -2195,7 +2210,8 @@ struct PlayerPage: View {
                 }
                 // 报给下载的播放位置用 currentTime()，不用回调参数 t：跳转还没落地时 t 仍是跳之前的旧位置（还在往前走），
                 // 会把 seekTo 刚设好的落点覆盖回去 → 下载以为还在开头、不给落点的数据，播放器等数据，两边互等卡死
-                if playbackIsActive {
+                // 跳转还没落地：currentTime() 也还是旧位置，同样不报，让下载按落点给数据
+                if playbackIsActive, seekInFlight == nil {
                     DDNowPlaying.note(id, pos, owner: playbackID)
                     let now = p.currentTime().seconds
                     if now.isFinite {
@@ -2382,10 +2398,12 @@ struct PlayerPage: View {
         if playbackIsActive { DYStreamStore.shared.noteSeek(id); DYStreamStore.shared.setPlayhead(id, pos) }
         seekGen &+= 1
         let gen = seekGen
+        if let p = player { seekInFlight = pos; watchSeekNeverLands(p, target: pos, gen: gen) }
         let tol = CMTime(seconds: 0.5, preferredTimescale: 600)
         player?.seek(to: CMTime(seconds: pos, preferredTimescale: 600), toleranceBefore: tol, toleranceAfter: tol) { [weak player] done in
-            guard done else { return }
             DispatchQueue.main.async {
+                if gen == seekGen { seekInFlight = nil }
+                guard done else { return }
                 guard let player, self.player === player else { return }
                 let landed = player.currentTime().seconds
                 if pendingOfflineSeek == pos {
