@@ -46,6 +46,9 @@ final class DYAmbientFrameView: UIView {
     private let spread = CAGradientLayer()
     private var videoAspect: CGFloat = 0
     private var lastFrame: CIImage?
+    /// 黑边延展：上一帧累计值（帧间平滑用）和当前延展方向（左右 / 上下），布局定
+    private var extendAcc: [Float]?
+    private var extendSideways: Bool?
     private var shown = false
     private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
@@ -120,6 +123,7 @@ final class DYAmbientFrameView: UIView {
         let vertical = v.minY > 2 || bounds.maxY - v.maxY > 2
         let sideways = horizontal && !(vertical && (bounds.height - v.height) > (bounds.width - v.width))
         layoutSpread(v, horizontal: sideways)
+        if (horizontal || vertical), extendSideways != sideways { extendSideways = sideways; extendAcc = nil }
         if sideways {
             mirrors[0].place(.left, video: v, gap: CGRect(x: 0, y: v.minY, width: v.minX, height: v.height))
             mirrors[1].place(.right, video: v, gap: CGRect(x: v.maxX, y: v.minY, width: bounds.maxX - v.maxX, height: v.height))
@@ -155,8 +159,8 @@ final class DYAmbientFrameView: UIView {
             guard link == nil else { return }
             let l = CADisplayLink(target: DYAmbientTick(self), selector: #selector(DYAmbientTick.tick))
             // 环境光不用 60 帧，12 帧左右看着就是连续的
-            // 实测这一项占主线程约 1 成（每帧缩图 + 高斯模糊 + 生成图片都在主线程）；背景光变化慢，6 帧足够
-            l.preferredFrameRateRange = CAFrameRateRange(minimum: 4, maximum: 8, preferred: 6)
+            // 处理都在后台队列；黑边延展贴着画面边缘，帧率太低接缝会跟不上画面，取 12 帧
+            l.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 12)
             l.add(to: .main, forMode: .common)
             link = l
         } else {
@@ -191,6 +195,9 @@ final class DYAmbientFrameView: UIView {
         working = true
         let desk = DYDeskLightHub.wanted
         let previous = lastFrame
+        let prevExtend = extendAcc
+        let boundsAspect = bounds.width / max(bounds.height, 1)
+        let fixedAxis = extendSideways
         Self.queue.async { [weak self] in
             let src = CIImage(cvPixelBuffer: pb)
             let scale = 64 / max(src.extent.width, 1)
@@ -204,20 +211,25 @@ final class DYAmbientFrameView: UIView {
             let base = smoothed ?? small
             let glow = base.clampedToExtent().applyingGaussianBlur(sigma: 4).cropped(to: base.extent)
                 .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.8])
-            let mirror = base.clampedToExtent().applyingGaussianBlur(sigma: 3.2).cropped(to: base.extent)
-                .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1.3])
-                .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.05])
             let cg = Self.ci.createCGImage(glow, from: base.extent)
-            let mg = Self.ci.createCGImage(mirror, from: base.extent)
             let proj = desk ? DYDeskProjection.render(src, ci: Self.ci) : nil
             let aspect = src.extent.width / max(src.extent.height, 1)
+            // 黑边延展：画面最外侧一条镜像拉进黑边，贴边同亮度、越外越糊越暗
+            let sideways = fixedAxis ?? (aspect < boundsAspect)
+            let ext = DYAmbientExtend.render(src, ci: Self.ci, sideways: sideways, prev: prevExtend)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.working = false
                 self.lastFrame = smoothed
                 if abs(aspect - self.videoAspect) > 0.01 { self.videoAspect = aspect; self.setNeedsLayout() }
                 if let cg { self.swap(self.imageView, UIImage(cgImage: cg)) }
-                if let mg { for m in self.mirrors { m.show(UIImage(cgImage: mg), animated: self.shown) } }
+                if let ext, ext.sideways == (self.extendSideways ?? sideways) {
+                    self.extendAcc = ext.acc
+                    if let a = ext.near, let b = ext.far {
+                        self.mirrors[0].show(UIImage(cgImage: a), animated: self.shown)
+                        self.mirrors[1].show(UIImage(cgImage: b), animated: self.shown)
+                    }
+                }
                 if let proj { DYDeskLightHub.publish(proj.image, glow: proj.glow, aspect: aspect) }
                 if !self.shown, cg != nil {
                     self.shown = true
@@ -248,66 +260,161 @@ final class DYAmbientFrameView: UIView {
     }
 }
 
+/// 黑边里的一块延展图：图已按屏幕方向排好（贴画面的一侧在内），直接拉伸铺满黑边
 final class DYAmbientMirror: UIView {
     enum Side { case left, right, top, bottom }
-    private let box = UIView()
     private let imageView = UIImageView()
-    private let fade = CAGradientLayer()
-    private var side: Side = .left
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         clipsToBounds = true
         imageView.contentMode = .scaleToFill
         imageView.layer.magnificationFilter = .linear
-        box.addSubview(imageView)
-        addSubview(box)
-        layer.mask = fade
+        addSubview(imageView)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     func place(_ side: Side, video: CGRect, gap: CGRect) {
-        self.side = side
         isHidden = gap.width < 2 || gap.height < 2
         guard !isHidden else { return }
         frame = gap
-        fade.frame = bounds
-        let strong = UIColor(white: 1, alpha: 0.4).cgColor, mid = UIColor(white: 1, alpha: 0.12).cgColor, none = UIColor(white: 1, alpha: 0).cgColor
-        switch side {
-        case .left: fade.startPoint = CGPoint(x: 1, y: 0.5); fade.endPoint = CGPoint(x: 0, y: 0.5)
-        case .right: fade.startPoint = CGPoint(x: 0, y: 0.5); fade.endPoint = CGPoint(x: 1, y: 0.5)
-        case .top: fade.startPoint = CGPoint(x: 0.5, y: 1); fade.endPoint = CGPoint(x: 0.5, y: 0)
-        case .bottom: fade.startPoint = CGPoint(x: 0.5, y: 0); fade.endPoint = CGPoint(x: 0.5, y: 1)
-        }
-        fade.colors = [strong, mid, none]
-        fade.locations = [0, 0.4, 1]
-        let w = video.width, h = video.height
-        box.transform = .identity
-        switch side {
-        case .left:
-            box.frame = CGRect(x: gap.width - w, y: 0, width: w, height: h)
-            box.transform = CGAffineTransform(scaleX: -1, y: 1)
-        case .right:
-            box.frame = CGRect(x: 0, y: 0, width: w, height: h)
-            box.transform = CGAffineTransform(scaleX: -1, y: 1)
-        case .top:
-            box.frame = CGRect(x: 0, y: gap.height - h, width: w, height: h)
-            box.transform = CGAffineTransform(scaleX: 1, y: -1)
-        case .bottom:
-            box.frame = CGRect(x: 0, y: 0, width: w, height: h)
-            box.transform = CGAffineTransform(scaleX: 1, y: -1)
-        }
-        imageView.frame = box.bounds
+        imageView.frame = bounds
     }
 
     func show(_ image: UIImage, animated: Bool) {
         if animated {
             let t = CATransition()
             t.type = .fade
-            t.duration = 0.3
+            t.duration = 0.1
             imageView.layer.add(t, forKey: "ambient")
         }
         imageView.image = image
+    }
+}
+
+/// 黑边延展（GuoDuo TV 同款算法）：取画面外侧 strip 宽度镜像拉伸到黑边，
+/// 第 x 列（0 = 贴画面）在轻糊 / 重糊之间按 sqrt 过渡，亮度从 1 降到 edge；帧间平滑防抖，切镜头直切，静止不重画。
+enum DYAmbientExtend {
+    static let capShort = 36, side = 32
+    static let strip: Float = 0.3, smooth: Float = 0.45, still: Float = 1.5, cut: Float = 24, edge: Float = 0.42
+
+    struct Result { let sideways: Bool; let near: CGImage?; let far: CGImage?; let acc: [Float] }
+    private static var blankRun = 0
+
+    /// near = 左 / 上，far = 右 / 下；静止帧返回 near/far 为 nil（沿用上一帧）；全黑过渡帧返回 nil
+    static func render(_ src: CIImage, ci: CIContext, sideways: Bool, prev: [Float]?) -> Result? {
+        let ext = src.extent
+        guard ext.width > 1, ext.height > 1 else { return nil }
+        let scale = CGFloat(capShort) / min(ext.width, ext.height)
+        let W = max(8, Int((ext.width * scale).rounded())), H = max(8, Int((ext.height * scale).rounded()))
+        var small = src.transformed(by: CGAffineTransform(scaleX: CGFloat(W) / ext.width, y: CGFloat(H) / ext.height))
+        small = small.transformed(by: CGAffineTransform(translationX: -small.extent.minX, y: -small.extent.minY))
+        guard let cg = ci.createCGImage(small, from: CGRect(x: 0, y: 0, width: W, height: H)) else { return nil }
+        var px = [UInt8](repeating: 0, count: W * H * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ok: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4,
+                                      space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
+            return true
+        }
+        guard ok else { return nil }
+        let n = W * H
+        // 换源 / 起播的几帧全黑不拿来铺（否则两侧先暗一下）；真黑场连续 4 帧以上照常跟着变暗
+        var sum = 0
+        for i in 0..<n { sum += Int(px[i * 4]) + Int(px[i * 4 + 1]) + Int(px[i * 4 + 2]) }
+        let blank = sum < n * 3 * 4
+        blankRun = blank ? blankRun + 1 : 0
+        if blank && blankRun < 4 { return nil }
+
+        var near = (0..<3).map { k in (0..<n).map { Float(px[$0 * 4 + k]) } }
+        blur(&near, W, H, radius: 1, passes: 2)
+        var far = near
+        blur(&far, W, H, radius: 3, passes: 3)
+
+        // 沿延展方向的长度 L、行数 lines；sample(k, line, pos)
+        let L = sideways ? W : H, lines = sideways ? H : W
+        func at(_ ch: [Float], _ line: Int, _ pos: Float) -> Float {
+            let p0 = Int(pos), p1 = min(L - 1, p0 + 1), f = pos - Float(p0)
+            let i0 = sideways ? line * W + p0 : p0 * W + line
+            let i1 = sideways ? line * W + p1 : p1 * W + line
+            return ch[i0] * (1 - f) + ch[i1] * f
+        }
+        let span = max(1, strip * Float(L) - 1)
+        // out[((line * side + x) * 3 + k) * 2 + {0 近侧, 1 远侧}]
+        var out = [Float](repeating: 0, count: 2 * 3 * side * lines)
+        for x in 0..<side {
+            let u = Float(x) / Float(side - 1), m = u.squareRoot(), g = 1 - (1 - edge) * u.squareRoot()
+            let sa = u * span, sb = Float(L - 1) - sa
+            for line in 0..<lines { for k in 0..<3 {
+                let o = ((line * side + x) * 3 + k) * 2
+                out[o] = (at(near[k], line, sa) * (1 - m) + at(far[k], line, sa) * m) * g
+                out[o + 1] = (at(near[k], line, sb) * (1 - m) + at(far[k], line, sb) * m) * g
+            } }
+        }
+        if let prev, prev.count == out.count {
+            var diff: Float = 0
+            for i in 0..<out.count { diff += abs(out[i] - prev[i]) }
+            diff /= Float(out.count)
+            if diff < cut {   // 切镜头直接跟新帧；小变化才平滑
+                var moved: Float = 0
+                for i in 0..<out.count {
+                    out[i] = prev[i] * smooth + out[i] * (1 - smooth)
+                    moved = max(moved, abs(out[i] - prev[i]))
+                }
+                if moved < still { return Result(sideways: sideways, near: nil, far: nil, acc: prev) }
+            }
+        }
+        // 按屏幕方向排好像素：左 / 上那块贴画面的一侧在右 / 下
+        let iw = sideways ? side : lines, ih = sideways ? lines : side
+        var a = [UInt8](repeating: 255, count: iw * ih * 4), b = a
+        func put(_ buf: inout [UInt8], _ col: Int, _ row: Int, _ line: Int, _ x: Int, _ which: Int) {
+            let d = (row * iw + col) * 4
+            for k in 0..<3 { buf[d + k] = UInt8(max(0, min(255, out[((line * side + x) * 3 + k) * 2 + which]))) }
+        }
+        for line in 0..<lines { for x in 0..<side {
+            if sideways {
+                put(&a, side - 1 - x, line, line, x, 0)
+                put(&b, x, line, line, x, 1)
+            } else {
+                put(&a, line, side - 1 - x, line, x, 0)
+                put(&b, line, x, line, x, 1)
+            }
+        } }
+        func image(_ buf: [UInt8]) -> CGImage? {
+            guard let p = CGDataProvider(data: Data(buf) as CFData) else { return nil }
+            return CGImage(width: iw, height: ih, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: iw * 4, space: cs,
+                           bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                           provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        }
+        return Result(sideways: sideways, near: image(a), far: image(b), acc: out)
+    }
+
+    /// 可分离均值模糊，多遍近似高斯；边缘按最近像素延伸
+    private static func blur(_ img: inout [[Float]], _ w: Int, _ h: Int, radius: Int, passes: Int) {
+        let span = Float(2 * radius + 1)
+        var tmp = [Float](repeating: 0, count: w * h)
+        for c in 0..<img.count {
+            for _ in 0..<passes {
+                for y in 0..<h {
+                    let row = y * w
+                    var sum: Float = 0
+                    for i in -radius...radius { sum += img[c][row + min(w - 1, max(0, i))] }
+                    for x in 0..<w {
+                        tmp[row + x] = sum / span
+                        sum += img[c][row + min(w - 1, x + radius + 1)] - img[c][row + max(0, x - radius)]
+                    }
+                }
+                for x in 0..<w {
+                    var sum: Float = 0
+                    for i in -radius...radius { sum += tmp[min(h - 1, max(0, i)) * w + x] }
+                    for y in 0..<h {
+                        img[c][y * w + x] = sum / span
+                        sum += tmp[min(h - 1, y + radius + 1) * w + x] - tmp[max(0, y - radius) * w + x]
+                    }
+                }
+            }
+        }
     }
 }
 
