@@ -912,7 +912,8 @@ struct DYMessagesScreen: View {
             // 信息里点开的分享视频：一关掉就把它的声音彻底收掉（见 DYListPlayer.hardStopOnDismiss）
             if p.items.isEmpty {
                 DYListPlayer(bridge: bridge, title: p.item.desc.isEmpty ? "视频" : p.item.desc,
-                             items: [p.item], start: 0, onAuthor: { _ in }, hardStopOnDismiss: true)
+                             items: [p.item], start: 0, onAuthor: { _ in }, hardStopOnDismiss: true,
+                             presentsAuthor: true)
             } else {
                 DYChatWorkPlayer(bridge: bridge, play: p, chat: nativeChat)
             }
@@ -4745,7 +4746,7 @@ private struct DYChatWorkPlayer: View {
         ZStack(alignment: .top) {
             DYListPlayer(bridge: bridge, title: "聊天视频", playback: playback,
                          loadOlder: { await loadOlderCards() },
-                         onAuthor: { _ in }, hardStopOnDismiss: true)
+                         onAuthor: { _ in }, hardStopOnDismiss: true, presentsAuthor: true)
             if let toast {
                 Text(toast).font(.footnote.weight(.medium)).foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 8)
