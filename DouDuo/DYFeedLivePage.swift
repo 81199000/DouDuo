@@ -53,6 +53,8 @@ struct DYFeedLivePage: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dyRootRailTab) private var rootRailTab
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @AppStorage(DYVideoFit.preferenceKey) private var fillWidth = true
     @State private var liveLikes: Int?
     @State private var liveViewers: String?
@@ -114,18 +116,30 @@ struct DYFeedLivePage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 14)
                 .padding(.trailing, 80)
+                // 沉浸时左下信息淡出；「点击进入直播间」保留，直播没有暂停态，靠它提示可以进
+                .opacity(immersed ? 0 : 1)
+                .allowsHitTesting(!immersed)
+                .accessibilityHidden(immersed)
             }
             .padding(.bottom, max(insets.bottom, 12) + 28)
-            // 沉浸时只留画面：入口按钮和左下信息淡出，点画面仍可进直播间
-            .opacity(immersed ? 0 : 1)
-            .allowsHitTesting(!immersed)
-            .accessibilityHidden(immersed)
-            // 侧栏模式由根视图的侧栏放退出键（railEntries），这里只管没有侧栏的界面
+            // 侧栏模式由根视图的侧栏放退出键（railEntry），这里只管没有侧栏的界面：
+            // 按视频页按钮列的同一套定位放，退出键落在视频页「更多」的位置
             if menuImmersive, rootRailTab == nil {
-                exitImmersiveButton
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(.trailing, 8)
-                .padding(.bottom, max(insets.bottom, 12) + 28)
+                HStack(alignment: .bottom, spacing: 12) {
+                    Spacer(minLength: 0)
+                    immersiveColumn
+                        .offset(x: DYDuoMetrics.actionRailHorizontalOffset(
+                            isRegular: hSize == .regular,
+                            trailingInset: max(insets.trailing, DYDuoMetrics.windowRightInset),
+                            columnWidth: 54, outerPadding: 12,
+                            opticalLeadingInset: theme.media.expandedRailOpticalInset))
+                        .modifier(DYRailReservedNudge())
+                        .offset(x: hSize == .compact ? -9 : 0)
+                        .padding(.bottom, vSize == .compact ? 8 : 56)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, max(insets.bottom, 18) + 36)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -194,9 +208,30 @@ struct DYFeedLivePage: View {
         guard isCurrent, let rootRailTab else { return [] }
         // 沉浸时侧栏只留退出沉浸，位置与视频页一致
         if menuImmersive {
-            return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(exitImmersiveButton))]
+            return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(immersiveColumn))]
         }
         return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(railActions))]
+    }
+
+    /// 沉浸时的按钮列：照视频页按钮列的结构（同样的按钮个数和间距）占位但不显示，
+    /// 下面放退出沉浸，这样它和视频页的退出键（在「更多」位）上下对齐
+    private var immersiveColumn: some View {
+        var slots = [
+            DYRailSlot(id: "douyin.feed.live.immersive.like", icon: "heart", text: "0", tint: fg, action: {}),
+            DYRailSlot(id: "douyin.feed.live.immersive.comments", icon: "ellipsis.bubble", text: "0", tint: fg, action: {}),
+            DYRailSlot(id: "douyin.feed.live.immersive.collect", icon: "star", text: "0", tint: fg, action: {}),
+        ]
+        if rootRailTab == nil {
+            slots.append(DYRailSlot(id: "douyin.feed.live.immersive.search", icon: "magnifyingglass", tint: fg, action: {}))
+        }
+        slots.append(DYRailSlot.fit(fill: fillWidth, tint: fg, id: "douyin.feed.live.immersive.fit") {})
+        return VStack(spacing: theme.media.actionGroupSpacing) {
+            DYRailCapsule(slots: slots)
+                .hidden()
+                .accessibilityHidden(true)
+            exitImmersiveButton
+        }
+        .themeShadow(.mediaLabel)
     }
 
     private var exitImmersiveButton: some View {
