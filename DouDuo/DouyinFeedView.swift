@@ -2426,6 +2426,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             if tab == .live { selectTab(.recommend) }
         }
         .onChange(of: tab) { _, t in if t != .live { liveFromFeed = false } }
+        // 沉浸模式同时藏时间 / 信号（根视图按 DDStatusBarPolicy 藏）
+        .onChange(of: immersiveOn, initial: true) { _, on in DDStatusBarPolicy.shared.immersive = on }
+        .onDisappear { DDStatusBarPolicy.shared.immersive = false }
         .fullScreenCover(isPresented: $showMine, onDismiss: { DDPlayback.shared.releaseCover() }) {
             DYMineScreen(bridge: bridge,
                          onLogin: { reloadAfterLogin() },
@@ -3256,6 +3259,11 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     @State private var forwardedChat: DYForwardReceipt?
     @State private var visibleVideo: DYAweme?
     @State private var cleanScreen = false
+    private var statusBarImmersive: Bool {
+        guard mainTab == .home else { return false }
+        let menuImmersive = DYImmersiveState.shared.on && tab != .live && !(tab == .recommend && current?.live != nil)
+        return cleanScreen || menuImmersive
+    }
     private var showMine: Bool {
         get { mainTab == .mine }
         nonmutating set { mainTab = newValue ? .mine : .home }
@@ -3934,6 +3942,9 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             if tab == .live { selectTab(.recommend) }
         }
         .onChange(of: tab) { _, t in if t != .live { liveFromFeed = false } }
+        // 沉浸模式（底栏按钮或更多菜单）同时藏时间 / 信号（根视图按 DDStatusBarPolicy 藏）
+        .onChange(of: statusBarImmersive, initial: true) { _, on in DDStatusBarPolicy.shared.immersive = on }
+        .onDisappear { DDStatusBarPolicy.shared.immersive = false }
         .navigationDestination(item: Binding(get: { supportsSidePanel ? nil : authorTarget }, set: { if !supportsSidePanel { authorTarget = $0 } })) { a in
             DYAuthorScreen(bridge: bridge, author: a, onWeb: { u in web = DYWebTarget(url: u) },
                            onWorkPresentationChange: { authorWorkOpen = $0 })
