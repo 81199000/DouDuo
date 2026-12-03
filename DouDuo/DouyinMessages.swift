@@ -989,6 +989,7 @@ struct DYMessagesScreen: View {
                             // 外层整页忽略了顶部安全区；「我的」自带导航栏，内容要让开状态栏 + 导航栏，
                             // 否则页头（含「去登录」）被导航栏盖住、点不到。
                             mineContent
+                                .environment(\.dyMineVisible, showingMine)
                                 .safeAreaPadding(.top, messageTopInset)
                                 .padding(edge == .leading ? .leading : .trailing, reserve)
                                 .opacity(showingMine ? 1 : 0)
