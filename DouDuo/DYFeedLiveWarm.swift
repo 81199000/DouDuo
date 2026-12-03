@@ -213,10 +213,11 @@ final class DYFeedLiveWarm {
     }
 
     /// 页面自己连的那一路：先静音，0.6 秒后再停播；停完再留 10 秒才放（同 dispose 的说明，防主线程析构卡死）
-    static func stopLater(_ c: VLCPlayerController) {
+    static func stopLater(_ c: VLCPlayerController, immediately: Bool = false) {
         c.onError = nil
-        if plain {
-            // 停播是异步的，已经排进输出的一两秒声音会接着响完：先静音清空再停
+        if plain || immediately {
+            // 静音只是请求，退出还必须立即发出停播。
+            cancelPendingStop(c)
             silenceNow(c)
             c.stop()
             DDAudioSessionGate.noteVLCStopping()

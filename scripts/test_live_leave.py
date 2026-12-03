@@ -11,10 +11,10 @@ def check(ok, msg):
     print(("PASS " if ok else "FAIL ") + msg)
     if not ok: fails.append(msg)
 
-stop = page[page.index("private func stop()"):]
+stop = page[page.index("private func stop(immediately:"):]
 stop = stop[:stop.index("\n    }\n") + 6]
-check("DYFeedLiveWarm.disposeLater(w)" in stop and "DYFeedLiveWarm.stopLater(player)" in stop, "离开直播走延后停播")
-check("player.stop()" not in stop and "DYFeedLiveWarm.dispose(w)" not in stop, "离开直播不再当场停播")
+check("DYFeedLiveWarm.disposeLater(w)" in stop and "DYFeedLiveWarm.stopLater(player, immediately: immediately)" in stop, "离开直播走延后停播")
+check("if immediately {" in stop and "DYFeedLiveWarm.dispose(w)" in stop, "退出时预热接管的直播也立即停播")
 check(re.search(r"static let stopDelay: TimeInterval = 0\.[4-9]", warm) is not None, "停播延后 0.4–0.9 秒")
 check("audio?.volume = 0" in warm[warm.index("static func stopLater"):], "延后停播前先把音量拉到 0")
 check("cancelPendingStop(player)" in page, "0.6 秒内划回来会取消停播")
@@ -133,5 +133,11 @@ check("DDAudioFloor.valid(token)" in rv and "c === (warm?.controller ?? player)"
 check(page.count("restoreTask?.cancel(); restoreTask = nil") >= 2, "撤权 / 离开时取消恢复任务")
 sl = warm[warm.index("static func stopLater"):]
 check(sl.index("silenceNow(c)") < sl.index("c.stop()"), "直接停播前也先静音清空已排好的声音")
-check("willResignActiveNotification" in page and "resign-mute" in page, "退出 App 那一刻直播卡就静音")
+lifecycle = page[page.index("UIApplication.willResignActiveNotification"):page.index("DDAudioFloor.changed")]
+check(lifecycle.count("suspendForInactivity()") == 2, "失去焦点就停播，进后台补漏")
+suspend = page[page.index("private func suspendForInactivity()"):page.index("private func stop(immediately:")]
+check(suspend.index("guard !DDPlayback.bgPlay") < suspend.index("stop(immediately: true)"), "听书开启时不打断直播")
+check(suspend.index("stop(immediately: true)") < suspend.index("setActive(false"), "先停流再释放音频会话")
+check("if plain || immediately" in sl, "冷启动的直播退出不走延迟停播")
+check("guard suspendedForInactivity" in lifecycle and "guard !suspendedForInactivity else { return }" in page, "非活跃期间不重启，回来重开")
 sys.exit(1 if fails else 0)

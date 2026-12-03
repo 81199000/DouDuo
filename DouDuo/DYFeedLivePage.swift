@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// 推荐流新增内容的开关（设置 → 推荐与内容），默认都开。
@@ -35,6 +36,7 @@ struct DYFeedLivePage: View {
     private var player: VLCPlayerController { holder.player }
     @State private var playingSource: DYLiveStream?
     @State private var started = false
+    @State private var suspendedForInactivity = false
     @State private var sourceIndex = 0
     @State private var failed = false
     /// 主播已经下播：不再连，交给列表删卡
@@ -149,26 +151,16 @@ struct DYFeedLivePage: View {
         .ignoresSafeArea()
         .onAppear { if isCurrent { start() } }
         .onChange(of: isCurrent) { _, cur in cur ? start() : stop() }
-        // 上划回桌面 / 下拉控制中心那一刻就静音：等到退到后台再停播，退出动画期间声音还在响
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            guard started else { return }
-            restoreTask?.cancel(); restoreTask = nil
-            DYFeedLiveWarm.silenceNow(warm?.controller ?? player)
-            DYLiveModel.log("DDFEEDLIVE resign-mute room=\(live.roomID.suffix(6))")
-        }
-        // 只是下拉了控制中心又回来（没进后台、没停播）：把声音还回来
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            guard started, isCurrent, !muted else { return }
-            unmuteSoon(warm?.controller ?? player)
+            suspendForInactivity()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            guard started else { return }
-            DYLiveModel.log("DDFEEDLIVE background-drop room=\(live.roomID.suffix(6))")
-            stop()
-            holder.detach()
+            suspendForInactivity()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            guard isCurrent, !started else { return }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard suspendedForInactivity else { return }
+            suspendedForInactivity = false
+            guard isCurrent, !started, !ended else { return }
             stallRetries = 0
             start()
         }
@@ -310,6 +302,7 @@ struct DYFeedLivePage: View {
     }
 
     private func start() {
+        guard !suspendedForInactivity else { return }
         if DYLiveEnterClient.isEnded(webRid: live.webRid) {
             if let w = DYFeedLiveWarm.shared.take(live.roomID) { DYFeedLiveWarm.dispose(w) }
             ended = true
@@ -425,7 +418,28 @@ struct DYFeedLivePage: View {
         }
     }
 
-    private func stop() {
+    private func suspendForInactivity() {
+        guard !DDPlayback.bgPlay, started else { return }
+        suspendedForInactivity = true
+        stop(immediately: true)
+        holder.detach()
+        DYLiveModel.log("DDFEEDLIVE inactive-stop room=\(live.roomID.suffix(6))")
+        // 当前卡才拥有声音；不可让离场中的卡关闭其他页面的音频会话。
+        guard isCurrent, !DDPlayback.shared.coverHold else { return }
+        DDAudioKeepAlive.release()
+        DDAudioSessionGate.invalidate()
+        DDAudioSessionGuard.allowDeactivate {
+            do {
+                try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                DYLiveModel.log("DDFEEDLIVE inactive-audio-release ok")
+            } catch {
+                let code = (error as NSError).code
+                DYLiveModel.log("DDFEEDLIVE inactive-audio-release error=\(code)")
+            }
+        }
+    }
+
+    private func stop(immediately: Bool = false) {
         if shownAt > 0 { DYLiveModel.log("DDFEEDLIVE leave-before-frame room=\(live.roomID.suffix(6)) after=\(Int((CACurrentMediaTime() - shownAt) * 1000))ms"); shownAt = 0 }
         guard started else { return }
         let t0 = CACurrentMediaTime()
@@ -433,9 +447,17 @@ struct DYFeedLivePage: View {
         started = false
         restoreTask?.cancel(); restoreTask = nil
         stallTask?.cancel(); stallTask = nil
-        // 先静音、0.6 秒后再停播：别跟下一条视频开播撞在同一刻（见 DYFeedLiveWarm.stopDelay）
-        if let w = warm { warm = nil; DYFeedLiveWarm.disposeLater(w); return }
-        DYFeedLiveWarm.stopLater(player)
+        if let w = warm {
+            warm = nil
+            if immediately {
+                DYFeedLiveWarm.silenceNow(w.controller)
+                DYFeedLiveWarm.dispose(w)
+            } else {
+                DYFeedLiveWarm.disposeLater(w)
+            }
+        } else {
+            DYFeedLiveWarm.stopLater(player, immediately: immediately)
+        }
     }
 
     /// 静音过的这一路重新出声：音频输出建好前设音量无效，前 3 秒盯着拉回来（离开 / 退到后台立刻停手）
