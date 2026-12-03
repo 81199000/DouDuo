@@ -148,6 +148,7 @@ extension DYRecommendFeedHost {
         #if DEBUG
         if ProcessInfo.processInfo.environment["DOUDUO_HASHTAG_FIXTURE"] == "1" { return }
         #endif
+        feed.syncLikedOverrides()
         guard initialized, !refreshing, !feed.offlinePlayback, tab == .recommend,
               let first = feed.items.first else { return }
         if currentID == nil {
@@ -453,6 +454,8 @@ extension DYRecommendFeedHost {
         if !feed.offlinePlayback {
             preloader.clear()
             feed.reset()
+            feed.liked.removeAll()
+            feed.collected.removeAll()
             currentID = nil
         }
         bridge.reload()
