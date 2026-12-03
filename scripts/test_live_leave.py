@@ -131,4 +131,7 @@ rv = rv[:rv.index("\n    }\n") + 6]
 check("DDAudioFloor.valid(token)" in rv and "c === (warm?.controller ?? player)" in rv and "restoreTask?.cancel()" in rv,
       "恢复音量循环校验切页编号 + 播放器实例，并可被取消")
 check(page.count("restoreTask?.cancel(); restoreTask = nil") >= 2, "撤权 / 离开时取消恢复任务")
+sl = warm[warm.index("static func stopLater"):]
+check(sl.index("silenceNow(c)") < sl.index("c.stop()"), "直接停播前也先静音清空已排好的声音")
+check("willResignActiveNotification" in page and "resign-mute" in page, "退出 App 那一刻直播卡就静音")
 sys.exit(1 if fails else 0)

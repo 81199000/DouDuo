@@ -149,6 +149,18 @@ struct DYFeedLivePage: View {
         .ignoresSafeArea()
         .onAppear { if isCurrent { start() } }
         .onChange(of: isCurrent) { _, cur in cur ? start() : stop() }
+        // 上划回桌面 / 下拉控制中心那一刻就静音：等到退到后台再停播，退出动画期间声音还在响
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            guard started else { return }
+            restoreTask?.cancel(); restoreTask = nil
+            DYFeedLiveWarm.silenceNow(warm?.controller ?? player)
+            DYLiveModel.log("DDFEEDLIVE resign-mute room=\(live.roomID.suffix(6))")
+        }
+        // 只是下拉了控制中心又回来（没进后台、没停播）：把声音还回来
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            guard started, isCurrent, !muted else { return }
+            unmuteSoon(warm?.controller ?? player)
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             guard started else { return }
             DYLiveModel.log("DDFEEDLIVE background-drop room=\(live.roomID.suffix(6))")
@@ -347,6 +359,8 @@ struct DYFeedLivePage: View {
         DYFeedLiveWarm.cancelPendingStop(player)
         if DYFeedLiveWarm.plain {
             player.outputMuted = muted
+            // 离开 / 退出时静音过（silenceNow 把音量拉到 0），重新开播要拉回来
+            if !muted { unmuteSoon(player) }
         } else {
             let token = muted ? nil : DDAudioFloor.token(item.id)
             player.outputMuted = token == nil
@@ -422,6 +436,24 @@ struct DYFeedLivePage: View {
         // 先静音、0.6 秒后再停播：别跟下一条视频开播撞在同一刻（见 DYFeedLiveWarm.stopDelay）
         if let w = warm { warm = nil; DYFeedLiveWarm.disposeLater(w); return }
         DYFeedLiveWarm.stopLater(player)
+    }
+
+    /// 静音过的这一路重新出声：音频输出建好前设音量无效，前 3 秒盯着拉回来（离开 / 退到后台立刻停手）
+    private func unmuteSoon(_ c: VLCPlayerController) {
+        restoreTask?.cancel()
+        c.outputMuted = false
+        restoreTask = Task { @MainActor [weak c] in
+            for _ in 0..<30 {
+                guard !Task.isCancelled, let c, !muted, started, isCurrent,
+                      UIApplication.shared.applicationState == .active,
+                      c === (warm?.controller ?? player) else { return }
+                if let a = c.mediaPlayer.audio {
+                    if a.isMuted { a.isMuted = false }
+                    if a.volume == 0 { a.volume = 100 }
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
     }
 
     /// 离开时把音量拉到了 0：重新开播后音频输出建好前设音量无效，前 3 秒盯着拉回 100。

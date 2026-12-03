@@ -216,6 +216,8 @@ final class DYFeedLiveWarm {
     static func stopLater(_ c: VLCPlayerController) {
         c.onError = nil
         if plain {
+            // 停播是异步的，已经排进输出的一两秒声音会接着响完：先静音清空再停
+            silenceNow(c)
             c.stop()
             DDAudioSessionGate.noteVLCStopping()
             lingering.append(c)
