@@ -29,3 +29,14 @@ assert "hidesWhilePlaying: false" in live, "直播卡没有暂停态，退出键
 dock = (root / "DYNavigationDock.swift").read_text()
 assert "DYHiddenWhilePlaying(enabled: hidesWhilePlaying)" in dock
 print("ok immersive on feed live card")
+
+# 沉浸只在播放时藏界面：暂停后菜单回来，「更多」位仍是退出沉浸
+assert "!DYPlaybackVisibility.shared.paused" in re.search(r"private var immersiveOn: Bool \{(.*?)\n    \}", feed, re.S).group(1), "上游首页暂停时要退出隐藏"
+assert "!DYPlaybackVisibility.shared.paused" in re.search(r"private var statusBarImmersive: Bool \{(.*?)\n    \}", feed, re.S).group(1), "经典首页暂停时状态栏要回来"
+assert "private var chromeHidden: Bool { immersed && !DYPlaybackVisibility.shared.paused }" in feed
+assert ".environment(\\.duoCleanScreen, immersed)" in feed, "播放器干净画面仍按沉浸开关，暂停不重绑画中画音频"
+m = re.search(r"DYRailCapsule\(slots: railSlots\(fg\).*?\n(.*?)moreMenu\(fg\)", feed, re.S)
+assert m and ".opacity(chromeHidden ? 0 : 1)" in m.group(1) and "if immersed {" in m.group(1) and "DYImmersiveExitButton" in m.group(1), \
+    "侧栏按 chromeHidden 显示，「更多」位按 immersed 换成退出沉浸"
+assert "info(fg).opacity(chromeHidden ? 0 : 1)" in feed and "if !chromeHidden, !chromeMode.hidesInfo" in feed
+print("ok immersive only while playing")

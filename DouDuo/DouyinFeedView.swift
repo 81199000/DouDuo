@@ -1901,8 +1901,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State var noticeUnread = 0
     @State private var wideToken = UUID()
 
+    /// 沉浸只在播放时生效：暂停后顶栏 / 状态栏 / 模块入口都回来（直播卡没有暂停态，一直沉浸）
     private var immersiveOn: Bool {
-        DYImmersiveState.shared.on && tab != .live
+        DYImmersiveState.shared.on && tab != .live && !DYPlaybackVisibility.shared.paused
     }
 
     private var chrome: some View {
@@ -3261,7 +3262,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     @State private var cleanScreen = false
     private var statusBarImmersive: Bool {
         guard mainTab == .home else { return false }
-        let menuImmersive = DYImmersiveState.shared.on && tab != .live
+        let menuImmersive = DYImmersiveState.shared.on && tab != .live && !DYPlaybackVisibility.shared.paused
         return cleanScreen || menuImmersive
     }
     private var showMine: Bool {
@@ -4195,6 +4196,9 @@ struct DYUpstreamVideoPage: View {
     @StateObject private var boost = DYBoostControl()
     private var immersive: DYImmersiveState { DYImmersiveState.shared }
     private var immersed: Bool { immersive.on && onBack == nil }
+    /// 沉浸只在播放时藏界面：暂停后侧栏 / 信息都回来，「更多」位仍是退出沉浸。
+    /// 播放器自身的干净画面（duoCleanScreen）仍按 immersed，切暂停不重绑画中画音频。
+    private var chromeHidden: Bool { immersed && !DYPlaybackVisibility.shared.paused }
 
     init(item: DYAweme, isCurrent: Bool, insets: EdgeInsets, resume: Double?, liked: Bool, collected: Bool,
          onLike: @escaping () -> Void, onCollect: @escaping () -> Void, onDoubleTap: @escaping () -> Void,
@@ -4279,7 +4283,7 @@ struct DYUpstreamVideoPage: View {
                 DYAdaptiveActionRail { edge in
                     HStack(alignment: .bottom, spacing: 12) {
                         if edge == .leading { actionRail(fg, edge: edge) }
-                        if !immersed, !chromeMode.hidesInfo || (isCurrent && peek.on) { info(fg).transition(.opacity) }
+                        if !chromeHidden, !chromeMode.hidesInfo || (isCurrent && peek.on) { info(fg).transition(.opacity) }
                         Spacer(minLength: 0)
                         if edge == .trailing { actionRail(fg, edge: edge) }
                     }
@@ -4292,7 +4296,7 @@ struct DYUpstreamVideoPage: View {
                 .animation(.easeOut(duration: 0.15), value: boost.boosting)
             } else {
                 HStack(alignment: .bottom, spacing: 12) {
-                    info(fg).opacity(immersed ? 0 : 1).allowsHitTesting(!immersed)
+                    info(fg).opacity(chromeHidden ? 0 : 1).allowsHitTesting(!chromeHidden)
                     Spacer(minLength: 0)
                     actions(fg)
                         .offset(x: DYDuoMetrics.actionRailHorizontalOffset(
@@ -4462,9 +4466,9 @@ struct DYUpstreamVideoPage: View {
                 .accessibilityIdentifier(backIdentifier)
             }
             DYRailCapsule(slots: railSlots(fg), blocksTap: { boost.blocksTap }, boost: boost)
-                .opacity(immersed ? 0 : 1)
-                .allowsHitTesting(!immersed)
-                .accessibilityHidden(immersed)
+                .opacity(chromeHidden ? 0 : 1)
+                .allowsHitTesting(!chromeHidden)
+                .accessibilityHidden(chromeHidden)
             if immersed {
                 DYImmersiveExitButton(tint: fg) { withAnimation(.easeOut(duration: 0.2)) { immersive.on = false } }
             } else {
