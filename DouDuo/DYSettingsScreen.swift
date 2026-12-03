@@ -219,7 +219,8 @@ struct DYSettingsScreen: View {
     }
 }
 
-/// 设置行：左彩色圆角图标块 + 标题 / 小字说明 + 右侧控件（与 GuoDuo 设置同款）
+/// 设置行：左单色玻璃图标块 + 标题 / 小字说明 + 右侧控件（与 GuoDuo 设置同款）。
+/// `tint` 保留只为兼容旧调用，图标块不再按行换色。
 struct DDSettingRow<Trailing: View>: View {
     let icon: String
     let tint: Color
@@ -229,11 +230,13 @@ struct DDSettingRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 29, height: 29)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Color.primary.opacity(0.82))
+                .frame(width: 30, height: 30)
+                .background(Color.primary.opacity(0.08), in: shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body).foregroundStyle(.primary)
                 if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
