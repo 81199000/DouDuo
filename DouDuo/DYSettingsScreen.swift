@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 完整设置页：「更多 → 设置」点进来。行样式与 GuoDuo 一致：左侧彩色圆角图标块 + 标题 / 小字说明 + 右侧控件。
+/// 完整设置页：「更多 → 设置」点进来。行样式与 GuoDuo 一致：苹果设置同款分组定色图标块、绿色开关 + 标题 / 小字说明 + 右侧控件。
 /// 当前视频相关的操作（转发 / 不感兴趣 / 下载 / 倍速 / 静音 / 听书 / 自动连播 / 发弹幕）和铺满宽度都在播放页菜单，这里不重复。
 struct DYSettingsScreen: View {
     /// 清缓存后让宿主把当前视频重新挂回播放器
@@ -39,17 +39,17 @@ struct DYSettingsScreen: View {
         NavigationStack {
             List {
                 Section {
-                    DDSettingRow(icon: "circle.lefthalf.filled", tint: .indigo, title: "外观") {
+                    DDSettingRow(icon: "circle.lefthalf.filled", tint: DDSettingTint.gray, title: "外观") {
                         Picker("外观", selection: $appearance) {
                             ForEach(DDAppearance.allCases) { mode in
                                 Text(mode.title).tag(mode.rawValue)
                             }
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 210)
+                        .frame(width: 192)
                         .accessibilityIdentifier("settings.appearance")
                     }
-                    DDSettingRow(icon: "rectangle.3.group.fill", tint: accent, title: "界面模式") {
+                    DDSettingRow(icon: "rectangle.3.group.fill", tint: DDSettingTint.gray, title: "界面模式") {
                         Picker("界面模式", selection: $chromeMode) {
                             ForEach(DDChromeMode.availableCases) { m in
                                 Label(m.title, systemImage: m.symbol).tag(m.rawValue)
@@ -61,14 +61,14 @@ struct DYSettingsScreen: View {
                 } header: { Text("界面") }
 
                 Section {
-                    DDSettingRow(icon: "wifi", tint: .blue, title: "Wi-Fi 清晰度") {
+                    DDSettingRow(icon: "wifi", tint: DDSettingTint.blue, title: "Wi-Fi 清晰度") {
                         Picker("Wi-Fi 清晰度", selection: $wifiQuality) {
                             ForEach(DYVideoQuality.allCases) { Text($0.title).tag($0.rawValue) }
                         }
                         .labelsHidden()
                         .accessibilityIdentifier("settings.quality.wifi")
                     }
-                    DDSettingRow(icon: "antenna.radiowaves.left.and.right", tint: .green, title: "蜂窝数据清晰度") {
+                    DDSettingRow(icon: "antenna.radiowaves.left.and.right", tint: DDSettingTint.blue, title: "蜂窝数据清晰度") {
                         Picker("蜂窝数据清晰度", selection: $cellularQuality) {
                             ForEach(DYVideoQuality.allCases) { Text($0.title).tag($0.rawValue) }
                         }
@@ -80,19 +80,19 @@ struct DYSettingsScreen: View {
                 }
 
                 Section {
-                    DDSettingRow(icon: "sun.max.fill", tint: .orange, title: "环境光", subtitle: "视频没铺满时四周跟随画面颜色") {
-                        Toggle("环境光", isOn: ambientOn).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "sun.max.fill", tint: DDSettingTint.orange, title: "环境光", subtitle: "视频没铺满时四周跟随画面颜色") {
+                        Toggle("环境光", isOn: ambientOn).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.ambient")
                     }
-                    DDSettingRow(icon: "speaker.slash.fill", tint: .gray, title: "打开时默认静音", subtitle: "不打断正在放的音乐") {
-                        Toggle("打开时默认静音", isOn: $launchMuted).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "speaker.slash.fill", tint: DDSettingTint.orange, title: "打开时默认静音", subtitle: "不打断正在放的音乐") {
+                        Toggle("打开时默认静音", isOn: $launchMuted).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.launch.muted")
                     }
-                    DDSettingRow(icon: "text.bubble.fill", tint: .blue, title: "弹幕") {
-                        Toggle("显示弹幕", isOn: $danmakuEnabled).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "text.bubble.fill", tint: DDSettingTint.orange, title: "弹幕") {
+                        Toggle("显示弹幕", isOn: $danmakuEnabled).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("douyin.danmaku.enabled")
                     }
-                    DDSettingRow(icon: "line.3.horizontal.decrease", tint: .cyan, title: "弹幕密度") {
+                    DDSettingRow(icon: "line.3.horizontal.decrease", tint: DDSettingTint.orange, title: "弹幕密度") {
                         Picker("弹幕密度", selection: $density) {
                             ForEach(DYDanmakuPolicy.Density.allCases) { Text($0.title).tag($0.rawValue) }
                         }
@@ -100,8 +100,8 @@ struct DYSettingsScreen: View {
                         .disabled(!danmakuEnabled)
                         .accessibilityIdentifier("douyin.danmaku.density")
                     }
-                    DDSettingRow(icon: "pip.enter", tint: .indigo, title: "离开应用时自动画中画") {
-                        Toggle("离开应用时自动画中画", isOn: $autoPiP).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "pip.enter", tint: DDSettingTint.orange, title: "离开应用时自动画中画") {
+                        Toggle("离开应用时自动画中画", isOn: $autoPiP).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.autoPip")
                     }
                 } header: { Text("播放") } footer: {
@@ -112,37 +112,37 @@ struct DYSettingsScreen: View {
                     NavigationLink {
                         DYHashtagFilterScreen(currentTags: [], embedded: true)
                     } label: {
-                        DDSettingRow(icon: "eye.slash.fill", tint: .red, title: "按关键词屏蔽视频") {
+                        DDSettingRow(icon: "eye.slash.fill", tint: DDSettingTint.blue, title: "按关键词屏蔽视频") {
                             let n = DYHashtagFilter(rawValue: blockedHashtags).tags.count
                             Text(n == 0 ? "未设置" : "已屏蔽 \(n) 个").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .accessibilityIdentifier("douyin.hashtags.manage")
-                    DDSettingRow(icon: "rectangle.landscape.rotate", tint: .purple, title: "横屏时只放横屏内容", subtitle: "横着拿或展开大屏时") {
-                        Toggle("横屏时只放横屏内容", isOn: $landscapeOnly).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "rectangle.landscape.rotate", tint: DDSettingTint.blue, title: "横屏时只放横屏内容", subtitle: "横着拿或展开大屏时") {
+                        Toggle("横屏时只放横屏内容", isOn: $landscapeOnly).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("douyin.landscape.only")
                     }
-                    DDSettingRow(icon: "rectangle.portrait.fill", tint: .mint, title: "竖屏时固定 70% 竖屏视频", subtitle: "关掉按抖音推荐原顺序") {
-                        Toggle("竖屏时固定 70% 竖屏视频", isOn: $portraitMix).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "rectangle.portrait.fill", tint: DDSettingTint.blue, title: "竖屏时固定 70% 竖屏视频", subtitle: "关掉按抖音推荐原顺序") {
+                        Toggle("竖屏时固定 70% 竖屏视频", isOn: $portraitMix).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.portrait.mix")
                     }
-                    DDSettingRow(icon: "dot.radiowaves.left.and.right", tint: .pink, title: "推荐里插入直播间") {
-                        Toggle("推荐里插入直播间", isOn: $feedLive).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "dot.radiowaves.left.and.right", tint: DDSettingTint.blue, title: "推荐里插入直播间") {
+                        Toggle("推荐里插入直播间", isOn: $feedLive).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.feed.live")
                     }
-                    DDSettingRow(icon: "megaphone.fill", tint: .yellow, title: "推荐里显示广告") {
-                        Toggle("推荐里显示广告", isOn: $feedAds).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "megaphone.fill", tint: DDSettingTint.blue, title: "推荐里显示广告") {
+                        Toggle("推荐里显示广告", isOn: $feedAds).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.feed.ads")
                     }
-                    DDSettingRow(icon: "cart.fill", tint: .orange, title: "显示视频商品", subtitle: "带货视频上的小黄车") {
-                        Toggle("显示视频商品（小黄车）", isOn: $feedProduct).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "cart.fill", tint: DDSettingTint.blue, title: "显示视频商品", subtitle: "带货视频上的小黄车") {
+                        Toggle("显示视频商品（小黄车）", isOn: $feedProduct).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.feed.product")
                     }
                 } header: { Text("推荐") }
 
                 Section {
-                    DDSettingRow(icon: "bell.badge.fill", tint: .red, title: "应用内私信通知", subtitle: "App 内收到私信时顶部弹横幅") {
-                        Toggle("应用内私信通知", isOn: $dmNotifications).labelsHidden().tint(accent)
+                    DDSettingRow(icon: "bell.badge.fill", tint: DDSettingTint.red, title: "应用内私信通知", subtitle: "App 内收到私信时顶部弹横幅") {
+                        Toggle("应用内私信通知", isOn: $dmNotifications).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.dm.notify")
                     }
                 } header: { Text("私信") }
@@ -151,13 +151,13 @@ struct DYSettingsScreen: View {
                     NavigationLink {
                         DYOfflineDownloadScreen(candidateSource: offlineCandidateSource, interactionBridge: offlineInteractionBridge)
                     } label: {
-                        DDSettingRow(icon: "tray.and.arrow.down.fill", tint: .teal, title: "离线视频") { EmptyView() }
+                        DDSettingRow(icon: "tray.and.arrow.down.fill", tint: DDSettingTint.green, title: "离线视频") { EmptyView() }
                     }
                     .accessibilityIdentifier("settings.cache.offline")
                     NavigationLink {
                         DYStorageScreen(onCleared: onCacheCleared)
                     } label: {
-                        DDSettingRow(icon: "externaldrive.fill", tint: .green, title: "储存空间", subtitle: "视频缓存、离线视频") {
+                        DDSettingRow(icon: "externaldrive.fill", tint: DDSettingTint.green, title: "储存空间", subtitle: "视频缓存、离线视频") {
                             if let cacheBytes {
                                 Text(ByteCountFormatter.string(fromByteCount: cacheBytes, countStyle: .file))
                                     .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -171,11 +171,11 @@ struct DYSettingsScreen: View {
 
                 Section {
                     NavigationLink { FCFeedbackScreen() } label: {
-                        DDSettingRow(icon: "exclamationmark.bubble.fill", tint: .orange, title: "问题反馈", subtitle: "遇到 Bug 或有建议，告诉开发者") { EmptyView() }
+                        DDSettingRow(icon: "exclamationmark.bubble.fill", tint: DDSettingTint.blue, title: "问题反馈", subtitle: "遇到 Bug 或有建议，告诉开发者") { EmptyView() }
                     }
                     .accessibilityIdentifier("settings.feedback")
                     NavigationLink { FCMyFeedbackScreen() } label: {
-                        DDSettingRow(icon: "tray.full.fill", tint: .blue, title: "我的反馈",
+                        DDSettingRow(icon: "tray.full.fill", tint: DDSettingTint.blue, title: "我的反馈",
                                      subtitle: feedback.unreadCount > 0 ? "有 \(feedback.unreadCount) 条新进度" : nil) {
                             if feedback.unreadCount > 0 {
                                 Text("\(feedback.unreadCount)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.white)
@@ -192,17 +192,20 @@ struct DYSettingsScreen: View {
                     NavigationLink {
                         DDAboutScreen()
                     } label: {
-                        DDSettingRow(icon: "info.circle.fill", tint: .gray, title: "关于 DouDuo") {
+                        DDSettingRow(icon: "info.circle.fill", tint: DDSettingTint.gray, title: "关于 DouDuo") {
                             Text("v\(DDUpdateChecker.currentVersion)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
                     .accessibilityIdentifier("douyin.about.entry")
                 } header: { Text("关于") }
             }
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color.ddBackground)
+            .background(Color(uiColor: .systemGroupedBackground))
+            // 苹果设置同款：菜单当前值灰色，开关绿色
+            .tint(.secondary)
             .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }.accessibilityIdentifier("settings.done")
@@ -219,7 +222,17 @@ struct DYSettingsScreen: View {
     }
 }
 
-/// 设置行：左彩色圆角图标块 + 标题 / 小字说明 + 右侧控件（与 GuoDuo 设置同款）
+/// 设置图标块只用这 5 个系统色（苹果设置同款），按分组定色，不一行一个色
+enum DDSettingTint {
+    static let gray = Color(uiColor: .systemGray)
+    static let blue = Color(uiColor: .systemBlue)
+    static let orange = Color(uiColor: .systemOrange)
+    static let green = Color(uiColor: .systemGreen)
+    static let red = Color(uiColor: .systemRed)
+}
+
+/// 设置行：苹果「设置」同款 29pt 渐变圆角图标块（白图标）+ 标题 / 小字说明 + 右侧控件（与 GuoDuo 同款）。
+/// `tint` 只传 DDSettingTint 这 5 个色，同一分组用同一色。
 struct DDSettingRow<Trailing: View>: View {
     let icon: String
     let tint: Color
@@ -228,15 +241,15 @@ struct DDSettingRow<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.white)
                 .frame(width: 29, height: 29)
                 .background(tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body).foregroundStyle(.primary)
-                if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                Text(title).font(.body).foregroundStyle(.primary).layoutPriority(1)
+                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 8)
             trailing()
@@ -270,18 +283,18 @@ struct DDAboutScreen: View {
             }
             Section {
                 Button { showNotes = true } label: {
-                    DDSettingRow(icon: "sparkles", tint: .purple, title: "本版更新内容") { link }
+                    DDSettingRow(icon: "sparkles", tint: DDSettingTint.blue, title: "本版更新内容") { link }
                 }
                 .accessibilityIdentifier("douyin.about.notes")
                 Button { openURL(DDUpdateChecker.repoURL) } label: {
-                    DDSettingRow(icon: "chevron.left.forwardslash.chevron.right", tint: Color(white: 0.32), title: "DouDuo 开源仓库",
+                    DDSettingRow(icon: "chevron.left.forwardslash.chevron.right", tint: DDSettingTint.gray, title: "DouDuo 开源仓库",
                                  subtitle: DDUpdateChecker.repo) { link }
                 }
                 .accessibilityIdentifier("douyin.about")
             } header: { Text("版本") }
         }
         .scrollContentBackground(.hidden)
-        .background(Color.ddBackground)
+        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("关于")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showNotes) {
