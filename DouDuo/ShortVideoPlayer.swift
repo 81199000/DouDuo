@@ -939,6 +939,8 @@ struct PlayerPage: View {
             if let v = vlc {
                 if active {
                     v.mediaPlayer.audio?.isMuted = outMuted
+                    // 自动连播滑走时停在片尾：滑回来先回到开头
+                    if v.duration > 1, v.current >= v.duration - 0.3 { v.seekTo(0) }
                     v.resume()
                     isPlaying = true
                     watchVLC(v)
@@ -962,8 +964,11 @@ struct PlayerPage: View {
                 // 先开播：已缓冲够就跳过 AVPlayer 的「评估缓冲速率」等待，直接按目标速率走（抖音同款「零首帧」的关键）
                 DDAudioSessionGate.ensureActive()
                 isPlaying = true
+                // 自动连播滑走时这条停在片尾：滑回来播放头还在尾巴上，直接起播没有数据可播，画面卡住。先回到开头
+                let rewinding = isParkedAtEnd(p)
+                if rewinding { seekTo(0) }
                 // 有 1 秒就直接播（原 1.5 秒）：不够时系统会先「攒够再播」，1–1.5 秒那几条白等 1 秒多
-                if DYPlaybackTelemetry.bufferedAhead(p) >= 1.0, p.currentItem?.status == .readyToPlay,
+                if !rewinding, DYPlaybackTelemetry.bufferedAhead(p) >= 1.0, p.currentItem?.status == .readyToPlay,
                    seamAudio.mode == .fallbackAVPlayer || seamAudio.mode == .noAudio {
                     p.isMuted = seamAudio.mode == .noAudio || outMuted
                     p.playImmediately(atRate: playRate)
@@ -2377,6 +2382,12 @@ struct PlayerPage: View {
         let pos = seamAudio.currentMediaTime ?? p.currentTime().seconds
         dmClock.userToggle(pos, playing: isPlaying, rate: Double(playRate))
         if userPaused && offlineContext?.inLibrary == true { savePosition(pos) }
+    }
+
+    /// 播放头停在片尾（播完被自动连播翻走的那条）
+    private func isParkedAtEnd(_ p: AVPlayer) -> Bool {
+        guard let d = p.currentItem?.duration.seconds, d.isFinite, d > 1 else { return false }
+        return p.currentTime().seconds >= d - 0.3
     }
 
     private func seekTo(_ pos: Double) {
