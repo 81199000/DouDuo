@@ -1627,9 +1627,15 @@ struct DYLiveFeed: View {
                         .allowsHitTesting(false)
                         .accessibilityIdentifier("live.ambient")
                 }
+                // 画面层缩到画面本身大小：VLC 渲染层的留边不透明，按整格铺开再左贴边时会在另一侧留下黑条
+                let hostSize = DYLiveLayoutAVideo.aspect(of: model.playbackVideoSize) > 0
+                    ? DYVideoFit.contentSize(container: videoFrame.size,
+                                             videoAspect: Double(DYLiveLayoutAVideo.aspect(of: model.playbackVideoSize)),
+                                             fillWidth: fillWidth)
+                    : videoFrame.size
                 DYLiveVideoHost(controller: model.vlc, view: model.videoView, fillWidth: fillWidth,
                                 letterbox: shown.layout == .existing ? (ambientLevel > 0 ? .clear : .black) : .black)
-                    .frame(width: videoFrame.width, height: videoFrame.height)
+                    .frame(width: hostSize.width, height: hostSize.height)
                     .position(x: videoFrame.midX + DYDuoMetrics.closedPortraitVideoOffset(
                                   viewport: videoFrame.size,
                                   videoAspect: model.playbackVideoSize.height > 1
