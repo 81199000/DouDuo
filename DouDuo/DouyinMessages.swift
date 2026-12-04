@@ -4475,7 +4475,7 @@ struct DYForwardOfficialScreen: View {
     (() => {
       if (window.__ddPicker) return;
       const post = (k, extra) => { try { window.webkit.messageHandlers.ddPick.postMessage(JSON.stringify(Object.assign({k}, extra || {}))); } catch (_) {} };
-      let cfg = null, pending = null, watching = null, timer = null, query = '';
+      let cfg = null, pending = null, timer = null, query = '', press = null;
       const css = c => `
         html, body { background: transparent !important; overflow: hidden !important; }
         body * { visibility: hidden !important; }
@@ -4495,10 +4495,29 @@ struct DYForwardOfficialScreen: View {
         [data-dd-panel] [data-dd-name] { font: ${c.font}px/1.3 -apple-system, system-ui, "PingFang SC", sans-serif !important; color: ${c.color} !important; white-space: normal !important; word-break: break-all !important; overflow: hidden !important; display: -webkit-box !important; -webkit-line-clamp: 2 !important; -webkit-box-orient: vertical !important; }
         [data-dd-panel] [data-dd-hit] { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; opacity: 0.011 !important; z-index: 3 !important; }
       `;
+      const panelSelector = '[data-e2e="video-share-container"]';
+      const position = cell => Math.round(Number(/translateY\((-?[\d.]+)px\)/.exec(cell?.getAttribute('style') || '')?.[1] || 0));
+      let sampledPanel = null, signature = '', firstRowsAt = null, changedAt = 0, revision = 0;
+      const rosterStable = (panel, hits) => {
+        const now = performance.now();
+        if (sampledPanel !== panel || !hits.length) {
+          if (sampledPanel !== panel || signature) revision++;
+          sampledPanel = panel;
+          signature = '';
+          firstRowsAt = null;
+        }
+        if (!hits.length) return false;
+        firstRowsAt ??= now;
+        const next = JSON.stringify(hits.map(h => [h.getAttribute('data-userid'), position(h.parentElement?.parentElement)]));
+        if (next !== signature) { signature = next; changedAt = now; revision++; }
+        // 首批联系人不是完整列表；后续插入或重排时也暂不接收点击。
+        return now - firstRowsAt >= 2000 && now - changedAt >= 700;
+      };
       const tag = () => {
-        const panel = document.querySelector('[data-e2e="video-share-container"]');
+        const panel = document.querySelector(panelSelector);
+        const hits = panel ? [...panel.querySelectorAll('[data-userid]')] : [];
+        const stable = rosterStable(panel, hits);
         if (!panel) return 0;
-        const hits = [...panel.querySelectorAll('[data-userid]')];
         if (!hits.length) { post('count', {text: '0'}); return 0; }
         for (const a of ['data-dd-list','data-dd-cell','data-dd-hide','data-dd-anc','data-dd-row','data-dd-avw','data-dd-av','data-dd-namew','data-dd-name','data-dd-hit','data-dd-off'])
           for (const el of panel.querySelectorAll('[' + a + ']')) el.removeAttribute(a);
@@ -4510,8 +4529,7 @@ struct DYForwardOfficialScreen: View {
         for (const c of list.children) {
           if (!c.querySelector('[data-userid]')) { c.setAttribute('data-dd-hide', ''); continue; }
           c.setAttribute('data-dd-cell', '');
-          const m = /translateY\((-?[\d.]+)px\)/.exec(c.getAttribute('style') || '');
-          const ord = m ? String(Math.round(parseFloat(m[1]))) : '0';
+          const ord = String(position(c));
           if (c.style.order !== ord) c.style.order = ord;
           const nm = (c.textContent || '').replace(/分享$/, '');
           if (query && !nm.toLowerCase().includes(query.toLowerCase())) c.setAttribute('data-dd-off', ''); else { c.removeAttribute('data-dd-off'); shown++; }
@@ -4534,15 +4552,15 @@ struct DYForwardOfficialScreen: View {
           }
         }
         post('count', {text: String(shown), total: String(hits.length)});
-        if (watching !== panel) {
-          watching = panel;
-          new MutationObserver(ms => {
-            if (ms.every(m => m.type === 'attributes' && m.attributeName !== 'style')) return;
-            clearTimeout(timer); timer = setTimeout(tag, 80);
-          }).observe(panel, {childList: true, subtree: true, attributes: true, attributeFilter: ['style']});
-        }
-        return Math.max(shown, 1);
+        return stable ? Math.max(shown, 1) : 0;
       };
+      const rosterObserver = new MutationObserver(ms => {
+        const panel = document.querySelector(panelSelector);
+        if (panel === sampledPanel && (!panel || !ms.some(m => panel.contains(m.target)))) return;
+        // 即使尚未重新布置面板，也先作废旧布局上的按压。
+        rosterStable(panel, panel ? [...panel.querySelectorAll('[data-userid]')] : []);
+        clearTimeout(timer); timer = setTimeout(tag, 80);
+      });
       window.__ddPicker = {
         search(q) {
           query = String(q || '').trim();
@@ -4552,6 +4570,7 @@ struct DYForwardOfficialScreen: View {
           return true;
         },
         apply(c) {
+          if (!cfg) rosterObserver.observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'data-userid', 'data-e2e']});
           cfg = c;
           let style = document.getElementById('dd-forward-row');
           if (!style) { style = document.createElement('style'); style.id = 'dd-forward-row'; }
@@ -4579,13 +4598,36 @@ struct DYForwardOfficialScreen: View {
         lock();
         if (t && t.blur) setTimeout(() => t.blur(), 0);
       }, true);
+      document.addEventListener('pointerdown', e => {
+        if (!cfg || !e.isPrimary) return;
+        const hit = e.target?.closest?.('[data-userid]');
+        const panel = hit?.closest(panelSelector);
+        press = panel ? {
+          stable: rosterStable(panel, [...panel.querySelectorAll('[data-userid]')]),
+          uid: hit.getAttribute('data-userid'), revision
+        } : null;
+      }, true);
+      document.addEventListener('pointercancel', () => { if (press) press.stable = false; }, true);
       document.addEventListener('click', e => {
-        const hit = e.target && e.target.closest ? e.target.closest('[data-dd-hit]') : null;
-        if (!hit || !cfg) return;
+        const hit = e.target?.closest?.('[data-userid]');
+        const panel = cfg && hit?.closest(panelSelector);
+        const activation = press;
+        press = null;
+        if (!panel) return;
+        // 同步检查当前 DOM，连尚未被观察器标记的新按钮也要拦住。
+        const stable = rosterStable(panel, [...panel.querySelectorAll('[data-userid]')]);
+        const uid = hit.getAttribute('data-userid');
+        const samePress = activation?.stable && activation.uid === uid && activation.revision === revision;
+        if (!stable || !uid || hit.getAttribute('data-dd-hit') === null ||
+            ((activation || e.detail > 0) && !samePress)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
         const row = hit.closest('[data-dd-row]');
         const name = ((row && row.querySelector('[data-dd-name]')) || {}).textContent || '';
         pending = Date.now();
-        post('tap', {uid: hit.getAttribute('data-userid') || '', name: name.trim(), trusted: e.isTrusted});
+        post('tap', {uid, name: name.trim(), trusted: e.isTrusted});
       }, true);
       const seen = t => { if (!pending || Date.now() - pending > 15000) return; t = (t || '').trim(); if (t && t.length <= 30) post('text', {text: t}); };
       new MutationObserver(ms => {
