@@ -1,4 +1,4 @@
-// DouDuo 三姿态：外屏 / 半折叠 / 内屏平放。
+// 抖多三姿态：外屏 / 半折叠 / 内屏平放。
 // iOS 27.1 用 ArrangementView.overlay（书本：视频 leading、评论 trailing；桌面：视频在上、评论在下）。
 // 更低版本回退容器宽度 wide>=700，不读方向、不读 UIScreen。
 import SwiftUI

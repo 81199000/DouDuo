@@ -206,7 +206,7 @@ struct DYSettingsScreen: View {
                     NavigationLink {
                         DDAboutScreen()
                     } label: {
-                        DDSettingRow(icon: "info.circle.fill", tint: DDSettingTint.gray, title: "关于 DouDuo") {
+                        DDSettingRow(icon: "info.circle.fill", tint: DDSettingTint.gray, title: "关于抖多") {
                             Text("v\(DDUpdateChecker.currentVersion)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
@@ -287,7 +287,7 @@ struct DDAboutScreen: View {
                         .font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: 72, height: 72)
                         .background(theme.accent.color(for: scheme).gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    Text("DouDuo").font(.title2.weight(.bold))
+                    Text("抖多").font(.title2.weight(.bold))
                     Text("版本 \(DDAppVersion.display)")
                         .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         .accessibilityIdentifier("douyin.about.version")
@@ -301,7 +301,7 @@ struct DDAboutScreen: View {
                 }
                 .accessibilityIdentifier("douyin.about.notes")
                 Button { openURL(DDUpdateChecker.repoURL) } label: {
-                    DDSettingRow(icon: "chevron.left.forwardslash.chevron.right", tint: DDSettingTint.gray, title: "DouDuo 开源仓库",
+                    DDSettingRow(icon: "chevron.left.forwardslash.chevron.right", tint: DDSettingTint.gray, title: "抖多开源仓库",
                                  subtitle: DDUpdateChecker.repo) { link }
                 }
                 .accessibilityIdentifier("douyin.about")

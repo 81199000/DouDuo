@@ -999,7 +999,7 @@ struct DYMessagesScreen: View {
             } else {
             DYAdaptiveActionRail { systemEdge in
                 GeometryReader { safe in
-                    // 全屏时一律放右边。分屏且系统竖栏在左（DouDuo 在左半屏）时跟视频页一样进左边那一列
+                    // 全屏时一律放右边。分屏且系统竖栏在左（抖多在左半屏）时跟视频页一样进左边那一列
                     // 否则左边那一列空着成黑边、侧栏挤在中间
                     let edge: HorizontalEdge = systemEdge == .leading && DYWindowSplit.isSplit ? .leading : .trailing
                     // 系统竖栏和侧栏同一边时，栏居中到那一列；不同边时离边 12
