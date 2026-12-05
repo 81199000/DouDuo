@@ -4595,11 +4595,6 @@ struct DYUpstreamVideoPage: View {
         if item.images.isEmpty {
             out.append(DYRailSlot.fit(fill: autoFit, tint: fg) { autoFit.toggle(); onToast?(autoFit ? "铺满：开" : "完整画面") })
         }
-        // 默认模式：沉浸入口放在一级栏（铺满下面），不再藏在「更多」里
-        if onBack == nil, chromeMode == .classic {
-            out.append(DYRailSlot(id: "douyin.immersive", icon: "arrow.up.left.and.arrow.down.right", tint: fg,
-                                  label: "沉浸模式") { withAnimation(.easeOut(duration: 0.2)) { immersive.on = true } })
-        }
         return out
     }
 
@@ -4659,7 +4654,7 @@ struct DYUpstreamVideoPage: View {
                 Button("稍后再看", systemImage: "clock") { addWatchLater() }
                     .accessibilityIdentifier("douyin.watchlater.add")
             }
-            if onBack == nil, chromeMode != .classic {
+            if onBack == nil {
                 Button("沉浸模式", systemImage: "arrow.up.left.and.arrow.down.right") {
                     withAnimation(.easeOut(duration: 0.2)) { immersive.on = true }
                 }
