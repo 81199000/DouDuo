@@ -11,6 +11,22 @@
       "name": "DouDuo",
       "bundleIdentifier": "me.rrmm.douduo",
       "type": "1",
+      "version": "2.0.9",
+      "versionDate": "2026-12-05T16:44:19+00:00",
+      "versionDescription": "DouDuo 2.0.9 · 沉浸按钮 · 弹幕调节 · 震动反馈\n\n包为未签名 IPA，需要自行签名安装。\n\n播放\n- 长按视频面板即可进入设置，入口位置固定，不用再到处找。\n- 默认模式的右侧栏新增沉浸按钮，一键进入沉浸播放。\n- 自动连播开关现在打开或关闭后立即生效。\n- 滑回已经播完的上一条视频时，会先回到开头再播放，不再卡住。\n- 从视频页切到消息页更流畅，不再卡顿掉帧。\n\n评论\n- 楼中楼回复会清楚显示回复的是谁。\n\n私信与消息\n- 聊天列表里可以删除聊天好友，删除后不会再被同步加回来。\n- 修复消息里的图文内容背景音乐不播放的问题。（#96，感谢 @TastSong）\n\n直播\n- 未拉伸模式下，直播间画面右侧不再出现黑条。\n\n下载与分享\n- 下载和分享完成时会有震动提示。\n- 分享时要等联系人列表加载完成后才能点击发送，避免误发给别人。\n\n设置\n- 弹幕设置新增字体大小和透明度滑块，可按喜好调节。\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，官网 oneduo.app 是长期固定入口。",
+      "subtitle": "原生 SwiftUI 第三方抖音客户端，适配折叠屏与 iPad",
+      "localizedDescription": "DouDuo：开源免费的第三方抖音客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
+      "lock": "0",
+      "downloadURL": "https://github.com/81199000/DouDuo/releases/download/v2.0.9/DouDuo-2.0.9-unsigned.ipa",
+      "isLanZouCloud": "0",
+      "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
+      "tintColor": "FE2C55",
+      "size": "22084386"
+    },
+    {
+      "name": "DouDuo",
+      "bundleIdentifier": "me.rrmm.douduo",
+      "type": "1",
       "version": "2.0.8",
       "versionDate": "2026-12-03T17:02:50+00:00",
       "versionDescription": "DouDuo 2.0.8 · 长视频快进修复 · 点赞同步 · 沉浸播放优化\n\n包为未签名 IPA，需要自行签名安装。\n\n播放\n- 修复长视频拖动进度条后可能卡住、不继续播放的问题。\n- 关闭听书模式时，退出 App 会立即停止推荐页直播卡的播放，不再继续留声。\n- 沉浸模式播放时隐藏状态栏和操作界面，暂停后恢复；刷到直播卡时保持沉浸，并保留进入直播间的按钮。\n- 环境光改用画面边缘实时延展，减少黑边带来的突兀感。\n\n喜欢与私信\n- 点赞以服务端确认为准；成功后同步红心与「我的喜欢」，刚取消的作品不会被尚未同步的旧列表加回来。\n- 从私信打开作品时，点击作者头像可进入主页。\n\n设置\n- 换成更清晰的分组布局和图标样式。\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，官网 oneduo.app 是长期固定入口。",
@@ -70,22 +86,6 @@
       "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
       "tintColor": "FE2C55",
       "size": "21986304"
-    },
-    {
-      "name": "DouDuo",
-      "bundleIdentifier": "me.rrmm.douduo",
-      "type": "1",
-      "version": "2.0.4",
-      "versionDate": "2026-11-29T19:19:29+00:00",
-      "versionDescription": "DouDuo 2.0.4 · 长视频不再断续卡顿 · 清晰度可选 · 设置加回三个开关\n\n包为未签名 IPA，需要自行签名安装。\n\n播放\n- 长视频不再断断续续：前后画面复杂程度差别大的长视频，之前没快进也会每隔几秒卡一下，现在会按实际剩余的缓冲继续下载。\n- 清晰度可选：设置里新增「清晰度」，Wi-Fi 和蜂窝数据分开选，可选自动、1080p、720p、540p。默认自动，用这条视频最清晰的一档，蜂窝网络下不再自动降画质。选的档没有时，用比它低的最近一档。\n\n设置\n- 加回三个开关：\n  - 应用内私信通知（默认开）\n  - 横屏时只放横屏内容（默认关）\n  - 竖屏时固定 70% 竖屏视频（默认关）\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，点个 Star、关注 @81199000，避免走失。官网 oneduo.app 是长期固定入口。\n\n验证与仍需确认的边界\n- 长视频卡顿：模拟器上用前高后低码率的长视频、同一网速做前后对比：修复前前 70 秒卡 19 次，修复后不卡；作者真机上的长视频还在观察。\n- 清晰度：模拟器上逐档切换核对过选中的档位；真机只确认了默认自动档。\n- 三个开关：模拟器上确认显示与默认值，切换后的推荐排序沿用之前的逻辑。",
-      "subtitle": "原生 SwiftUI 第三方抖音客户端，适配折叠屏与 iPad",
-      "localizedDescription": "DouDuo：开源免费的第三方抖音客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
-      "lock": "0",
-      "downloadURL": "https://github.com/81199000/DouDuo/releases/download/v2.0.4/DouDuo-2.0.4-unsigned.ipa",
-      "isLanZouCloud": "0",
-      "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
-      "tintColor": "FE2C55",
-      "size": "21959206"
     }
   ]
 }
