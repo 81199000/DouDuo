@@ -81,6 +81,7 @@ final class DDPlayback {
     func register(_ id: UUID, stop: @escaping () -> Void, start: @escaping () -> Void,
                   retainsAudioSession: (() -> Bool)? = nil, playsInsideCover: Bool = false, coverLevel: Int = 0) {
         lock.lock(); defer { lock.unlock() }
+        sessionEpoch += 1   // 新播放器登记：作废排队中的关会话
         stoppers[id] = stop; starters[id] = start
         coverLevels[id] = coverLevel
         if let retainsAudioSession { sessionRetainers[id] = retainsAudioSession }
@@ -148,11 +149,38 @@ final class DDPlayback {
         if !keepSession {
             if Thread.isMainThread { MainActor.assumeIsolated { DDAudioKeepAlive.release() } }
             else { DispatchQueue.main.sync { MainActor.assumeIsolated { DDAudioKeepAlive.release() } } }
+            if reason == .cover {
+                // 打开信息页等覆盖层时人还在前台：关音频会话可能卡住主线程几百毫秒（转场掉帧），挪到后台队列做
+                deactivateSessionOffMain()
+            } else {
+                DDAudioSessionGuard.allowDeactivate {
+                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                }
+            }
+        }
+    }
+
+    private static let sessionQueue = DispatchQueue(label: "douduo.session-deactivate", qos: .utility)
+    private var sessionEpoch = 0
+
+    /// 后台队列关会话。排队期间如果又有播放器起播（epoch 变了）就不关，避免掐掉刚起的声音。
+    private func deactivateSessionOffMain() {
+        lock.lock(); sessionEpoch += 1; let epoch = sessionEpoch; lock.unlock()
+        Self.sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); let current = self.sessionEpoch; self.lock.unlock()
+            guard current == epoch else { return }
             DDAudioSessionGuard.allowDeactivate {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
         }
     }
+
+    /// 有播放器要起播：作废还在排队的关会话请求
+    private func cancelPendingSessionDeactivate() {
+        lock.lock(); sessionEpoch += 1; lock.unlock()
+    }
+
     func resumeAll() {
         guard DYLivePlaybackGate.apply(appIsActive: appIsActive, command: .resume) else { return }
         appIsActive = true
@@ -177,6 +205,7 @@ final class DDPlayback {
         let s = starters.filter { id, _ in let l = coverLevels[id] ?? 0; return l > 0 && coverDepth <= l }.map(\.value)
         lock.unlock()
         guard !s.isEmpty else { return }
+        cancelPendingSessionDeactivate()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: DYLaunchMute.sessionOptions)
         try? AVAudioSession.sharedInstance().setActive(true)
         s.forEach { $0() }
@@ -187,6 +216,7 @@ final class DDPlayback {
         ddWrite("DDBG resumeAll count=\(s.count)")
         #endif
         if !s.isEmpty {
+            cancelPendingSessionDeactivate()
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: DYLaunchMute.sessionOptions)
             try? AVAudioSession.sharedInstance().setActive(true)
         }
