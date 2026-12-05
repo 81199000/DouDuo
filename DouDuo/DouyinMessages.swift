@@ -3775,6 +3775,7 @@ struct DYForwardScreen: View {
                 defer { saving = false }
                 do {
                     try await DYSaver.save(item, fromOfflineLibrary: fromOfflineLibrary)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
                     saveMessage = item.images.isEmpty ? "视频已保存到相册" : "图集已保存到相册"
                 } catch { saveMessage = "保存失败：\(error.localizedDescription)" }
             }
@@ -3788,7 +3789,13 @@ struct DYForwardScreen: View {
 
 private struct DYForwardSystemShare: UIViewControllerRepresentable {
     let url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, completed, _, _ in
+            if completed { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        }
+        return controller
+    }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 

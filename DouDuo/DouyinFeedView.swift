@@ -4470,6 +4470,7 @@ struct DYUpstreamVideoPage: View {
         Task {
             do {
                 try await DYSaver.save(item, fromOfflineLibrary: usesOfflineFile)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
                 onToast?(item.images.isEmpty ? "视频已保存到相册" : "图集已保存到相册")
             } catch {
                 onToast?("保存失败：\(error.localizedDescription)")
