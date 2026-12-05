@@ -4680,6 +4680,7 @@ struct DYUpstreamVideoPage: View {
 @available(iOS 27.1, *)
 struct DYClassicVideoPage: View {
     @Environment(\.dyOfflineVideoPlayback) private var offlinePlayback
+    @Environment(\.dyOpenSettings) private var openSettings
     private var usesOfflineFile: Bool { offlinePlayback?.inLibrary == true }
     @Environment(\.duoCleanScreen) private var cleanScreen
     @Environment(\.duoSystemBars) private var systemBars
@@ -4914,7 +4915,11 @@ struct DYClassicVideoPage: View {
             DYVideoOptionsPanel(onDislike: onDislike, onSendDanmaku: bridge == nil ? nil : {
                 dm.showInput = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { danmakuFocused = true }
-            }, onWatchLater: bridge == nil ? nil : { addWatchLater() })
+            }, onWatchLater: bridge == nil ? nil : { addWatchLater() },
+            onSettings: usesOfflineFile || openSettings == nil ? nil : {
+                // 先让视频设置面板收起，再打开设置页（与发弹幕同样错开时机）
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openSettings?() }
+            })
         }
         .onAppear { if isCurrent { publishVisible() } }
         .onChange(of: isCurrent) { _, active in if active { publishVisible() } }
