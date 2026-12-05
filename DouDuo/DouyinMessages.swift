@@ -69,6 +69,31 @@ final class DYMessageCache: ObservableObject {
         save()
     }
 
+    /// 用户删除过的会话：id → 删除时间（秒）。原生列表同步靠它挡住已删会话被重新拉回列表；
+    /// 删除之后再有新消息时同步会清掉墓碑让会话回到列表（与官方表现一致）。
+    @Published private(set) var deletedConversations: [String: Double] = [:]
+    private static let deletedConversationsCap = 500
+
+    func markDeleted(_ id: String) {
+        deletedConversations[id] = Date().timeIntervalSince1970
+        if deletedConversations.count > Self.deletedConversationsCap {
+            let excess = deletedConversations.count - Self.deletedConversationsCap
+            for old in deletedConversations.sorted(by: { $0.value < $1.value }).prefix(excess) {
+                deletedConversations.removeValue(forKey: old.key)
+            }
+        }
+        persistDeletedConversations()
+    }
+    func reviveDeleted(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        for id in ids { deletedConversations.removeValue(forKey: id) }
+        persistDeletedConversations()
+    }
+    private func persistDeletedConversations() {
+        snapshot.deletedConversations = deletedConversations
+        save()
+    }
+
     func isUnfollowed(_ row: DYConversationRow) -> Bool {
         guard !row.stranger, row.kind == 1, let sec = row.sec, !sec.isEmpty else { return false }
         return follow[sec] == 0
@@ -138,6 +163,7 @@ final class DYMessageCache: ObservableObject {
         var friendCursor: String?
         var friendHasMore: Bool?
         var hiddenConversations: [String: DYConversationRow]?
+        var deletedConversations: [String: Double]?
     }
     var snapshot = { var s = Snapshot(); s.v = Snapshot.currentV; return s }()
     let chatModel = DouyinWebModel()
@@ -198,6 +224,7 @@ final class DYMessageCache: ObservableObject {
                 snapshot = Snapshot()
                 selectedChat = nil; strangerRows = []; strangerUnread = nil; unfollowedRows = []
                 follow = [:]; follower = [:]; followChecked = []; hiddenConversations = [:]
+                deletedConversations = [:]
             }
             return
         }
@@ -239,6 +266,7 @@ final class DYMessageCache: ObservableObject {
         selectedChat = nil; strangerRows = []; strangerUnread = nil; unfollowedRows = []
         follow = snapshot.follow ?? [:]; follower = snapshot.follower ?? [:]; followChecked = []
         hiddenConversations = snapshot.hiddenConversations ?? [:]
+        deletedConversations = snapshot.deletedConversations ?? [:]
         DYPeopleCache.shared.activate(scope: scope)
         if !DYPeopleCache.shared.hasFriendsSnapshot && !snapshot.friends.isEmpty {
             DYPeopleCache.shared.mergeFriends(snapshot.friends, scope: scope)
@@ -1343,15 +1371,21 @@ struct DYMessagesScreen: View {
     }
 
     private func changeConversation(_ row: DYConversationRow, action: DYChatWebBridge.Action) async {
-        guard changingConversation == nil, openingChat == nil, let web = chatModel.web else { return }
+        guard changingConversation == nil, openingChat == nil, let web = chatModel.web else {
+            DYLiveModel.log("DDCHGACT skip action=\(action.rawValue) id=\(row.id.suffix(6)) busy=\(changingConversation != nil || openingChat != nil) web=\(chatModel.web != nil)")
+            return
+        }
+        DYLiveModel.log("DDCHGACT begin action=\(action.rawValue) id=\(row.id.suffix(6)) native=\(DYNativeChat.enabled)")
         changingConversation = row.id
         let scope = cache.accountScope
         defer { changingConversation = nil }
         do {
             try await DYChatOpener.change(row, action: action, web: web)
             guard cache.accountScope == scope else { return }
+            DYLiveModel.log("DDCHGACT ok action=\(action.rawValue) id=\(row.id.suffix(6))")
             if action == .delete {
                 cache.unhide(row.id)
+                cache.markDeleted(row.id)
                 conversations.removeAll { $0.id == row.id }
                 cache.snapshot.conversations = conversations
                 cache.save()
@@ -1365,6 +1399,7 @@ struct DYMessagesScreen: View {
             await readConversations()
         } catch {
             guard cache.accountScope == scope else { return }
+            DYLiveModel.log("DDCHGACT fail action=\(action.rawValue) id=\(row.id.suffix(6))")
             actionError = "操作未完成，请刷新会话后重试。"
         }
     }
