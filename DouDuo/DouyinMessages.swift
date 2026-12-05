@@ -1380,7 +1380,17 @@ struct DYMessagesScreen: View {
         let scope = cache.accountScope
         defer { changingConversation = nil }
         do {
-            try await DYChatOpener.change(row, action: action, web: web)
+            // 删除会话优先走原生接口；原生没成功（或是陌生人面板里的行）再退回网页菜单
+            var done = false
+            if action == .delete, DYNativeChat.enabled, !row.stranger, row.id.hasPrefix("conversation:") {
+                do {
+                    try await DYNativeIM.shared.deleteConversation(String(row.id.dropFirst("conversation:".count)))
+                    done = true
+                } catch {
+                    DYLiveModel.log("DDCHGACT native-delete fail \(error) id=\(row.id.suffix(6)) fallback=web")
+                }
+            }
+            if !done { try await DYChatOpener.change(row, action: action, web: web) }
             guard cache.accountScope == scope else { return }
             DYLiveModel.log("DDCHGACT ok action=\(action.rawValue) id=\(row.id.suffix(6))")
             if action == .delete {
