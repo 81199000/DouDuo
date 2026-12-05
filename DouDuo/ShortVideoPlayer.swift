@@ -252,6 +252,9 @@ extension PlayerPage {
 final class PageLife {
     var alive = false
     var generation = 0
+    /// 播完要做的事：每次渲染都更新。播放结束回调在建播放器时就挂好了，
+    /// 直接读结构体里的 onEnded 会一直是挂回调那一刻的值，中途开关自动连播不生效。
+    var onEnded: (() -> Void)?
 }
 
 /// 极简模式：长按圆形模块入口时，让当前视频页把左下角的作者和标题临时显示出来（松手消失）。
@@ -616,6 +619,7 @@ struct PlayerPage: View {
 
     var body: some View {
         let offlinePosition = isActive && firstFrame && playingLocalFile ? offlineContext?.position : nil
+        let _ = (pageLife.onEnded = onEnded)
         ZStack {
             // 视频画面区出画前与留边一律纯黑，不随亮色外观变白
             Color.black
@@ -957,6 +961,25 @@ struct PlayerPage: View {
                 try? AVAudioSession.sharedInstance().setCategory(.playback, options: DYLaunchMute.sessionOptions)
                 try? AVAudioSession.sharedInstance().setActive(true)
                 startFast(hd: p)
+                return
+            }
+            // 播完被自动连播带走的那条停在片尾：滑回来从头播，不卡在最后一帧
+            if active, let d = p.currentItem?.duration.seconds, d.isFinite, d > 1,
+               p.currentTime().seconds >= d - 0.3 {
+                DYLiveModel.log("DDREPLAY \(id.suffix(6)) at=\(String(format: "%.2f", p.currentTime().seconds))/\(String(format: "%.2f", d))")
+                isPlaying = true
+                p.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+                    DispatchQueue.main.async {
+                        guard canControlPlayback, isPlaying, player === p else { return }
+                        if seamAudio.isEngaged {
+                            seamAudio.loopToZero(rate: playRate, muted: outMuted)
+                        } else {
+                            p.isMuted = seamAudio.mode == .noAudio || outMuted
+                            p.rate = playRate
+                        }
+                    }
+                }
+                seamAudio.setActive(true, isPlaying: true, rate: playRate, muted: outMuted)
                 return
             }
             if active {
@@ -1358,7 +1381,7 @@ struct PlayerPage: View {
             guard let p, player === p, canControlPlayback, isPlaying else { return }
             noteSavedPlayback(completed: true)
             if completeOfflinePlayback() { return }
-            if let onEnded { onEnded() }
+            if let onEnded = pageLife.onEnded { onEnded() }
             else {
                 p.seek(to: .zero)
                 seamAudio.loopToZero(rate: playRate, muted: outMuted)
@@ -2134,7 +2157,7 @@ struct PlayerPage: View {
                 guard let v, vlc === v, canControlPlayback, isPlaying else { return }
                 noteSavedPlayback(completed: true)
                 if completeOfflinePlayback() { return }
-                if let onEnded { onEnded() } else { v.seekTo(0); v.resume() }
+                if let onEnded = pageLife.onEnded { onEnded() } else { v.seekTo(0); v.resume() }
             }
         }
         vlc = v
@@ -2259,11 +2282,11 @@ struct PlayerPage: View {
                                                              object: p.currentItem, queue: .main) { _ in
             MainActor.assumeIsolated {
                 guard canControlPlayback, isPlaying, player === p else { return }
-                DYLiveModel.log("DDEND id=\(id.suffix(4)) autoNext=\(onEnded != nil) active=\(playbackIsActive)")
+                DYLiveModel.log("DDEND id=\(id.suffix(4)) autoNext=\(pageLife.onEnded != nil) active=\(playbackIsActive)")
                 if offlineContext?.localOnly != true, continueFromRemote(p) { return }
                 noteSavedPlayback(completed: true)
                 if completeOfflinePlayback() { return }
-                if let onEnded {
+                if let onEnded = pageLife.onEnded {
                     onEnded()
                 } else {
                     // 抖音同款：单条循环
