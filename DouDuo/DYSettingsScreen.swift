@@ -22,6 +22,8 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
+    @AppStorage(DYDanmakuStyle.fontSizeKey) private var danmakuFontSize = DYDanmakuStyle.defaultFontSize
+    @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = DYDanmakuStyle.defaultOpacity
     @AppStorage(DYDMNotificationSettings.notifyKey) private var dmNotifications = true
     @AppStorage("douyin_wide_landscape_v1") private var landscapeOnly = false
     @AppStorage("douyin_portrait_mix_v1") private var portraitMix = false
@@ -99,6 +101,18 @@ struct DYSettingsScreen: View {
                         .labelsHidden()
                         .disabled(!danmakuEnabled)
                         .accessibilityIdentifier("douyin.danmaku.density")
+                    }
+                    DDSettingRow(icon: "textformat.size", tint: DDSettingTint.orange, title: "弹幕字体大小", subtitle: "\(Int(danmakuFontSize.rounded())) pt") {
+                        Slider(value: $danmakuFontSize, in: DYDanmakuStyle.fontSizeRange, step: 1)
+                            .frame(width: 150)
+                            .disabled(!danmakuEnabled)
+                            .accessibilityIdentifier("douyin.danmaku.fontSize")
+                    }
+                    DDSettingRow(icon: "circle.lefthalf.filled", tint: DDSettingTint.orange, title: "弹幕透明度", subtitle: "\(Int((danmakuOpacity * 100).rounded()))%") {
+                        Slider(value: $danmakuOpacity, in: DYDanmakuStyle.opacityRange, step: 0.05)
+                            .frame(width: 150)
+                            .disabled(!danmakuEnabled)
+                            .accessibilityIdentifier("douyin.danmaku.opacity")
                     }
                     DDSettingRow(icon: "pip.enter", tint: DDSettingTint.orange, title: "离开应用时自动画中画") {
                         Toggle("离开应用时自动画中画", isOn: $autoPiP).labelsHidden().tint(Color(uiColor: .systemGreen))

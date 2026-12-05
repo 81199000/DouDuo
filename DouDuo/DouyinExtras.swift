@@ -1060,6 +1060,8 @@ struct DYDanmakuLayer: View {
     let clock: DYDanmakuClock
     let topInset: CGFloat
     @AppStorage(DYDanmakuPolicy.densityKey) private var densityRaw = DYDanmakuPolicy.Density.standard.rawValue
+    @AppStorage(DYDanmakuStyle.fontSizeKey) private var fontSizeSetting = DYDanmakuStyle.defaultFontSize
+    @AppStorage(DYDanmakuStyle.opacityKey) private var opacitySetting = DYDanmakuStyle.defaultOpacity
     private let deduplicate = DYDanmakuPolicy.deduplicate
 
     private var renderItems: [DYDanmaku] {
@@ -1079,7 +1081,8 @@ struct DYDanmakuLayer: View {
             let lanes = min(density.maxLanes, Int(max(0, (region.bottom - region.top) / DYDanmakuStyle.laneHeight)))
             DYDanmakuLiveSurface(items: renderItems, clock: clock, regionTop: region.top,
                                  regionHeight: max(0, region.bottom - region.top), lanes: lanes,
-                                 density: density, deduplicate: deduplicate)
+                                 density: density, deduplicate: deduplicate,
+                                 fontSize: CGFloat(fontSizeSetting), opacity: CGFloat(opacitySetting))
                 .frame(width: g.size.width, height: g.size.height)
         }
         .allowsHitTesting(false)
