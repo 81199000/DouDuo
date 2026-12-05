@@ -843,7 +843,8 @@ extension DouyinBridge {
       images: ddImages(c), sticker: ddSticker(c),
       uid: ddStableID(c.user && c.user.uid),
       parent: ddStableID(c.reply_id),
-      replyTo: ddStableID(c.reply_to_reply_id) }));
+      replyTo: ddStableID(c.reply_to_reply_id),
+      replyToName: c.reply_to_username || null }));
     return JSON.stringify({ status: r.s, items, cursor: d.cursor || 0, hasMore: !!d.has_more, msg: null });
     """#
 }

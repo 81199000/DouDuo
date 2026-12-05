@@ -336,6 +336,7 @@ fileprivate struct DYRawComment: Decodable {
     let sticker: DYRawSticker?
     let reply_id: DYFlexID?
     let reply_to_reply_id: DYFlexID?
+    let reply_to_username: String?
     let reply_comment: [DYRawComment]?
 
     private static func pick(_ o: DYRawURL?) -> (u: String, w: Double, h: Double)? {
@@ -358,7 +359,8 @@ fileprivate struct DYRawComment: Decodable {
                          avatar: user?.avatar_thumb?.url_list?.first, digg: digg_count ?? 0,
                          time: create_time ?? 0, replies: topLevel ? (reply_comment_total ?? 0) : 0, ip: ip_label,
                          sec: user?.sec_uid, userDigged: user_digged ?? 0, images: images, sticker: stk,
-                         pinned: nil, parent: reply_id?.value, uid: user?.uid?.value, replyTo: reply_to_reply_id?.value)
+                         pinned: nil, parent: reply_id?.value, uid: user?.uid?.value, replyTo: reply_to_reply_id?.value,
+                         replyToName: reply_to_username)
     }
 }
 

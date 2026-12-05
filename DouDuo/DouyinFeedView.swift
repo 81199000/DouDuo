@@ -205,6 +205,8 @@ struct DYComment: Identifiable, Decodable, Equatable {
     /// 稳定作者 UID 与精确被回复目标；缺字段时不得猜测送达。
     var uid: String? = nil
     var replyTo: String? = nil
+    /// 接口直接给的被回复者昵称（楼中楼回复他人时），目标没加载出来时兜底显示
+    var replyToName: String? = nil
 }
 
 /// 评论里的一张图：缩略图用于列表，原图用于点开全屏
@@ -1447,7 +1449,8 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
       images: ddImages(c), sticker: ddSticker(c),
       parent: ddStableID(c.reply_id),
       uid: ddStableID(c.user && c.user.uid),
-      replyTo: ddStableID(c.reply_to_reply_id)
+      replyTo: ddStableID(c.reply_to_reply_id),
+      replyToName: c.reply_to_username || null
     });
     // insert_ids 定位楼中楼时，那条回复挂在一级评论的 reply_comment 里
     const items = (d.comments || []).map(c => Object.assign(one(c), (ins && c.reply_comment && c.reply_comment.length) ? { pinned: c.reply_comment.map(r => Object.assign(one(r), { replies: 0 })) } : {}));
@@ -6129,13 +6132,33 @@ struct DYCommentPanel: View {
         }
     }
 
+    /// 楼中楼回复的是哪位：先在已加载的回复里按被回复评论的 cid 找，找不到再用接口给的昵称。
+    /// 直接回一级评论（没有 reply_to_reply_id）不标，上下文本来就是那条一级评论。
+    private func replyTargetName(_ c: DYComment) -> String? {
+        if c.replyTo != nil, let t = pending[c.id]?.replyTarget, !t.name.isEmpty { return t.name }
+        guard let to = c.replyTo, !to.isEmpty, to != c.parent else { return nil }
+        var pool = c.parent.flatMap { replies[$0] } ?? []
+        if pool.isEmpty { pool = replies.values.flatMap { $0 } }
+        if let hit = pool.first(where: { $0.id == to }), !hit.name.isEmpty { return hit.name }
+        if let n = c.replyToName, !n.isEmpty { return n }
+        return nil
+    }
+
     private func rowBody(_ c: DYComment) -> some View {
         HStack(alignment: .top, spacing: 10) {
             CachedAsyncImage(url: c.avatar.flatMap(URL.init(string:))) { img in img.resizable().scaledToFill() }
                 placeholder: { Color.primary.opacity(0.08) }
                 .frame(width: 32, height: 32).clipShape(Circle())
             VStack(alignment: .leading, spacing: 4) {
-                Text(c.name).font(.caption.weight(.semibold)).foregroundStyle(.themeTextSecondary)
+                HStack(spacing: 4) {
+                    Text(c.name).font(.caption.weight(.semibold)).lineLimit(1)
+                    if let to = replyTargetName(c) {
+                        Image(systemName: "arrowtriangle.right.fill").font(.system(size: 7))
+                        Text(to).font(.caption.weight(.semibold)).lineLimit(1)
+                            .accessibilityIdentifier("douyin.comment.replyto")
+                    }
+                }
+                .foregroundStyle(.themeTextSecondary)
                 if !c.text.isEmpty {
                     DYEmojiStore.shared.rich(translated[c.id] ?? c.text).font(.subheadline).foregroundStyle(.themeTextPrimary)
                         .fixedSize(horizontal: false, vertical: true)
