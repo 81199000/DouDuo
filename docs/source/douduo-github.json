@@ -11,6 +11,22 @@
       "name": "DouDuo",
       "bundleIdentifier": "me.rrmm.douduo",
       "type": "1",
+      "version": "2.1.0",
+      "versionDate": "2026-12-05T20:20:03+00:00",
+      "versionDescription": "抖多 2.1.0 · DouDuo 正式更名抖多 · 删除聊天更稳 · 右侧栏恢复整齐\n\n包为未签名 IPA，需要自行签名安装。\n\n更名\n- DouDuo 现在叫「抖多」：桌面名称、设置、关于页和各类提示里的名字都已更新。\n- 包名、软件源和更新地址不变，直接覆盖安装即可，登录状态、缓存和设置都保留。\n\n播放\n- 撤掉默认模式右侧栏的沉浸按钮（2.0.9 加的），它会让右侧栏按钮错位。沉浸模式仍可从「更多」里进入。\n\n私信\n- 删除聊天好友改走抖音官方的会话删除接口，之前在消息列表里经常弹「操作未完成」，现在能直接删掉；官方接口没成功时仍会退回原来的方式。\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，官网 oneduo.app 是长期固定入口。",
+      "subtitle": "原生 SwiftUI 第三方抖音客户端，适配折叠屏与 iPad",
+      "localizedDescription": "DouDuo：开源免费的第三方抖音客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
+      "lock": "0",
+      "downloadURL": "https://github.com/81199000/DouDuo/releases/download/v2.1.0/DouDuo-2.1.0-unsigned.ipa",
+      "isLanZouCloud": "0",
+      "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
+      "tintColor": "FE2C55",
+      "size": "22087393"
+    },
+    {
+      "name": "DouDuo",
+      "bundleIdentifier": "me.rrmm.douduo",
+      "type": "1",
       "version": "2.0.9",
       "versionDate": "2026-12-05T16:44:19+00:00",
       "versionDescription": "DouDuo 2.0.9 · 沉浸按钮 · 弹幕调节 · 震动反馈\n\n包为未签名 IPA，需要自行签名安装。\n\n播放\n- 长按视频面板即可进入设置，入口位置固定，不用再到处找。\n- 默认模式的右侧栏新增沉浸按钮，一键进入沉浸播放。\n- 自动连播开关现在打开或关闭后立即生效。\n- 滑回已经播完的上一条视频时，会先回到开头再播放，不再卡住。\n- 从视频页切到消息页更流畅，不再卡顿掉帧。\n\n评论\n- 楼中楼回复会清楚显示回复的是谁。\n\n私信与消息\n- 聊天列表里可以删除聊天好友，删除后不会再被同步加回来。\n- 修复消息里的图文内容背景音乐不播放的问题。（#96，感谢 @TastSong）\n\n直播\n- 未拉伸模式下，直播间画面右侧不再出现黑条。\n\n下载与分享\n- 下载和分享完成时会有震动提示。\n- 分享时要等联系人列表加载完成后才能点击发送，避免误发给别人。\n\n设置\n- 弹幕设置新增字体大小和透明度滑块，可按喜好调节。\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，官网 oneduo.app 是长期固定入口。",
@@ -70,22 +86,6 @@
       "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
       "tintColor": "FE2C55",
       "size": "22008261"
-    },
-    {
-      "name": "DouDuo",
-      "bundleIdentifier": "me.rrmm.douduo",
-      "type": "1",
-      "version": "2.0.5",
-      "versionDate": "2026-12-01T13:03:06+00:00",
-      "versionDescription": "DouDuo 2.0.5 · 直播发言更稳 · 图文音乐可暂停 · 横屏右侧栏不再顶出屏幕\n\n包为未签名 IPA，需要自行签名安装。\n\n直播\n- 发言更稳：消息直接发出去，不再依赖网页输入框。没登录会直接提示；直播间还没连上时先排队，连上后自动发出。\n\n图文\n- 背景音乐单击可暂停；没有单独配乐的图文，用作品原声播放。\n- 照片和背景音乐提前加载，翻到就能看、能听。\n\n分享\n- 分享给好友时好友列表出得更快；列表来得晚也会补上，不会混进上一条作品的结果。\n\n登录\n- 抖音要求二次验证时，会显示官方的验证页面，按提示完成就能登录。\n\n界面\n- 横屏且屏幕较矮时，右侧按钮列收紧，不再顶出屏幕；外屏横屏、摄像头在下方时，右侧栏也跟着下移。\n- 宽屏下视频设置和分享面板居中显示。\n- 默认和简洁模式点赞时有轻微震动。\n\n关注不走失\n项目在 GitHub 81199000/DouDuo，点个 Star、关注 @81199000，避免走失。官网 oneduo.app 是长期固定入口。\n\n验证\n- 作者在 iPhone Duo 和 iPhone Air 上真机验证过。",
-      "subtitle": "原生 SwiftUI 第三方抖音客户端，适配折叠屏与 iPad",
-      "localizedDescription": "DouDuo：开源免费的第三方抖音客户端（非官方），原生 SwiftUI，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。安装包为未签名 IPA，需要用自己的证书签名。仅供个人学习交流。",
-      "lock": "0",
-      "downloadURL": "https://github.com/81199000/DouDuo/releases/download/v2.0.5/DouDuo-2.0.5-unsigned.ipa",
-      "isLanZouCloud": "0",
-      "iconURL": "https://raw.githubusercontent.com/81199000/DouDuo/main/docs/brand/app-icon.png",
-      "tintColor": "FE2C55",
-      "size": "21986304"
     }
   ]
 }
