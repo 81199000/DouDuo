@@ -2321,6 +2321,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 .onAppear { DDPlayback.shared.beginSettingsCover(settingsCoverID) }
         }
         .fullScreenCover(item: $web, onDismiss: {
+            // 人还在直播间里（点礼物去官网）时只关网页：重置直播会把人甩出直播间
+            if tab == .live, live.entered { return }
             // 网页里可能登录 / 过了验证：重开签名页，先重新读登录态，再刷推荐
             reloadAfterLogin()
         }) { t in
@@ -3647,6 +3649,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 .onAppear { DDPlayback.shared.beginSettingsCover(settingsCoverID) }
         }
         .fullScreenCover(item: $web, onDismiss: {
+            // 人还在直播间里（点礼物去官网）时只关网页：重置直播会把人甩出直播间
+            if tab == .live, live.entered { return }
             // 网页里可能登录 / 过了验证：重开签名页，先重新读登录态，再刷推荐
             reloadAfterLogin()
         }) { t in
