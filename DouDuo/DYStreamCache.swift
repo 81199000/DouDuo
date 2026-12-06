@@ -17,6 +17,8 @@ import UIKit
 /// - 划走就停，没看的部分一个字节都不下；看完的自然拼成完整文件，下次离线也能播。
 enum DYVideoQuality: String, CaseIterable, Identifiable {
     case auto
+    case p2160 = "2160"
+    case p1440 = "1440"
     case p1080 = "1080"
     case p720 = "720"
     case p540 = "540"
@@ -28,6 +30,8 @@ enum DYVideoQuality: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .auto: "自动"
+        case .p2160: "4K"
+        case .p1440: "2K"
         case .p1080: "1080p"
         case .p720: "720p"
         case .p540: "540p"

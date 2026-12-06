@@ -1237,9 +1237,12 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
     // 普通视频的 H.265 档末位是 _1（hvc1，能解）。播放地址只从能解的档里挑。
     const decodable = r => !/_2$/.test(r.gear_name || '');
     const withAudio = r => (!r.format || r.format === 'mp4') && decodable(r);
+    // 弱网档：档名带 adapt_lowest / lower 且不超过 1080p。
+    // 2K / 4K 档也叫 adapt_lowest_1440_1、adapt_lowest_4_1、…_adapt_lower_4_1（H.265，码率不低），不能按名字一起丢掉
+    const weakGear = r => /adapt_lowest|lower/i.test(r.gear_name || '') && resOf(r) <= 1080;
     const bestRate = v => {
       const rs = (v.bit_rate || []).filter(r => r && withAudio(r) && r.play_addr && r.play_addr.url_list && r.play_addr.url_list.length)
-        .filter(r => !/adapt_lowest|lower/i.test(r.gear_name || ''));
+        .filter(r => !weakGear(r));
       rs.sort((a, b) => ((b.bit_rate || 0) * (b.is_h265 ? 1.4 : 1)) - ((a.bit_rate || 0) * (a.is_h265 ? 1.4 : 1)));
       return rs[0] || null;
     };
@@ -1259,7 +1262,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
       const best = {};
       for (const r of (v.bit_rate || [])) {
         if (!r || !withAudio(r) || !r.play_addr || !r.play_addr.url_list || !r.play_addr.url_list.length) continue;
-        if (/adapt_lowest|lower/i.test(r.gear_name || '')) continue;
+        if (weakGear(r)) continue;
         const res = resOf(r);
         if (!res) continue;
         const score = (r.bit_rate || 0) * (r.is_h265 ? 1.4 : 1);
