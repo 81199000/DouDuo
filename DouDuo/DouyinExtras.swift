@@ -1076,7 +1076,10 @@ struct DYDanmakuLayer: View {
     var body: some View {
         GeometryReader { g in
             let density = DYDanmakuPolicy.Density(rawValue: densityRaw) ?? .standard
-            let region = DYDanmakuPolicy.region(height: g.size.height, topInset: topInset, density: density)
+            // 全出血容器可能报 0 安全区，弹幕会从标题栏里开始；取窗口安全区兜底，避开灵动岛和标题栏
+            let region = DYDanmakuPolicy.region(height: g.size.height,
+                                                topInset: max(topInset, DYDuoMetrics.windowSafeTop),
+                                                density: density)
             // 字号变大后轨道变高：按新行高重算这块区域能放几条轨道
             let lanes = min(density.maxLanes, Int(max(0, (region.bottom - region.top) / DYDanmakuStyle.laneHeight)))
             DYDanmakuLiveSurface(items: renderItems, clock: clock, regionTop: region.top,
