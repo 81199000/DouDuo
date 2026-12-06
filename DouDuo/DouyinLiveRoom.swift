@@ -2788,65 +2788,28 @@ private struct DYLiveRoomPage: View {
             .frame(width: 36, height: 36).clipShape(Circle())
     }
     private func header(showsClose: Bool) -> some View {
-        // 直播间唯一的返回键：与「我的 / 信息 / 网页版」页同款标题 + chevron.backward 符号。
-        // 外屏和半折叠仍放左上，右上留给系统状态栏/前摄挖孔。
-        // 完全展开的内屏改放右下，避免被内屏系统层盖住，并离开左下聊天和更多按钮。
-        // 主视图不再挂 NavigationStack / toolbar，Duo 系统侧栏不会再多渲染一颗返回。
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Button {
-                        if let author = room.ownerAuthor { onAuthor(author) }
-                    } label: {
-                        HStack(spacing: 8) {
-                            avatar
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(room.owner).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                // 官方：进房后名字下面写「本场点赞」；还没收到时先用列表里的在看人数
-                                Text(stats.likeTotal.map { "\(DYLiveRoomStats.short($0))本场点赞" } ?? "\(room.viewers) 在看")
-                                    .font(.caption2).monospacedDigit().lineLimit(1).fixedSize()
-                                    .contentTransition(.numericText())
-                                    .accessibilityIdentifier("live.room.likes")
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(room.ownerAuthor == nil)
-                    .accessibilityLabel("主播 \(room.owner)，打开主页")
-                    .accessibilityIdentifier("live.room.owner")
-                    if room.ownerAuthor != nil, !ownerFollowed {
-                        Button { Task { await followOwner() } } label: {
-                            ZStack {
-                                Text("关注").opacity(followBusy ? 0 : 1)
-                                if followBusy { ProgressView().controlSize(.mini).tint(.white) }
-                            }
-                            .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(height: 28)
-                            .background(Capsule().fill(theme.status.danger.color(for: scheme)))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(followBusy)
-                        .accessibilityLabel("关注 \(room.owner)")
-                        .accessibilityIdentifier("live.room.follow")
-                    }
-                }
-                .padding(.trailing, room.ownerAuthor != nil && !ownerFollowed ? 4 : 12).padding(.leading, 4).padding(.vertical, 4)
-                .foregroundStyle(.primary).ddMediaGlassCapsule()
-                if let followMsg {
-                    Text(followMsg).font(.caption2).foregroundStyle(theme.status.warning.color(for: scheme))
-                        .themeShadow(.mediaLabel)
-                }
+        let hasViewers = stats.online != nil || stats.topViewers?.isEmpty == false
+        return ViewThatFits(in: .horizontal) {
+            headerRow(showsClose: showsClose, viewers: hasViewers ? .avatars : .none)
+            if hasViewers { headerRow(showsClose: showsClose, viewers: .countOnly) }
+            // 竖屏窄屏：主播名较长时一行放不下，在线人数 / 观众头像换到第二行，不再整个消失
+            VStack(alignment: .trailing, spacing: 6) {
+                headerRow(showsClose: showsClose, viewers: .none)
+                if hasViewers { viewerStrip(avatars: true) }
             }
-            .layoutPriority(1)   // 主播名 / 本场点赞先占位，右边的观众头像放不下就先去掉
+        }
+    }
+
+    private enum HeaderViewers { case none, countOnly, avatars }
+
+    private func headerRow(showsClose: Bool, viewers: HeaderViewers) -> some View {
+        HStack(spacing: 10) {
+            ownerBlock
             Spacer(minLength: 8)
-            // 前三名观众头像 + 在线人数（官方同款）。窄屏放不下时先去掉头像，只留人数
-            if stats.online != nil || stats.topViewers?.isEmpty == false {
-                ViewThatFits(in: .horizontal) {
-                    viewerStrip(avatars: true)
-                    viewerStrip(avatars: false)
-                    Color.clear.frame(width: 0, height: 0)
-                }
+            switch viewers {
+            case .none: EmptyView()
+            case .countOnly: viewerStrip(avatars: false)
+            case .avatars: viewerStrip(avatars: true)
             }
             if showsClose {
                 HStack(spacing: 0) {
@@ -2855,6 +2818,55 @@ private struct DYLiveRoomPage: View {
                 }
             }
         }
+    }
+
+    private var ownerBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Button {
+                    if let author = room.ownerAuthor { onAuthor(author) }
+                } label: {
+                    HStack(spacing: 8) {
+                        avatar
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(room.owner).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                            // 官方：进房后名字下面写「本场点赞」；还没收到时先用列表里的在看人数
+                            Text(stats.likeTotal.map { "\(DYLiveRoomStats.short($0))本场点赞" } ?? "\(room.viewers) 在看")
+                                .font(.caption2).monospacedDigit().lineLimit(1).fixedSize()
+                                .contentTransition(.numericText())
+                                .accessibilityIdentifier("live.room.likes")
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(room.ownerAuthor == nil)
+                .accessibilityLabel("主播 \(room.owner)，打开主页")
+                .accessibilityIdentifier("live.room.owner")
+                if room.ownerAuthor != nil, !ownerFollowed {
+                    Button { Task { await followOwner() } } label: {
+                        ZStack {
+                            Text("关注").opacity(followBusy ? 0 : 1)
+                            if followBusy { ProgressView().controlSize(.mini).tint(.white) }
+                        }
+                        .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).frame(height: 28)
+                        .background(Capsule().fill(theme.status.danger.color(for: scheme)))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(followBusy)
+                    .accessibilityLabel("关注 \(room.owner)")
+                    .accessibilityIdentifier("live.room.follow")
+                }
+            }
+            .padding(.trailing, room.ownerAuthor != nil && !ownerFollowed ? 4 : 12).padding(.leading, 4).padding(.vertical, 4)
+            .foregroundStyle(.primary).ddMediaGlassCapsule()
+            if let followMsg {
+                Text(followMsg).font(.caption2).foregroundStyle(theme.status.warning.color(for: scheme))
+                    .themeShadow(.mediaLabel)
+            }
+        }
+        .layoutPriority(1)   // 主播名 / 本场点赞先占位，放不下的观众条由 header 换行
     }
 
     private func followOwner() async {
