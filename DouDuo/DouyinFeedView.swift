@@ -4408,7 +4408,8 @@ struct DYUpstreamVideoPage: View {
                             columnWidth: actionColumnWidth, outerPadding: chromeSidePadding,
                             opticalLeadingInset: theme.media.expandedRailOpticalInset))
                         .modifier(DYRailReservedNudge())
-                        .offset(x: hSize == .compact ? -9 : 0)
+                        // 直板机右侧列贴近屏幕边缘；Duo 外屏保持原来的 -9 内收
+                        .offset(x: hSize == .compact && DYDuoMetrics.isDuoHardware ? -9 : 0)
                         .padding(.bottom, actionsLift)
                 }
                 .padding(.horizontal, chromeSidePadding)
