@@ -76,6 +76,11 @@ let w = P.jumpWindow(from: 8_000_000, shape: shape)
 check(w.lowerBound == 8_000_000 && w.upperBound - w.lowerBound == max(93_000 * 8, 1024 * 1024), "jump window \(w)")
 check(P.allowedEnd(for: 8_100_000, horizon: 2_000_000, windows: [w]) == w.upperBound, "window extends allowed")
 check(P.allowedEnd(for: 3_000_000, horizon: 2_000_000, windows: [w]) == 2_000_000, "outside window")
+// 窗口尾巴不足一次攒批：放开到 minFetchBytes，下一段请求能发出去，不会一直挂起
+let tailAt = w.upperBound - 100_000
+let tailAllowed = P.allowedEnd(for: tailAt, horizon: 2_000_000, windows: [w])
+check(tailAllowed == tailAt + P.minFetchBytes, "window tail \\(tailAllowed)")
+check(P.nextFetch(need: tailAt, ranges: [], total: 20_000_000, allowed: tailAllowed) != nil, "window tail fetches")
 
 // MP4：ftyp(28) + moov(706578) + mdat —— moov 在前，只要开头 16 字节就能算出画面起点
 func be32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24 & 0xff), UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff)] }

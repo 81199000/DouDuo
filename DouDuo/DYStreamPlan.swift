@@ -117,9 +117,13 @@ enum DYStreamPlan {
     }
 
     /// 某个字节位置能不能下：在播放上限内，或者落在某个跳读窗口里
+    /// 跳读窗口的终点不会随播放推进变大：窗口尾巴不足 minFetchBytes 时按 minFetchBytes 放开，
+    /// 否则攒批规则会一直等、播放器又在等这段数据，两边互相卡死
     static func allowedEnd(for offset: Int64, horizon: Int64, windows: [Range<Int64>]) -> Int64 {
         var end = horizon
-        for w in windows where w.lowerBound <= offset && offset < w.upperBound { end = max(end, w.upperBound) }
+        for w in windows where w.lowerBound <= offset && offset < w.upperBound {
+            end = max(end, w.upperBound, offset + minFetchBytes)
+        }
         return end
     }
 
