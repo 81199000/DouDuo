@@ -159,6 +159,39 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         }
     }
 
+    /// 直播间点赞（双击屏幕）。返回 nil = 已点上；非 nil = 给用户看的一句提示。
+    /// 官网同款走 /webcast/room/like/；点赞没有文字内容，重复点也只是多一个赞，所以结果不明时不重试、也不提示。
+    /// 节流：同一间 0.6 秒内只发一次（连续双击合并掉），平台回「手速太快」就静默跳过，不弹窗打扰观看。
+    private var lastLikeAt: Date = .distantPast
+    func like() async -> String? {
+        guard let targetRoom = room else { return nil }
+        let now = Date()
+        guard now.timeIntervalSince(lastLikeAt) >= 0.6 else { return nil }
+        lastLikeAt = now
+        let token = generation
+        guard DYNative.enabled, let rid = await resolveNativeRoomID() else {
+            DYLiveModel.log("DDLIKE live state=unavailable why=native-off-or-no-room-id")
+            return "点赞暂不可用"
+        }
+        let outcome = await DYNative.sendLiveLike(roomID: rid, webRID: targetRoom)
+        guard room == targetRoom, generation == token else { return nil }
+        switch outcome {
+        case .liked:
+            DYLiveModel.log("DDLIKE live state=liked")
+            return nil
+        case .rejected(let code, let msg):
+            DYLiveModel.log("DDLIKE live state=rejected code=\(code) message=\(msg ?? "-")")
+            if code == 20003 { return "点赞需要先登录" }
+            return nil
+        case .unknown(let why):
+            DYLiveModel.log("DDLIKE live state=unknown why=\(why)")
+            return nil
+        case .unavailable(let why):
+            DYLiveModel.log("DDLIKE live state=unavailable why=\(why)")
+            return why == "未登录" ? "点赞需要先登录" : nil
+        }
+    }
+
     /// 输入框状态：可用 / 还在加载 / 需要登录 / 被限制。
     /// 未登录时官网不渲染输入框，只在聊天区显示「需先登录，才能开始聊天」，光看有没有输入框会误判成「连接中」。
     static let composerStateJS = #"""

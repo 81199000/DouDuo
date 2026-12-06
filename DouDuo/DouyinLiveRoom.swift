@@ -2321,6 +2321,7 @@ struct DYLiveFeed: View {
                                    splitRole: splitRole, splitAction: splitAction,
                                    isolationID: "\(bridge.followSession):\(room.id)",
                                    bridge: bridge, onAuthor: { liveAuthor = $0 },
+                                   onLike: { await chat.like() },
                                    showsPreviewFill: classicPreviewChrome)
                         .containerRelativeFrame([.horizontal, .vertical])
                         .contentShape(Rectangle())
@@ -2563,7 +2564,12 @@ private struct DYLiveRoomPage: View {
     @ObservedObject var bridge: DouyinBridge
     /// 点主播头像/昵称：打开原生主播主页
     var onAuthor: (DYAweme.Author) -> Void = { _ in }
+    /// 双击屏幕点赞：返回给用户看的提示（nil = 点上了或静默忽略）
+    var onLike: () async -> String? = { nil }
     var showsPreviewFill = true
+    /// 双击点赞时屏幕上冒的爱心（每次点击一个，带触点位置）
+    @State private var likeHearts: [DYLiveLikeHeart] = []
+    @State private var likeToast: String?
     @State private var followBusy = false
     @State private var followMsg: String?
     private var foreground: Color { theme.media.onMedia.color(for: scheme) }
@@ -2572,6 +2578,24 @@ private struct DYLiveRoomPage: View {
         return author.secUid.flatMap { bridge.authorFollowStates[$0] }
             ?? author.uid.flatMap { bridge.authorFollowStates[$0] }
             ?? ((author.follow ?? 0) > 0)
+    }
+
+    /// 双击一次：本地先冒爱心（不等网络），再发点赞；平台给了需要看的提示（如未登录）才弹一下。
+    private func likeTapped(at point: CGPoint, in size: CGSize) {
+        let heart = DYLiveLikeHeart(id: UUID(), x: point.x, y: point.y,
+                                    tilt: Double.random(in: -18...18))
+        withAnimation(.easeOut(duration: 0.15)) { likeHearts.append(heart) }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            likeHearts.removeAll { $0.id == heart.id }
+        }
+        Task {
+            if let tip = await onLike() {
+                likeToast = tip
+                try? await Task.sleep(for: .seconds(1.6))
+                if likeToast == tip { likeToast = nil }
+            }
+        }
     }
 
     var body: some View {
@@ -2614,6 +2638,17 @@ private struct DYLiveRoomPage: View {
                 }
                 if isCurrent && !model.entered {
                     Color.clear.contentShape(Rectangle()).onTapGesture { model.enterRoom() }
+                }
+                // 进房后双击画面点赞（官网同款：鼠标双击屏幕）。放在控件层下面，按钮 / 输入框照常接点击；
+                // 只认「点」，不吃拖动，上下滑换台、横滑清屏照旧。清屏状态下也允许点赞（官方清屏后双击也出爱心）。
+                if isCurrent && model.entered {
+                    GeometryReader { g in
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture(count: 2, coordinateSpace: .local) { point in
+                                likeTapped(at: point, in: g.size)
+                            }
+                    }
+                    .accessibilityIdentifier("live.room.doubleTapLike")
                 }
                 if isCurrent, !model.ready || model.playbackError != nil {
                     VStack(spacing: 10) {
@@ -2775,12 +2810,36 @@ private struct DYLiveRoomPage: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .foregroundStyle(foreground)
+            .overlay {
+                // 双击点赞的爱心：在触点冒出、上飘、淡出；不吃点击，不挡任何控件
+                ZStack {
+                    ForEach(likeHearts) { h in
+                        DYLiveLikeHeartView(heart: h, tint: theme.status.danger.color(for: scheme))
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .allowsHitTesting(false)
+            }
+            .overlay(alignment: .top) {
+                if let likeToast {
+                    Text(likeToast)
+                        .font(.footnote.weight(.medium)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Capsule().fill(.black.opacity(0.6)))
+                        .padding(.top, topInsetForToast(geo))
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: likeToast)
         }
         #if DEBUG
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("live.page.\(room.id)")
         #endif
     }
+
+    private func topInsetForToast(_ geo: GeometryProxy) -> CGFloat { max(geo.safeAreaInsets.top, 20) + 56 }
 
     private var avatar: some View {
         CachedAsyncImage(url: room.avatar.flatMap(URL.init(string:))) { $0.resizable().scaledToFill() }
@@ -2962,6 +3021,32 @@ enum DYLiveRoomSwipe {
     }
 }
 // MARK: - live-close-placement-end
+
+/// 直播间双击点赞冒出的一颗爱心
+struct DYLiveLikeHeart: Identifiable, Equatable {
+    let id: UUID
+    let x: CGFloat
+    let y: CGFloat
+    /// 初始歪斜角度（度），让连点的爱心错开
+    let tilt: Double
+}
+
+private struct DYLiveLikeHeartView: View {
+    let heart: DYLiveLikeHeart
+    let tint: Color
+    @State private var shown = false
+    var body: some View {
+        Image(systemName: "heart.fill")
+            .font(.system(size: 64))
+            .foregroundStyle(tint)
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+            .rotationEffect(.degrees(heart.tilt))
+            .scaleEffect(shown ? 1.0 : 0.3)
+            .opacity(shown ? 0 : 1)
+            .position(x: heart.x, y: heart.y - (shown ? 90 : 0))
+            .onAppear { withAnimation(.easeOut(duration: 0.85)) { shown = true } }
+    }
+}
 
 // MARK: - live-layout-toggle
 enum DYLiveLayoutToggleRole: Equatable {
