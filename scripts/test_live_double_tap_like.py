@@ -9,11 +9,14 @@ errs = []
 if '"/webcast/room/like/"' not in api: errs.append('没走官网点赞接口 /webcast/room/like/')
 if '("room_id", roomID)' not in api or '("count"' not in api: errs.append('点赞参数 room_id/count 缺失')
 if 'r.httpMethod = "POST"' not in api.split('static func post(_ path: String, _ extra')[1].split('}\n    }')[0]: errs.append('点赞必须是 POST')
-if 'now.timeIntervalSince(lastLikeAt) >= 0.6' not in chat: errs.append('点赞没有 0.6 秒节流')
+if 'pendingLikes += 1' not in chat or 'scheduleLikeFlush' not in chat: errs.append('连点必须累计合并，不能丢')
+if 'timeIntervalSince(lastLikeAt)' in chat: errs.append('不能再用「0.6 秒内丢弃」的节流，连点会被吞')
+if 'min(pendingLikes, 15)' not in chat: errs.append('单次 count 要有上限')
 # 结果不明/被拒绝时不重试、不弹提示（只有未登录才提示）
 body = chat.split('func like() async -> String?')[1].split('/// 输入框状态')[0]
-if 'retry' in body.lower() or body.count('sendLiveLike') != 1: errs.append('点赞不能重试，只允许发一次')
+if body.count('sendLiveLike') != 1: errs.append('一次合并只能发一次请求，失败不重发')
 if '点赞需要先登录' not in body: errs.append('缺未登录提示')
+if '点赞暂不可用' in chat: errs.append('不能再弹「点赞暂不可用」：房间号取不到应当静默')
 # 手势：只在进房后，且是 count: 2 的点击，放在控件层之前（被控件盖住，按钮照常接点击）
 m = re.search(r'if isCurrent && model\.entered \{\s*GeometryReader.*?onTapGesture\(count: 2', room, re.S)
 if not m: errs.append('缺进房后的双击手势层')
