@@ -718,7 +718,9 @@ struct PlayerPage: View {
                     .animation(commentReduceMotion ? nil : .snappy, value: showsVideoAboveComments)
                 }
             }
-            if !cleanScreen && isActive && !touchpadEngaged && (!danmaku.isEmpty || dmStress) {
+            // 弹幕只跟随弹幕开关（danmaku 数组在开关关闭时本来就是空），不跟清屏 / 沉浸走：
+            // 沉浸只藏菜单和按钮，弹幕照常显示；弹幕层不吃点击（allowsHitTesting(false)），放开不会挡手势和按钮。
+            if isActive && !touchpadEngaged && (!danmaku.isEmpty || dmStress) {
                 DYDanmakuLayer(items: danmaku, clock: dmClock, topInset: topInset)
             }
             // 手势层铺满整页（含视频上下黑边）：横滑快进 / 单击 / 双击 / 长按，竖滑漏给分页
