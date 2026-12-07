@@ -1887,6 +1887,8 @@ private struct DYFeedHostFrameKey: PreferenceKey {
 }
 
 extension EnvironmentValues {
+    /// 评论区点头像/昵称：打开该用户的原生作者主页（由所在的 feed 页注入）
+    @Entry var dyOpenCommentAuthor: ((DYAweme.Author) -> Void)? = nil
     @Entry var duoSystemBars = false
     @Entry var dyClassicBottomBar: CGFloat = 0
     @Entry var dyOfflineVideoPlayback: DYOfflinePlaybackContext? = nil
@@ -2313,6 +2315,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             enterFeedLive(room)
         })
         .onChange(of: showComments) { _, shown in if shown { searchSession = nil } }
+        .environment(\.dyOpenCommentAuthor, { a in showComments = false; authorTarget = a })
         .environment(\.dyOpenSettings, { showSettings = true })
         .sheet(isPresented: $showSettings, onDismiss: {
             DDPlayback.shared.endSettingsCover(settingsCoverID)
@@ -3641,6 +3644,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             preloader.clear()
             DDPlayback.shared.endSettingsCover(settingsCoverID)
         }
+        .environment(\.dyOpenCommentAuthor, { a in showComments = false; authorTarget = a })
         .environment(\.dyOpenSettings, { showSettings = true })
         .sheet(isPresented: $showSettings, onDismiss: {
             DDPlayback.shared.endSettingsCover(settingsCoverID)
@@ -5279,6 +5283,7 @@ struct DYCommentPanel: View {
     @State private var relatedWords: [String] = []
     @State private var relatedQuery: DYRelatedQuery?
     @Environment(\.dyOpenSearch) private var openSearch
+    @Environment(\.dyOpenCommentAuthor) private var openCommentAuthor
     @State private var listAtTop = true
     @State private var bottomSafeArea = DYDuoMetrics.windowBottomInset
     /// 评论区位置记忆：当前屏幕最上面那条一级评论（关掉再开时滚回这里）
@@ -6158,14 +6163,30 @@ struct DYCommentPanel: View {
         return nil
     }
 
+    /// 头像 / 昵称可点进作者主页。没有 sec_uid（匿名、已注销）或是本地待发送的评论时原样显示，点击仍落到整行的回复。
+    @ViewBuilder
+    private func authorLink<Label: View>(_ c: DYComment, @ViewBuilder label: () -> Label) -> some View {
+        if let open = openCommentAuthor, let sec = c.sec, !sec.isEmpty, !DYPendingSend.isLocal(c.id) {
+            Button {
+                open(DYAweme.Author(name: c.name, avatar: c.avatar, secUid: sec, uid: c.uid))
+            } label: { label() }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("douyin.comment.author")
+        } else {
+            label()
+        }
+    }
+
     private func rowBody(_ c: DYComment) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            CachedAsyncImage(url: c.avatar.flatMap(URL.init(string:))) { img in img.resizable().scaledToFill() }
-                placeholder: { Color.primary.opacity(0.08) }
-                .frame(width: 32, height: 32).clipShape(Circle())
+            authorLink(c) {
+                CachedAsyncImage(url: c.avatar.flatMap(URL.init(string:))) { img in img.resizable().scaledToFill() }
+                    placeholder: { Color.primary.opacity(0.08) }
+                    .frame(width: 32, height: 32).clipShape(Circle())
+            }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
-                    Text(c.name).font(.caption.weight(.semibold)).lineLimit(1)
+                    authorLink(c) { Text(c.name).font(.caption.weight(.semibold)).lineLimit(1) }
                     if let to = replyTargetName(c) {
                         Image(systemName: "arrowtriangle.right.fill").font(.system(size: 7))
                         Text(to).font(.caption.weight(.semibold)).lineLimit(1)
