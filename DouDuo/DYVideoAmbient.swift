@@ -70,6 +70,12 @@ final class DYAmbientFrameView: UIView {
     private static let noMask = DDPerfExperiment.on("AMBNOMASK")
     /// 倒影模式：设置里选，或对照开关 AMBREFLECT
     static var reflect: Bool { DDPerfExperiment.on("AMBREFLECT") || DYVideoAmbient.reflect }
+    /// 对照开关 AMBONE：光晕、压暗、黑边延展 / 倒影在后台合成一张小图，屏幕上只留一层（不挂遮罩、不叠层）
+    static let one = DDPerfExperiment.on("AMBONE")
+    private let canvasView = UIImageView()
+    /// 合成模式下沿用的上一组延展图（静止帧不重算）
+    private var lastNear: CGImage?
+    private var lastFar: CGImage?
     private static var loggedPerf = false
 
     init(player: AVPlayer) {
@@ -84,13 +90,22 @@ final class DYAmbientFrameView: UIView {
         imageView.alpha = 0
         dimView.alpha = 0
         dimView.backgroundColor = UIColor.black.withAlphaComponent(dim)
-        addSubview(imageView)
-        addSubview(dimView)
-        for m in mirrors { m.alpha = 0; addSubview(m) }
-        if !Self.noMask { imageView.layer.mask = spread }
+        if Self.one {
+            canvasView.contentMode = .scaleToFill
+            canvasView.layer.magnificationFilter = .linear
+            canvasView.backgroundColor = .black
+            canvasView.isOpaque = true
+            canvasView.alpha = 0
+            addSubview(canvasView)
+        } else {
+            addSubview(imageView)
+            addSubview(dimView)
+            for m in mirrors { m.alpha = 0; addSubview(m) }
+            if !Self.noMask { imageView.layer.mask = spread }
+        }
         if !Self.loggedPerf {
             Self.loggedPerf = true
-            DYLiveModel.log("DDPERF ambient nofade=\(Self.noFade) nomask=\(Self.noMask) reflect=\(Self.reflect)")
+            DYLiveModel.log("DDPERF ambient nofade=\(Self.noFade) nomask=\(Self.noMask) reflect=\(Self.reflect) one=\(Self.one)")
         }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -100,7 +115,23 @@ final class DYAmbientFrameView: UIView {
         super.layoutSubviews()
         imageView.frame = bounds
         dimView.frame = bounds
+        canvasView.frame = bounds
         layoutMirrors()
+    }
+
+    /// 黑边两块的位置：sideways = 左右黑边（a 左 b 右），否则上下（a 上 b 下）；没有黑边返回 nil
+    private func gapRects() -> DYAmbientCompose.Geo? {
+        guard let v = videoRect else { return nil }
+        let horizontal = v.minX > 2 || bounds.maxX - v.maxX > 2
+        let vertical = v.minY > 2 || bounds.maxY - v.maxY > 2
+        guard horizontal || vertical else { return nil }
+        let sideways = horizontal && !(vertical && (bounds.height - v.height) > (bounds.width - v.width))
+        if sideways {
+            return .init(video: v, sideways: true, a: CGRect(x: 0, y: v.minY, width: v.minX, height: v.height),
+                         b: CGRect(x: v.maxX, y: v.minY, width: bounds.maxX - v.maxX, height: v.height))
+        }
+        return .init(video: v, sideways: false, a: CGRect(x: v.minX, y: 0, width: v.width, height: v.minY),
+                     b: CGRect(x: v.minX, y: v.maxY, width: v.width, height: bounds.maxY - v.maxY))
     }
 
     private var videoRect: CGRect? {
@@ -140,7 +171,7 @@ final class DYAmbientFrameView: UIView {
         let vertical = v.minY > 2 || bounds.maxY - v.maxY > 2
         let sideways = horizontal && !(vertical && (bounds.height - v.height) > (bounds.width - v.width))
         layoutSpread(v, horizontal: sideways)
-        if (horizontal || vertical), extendSideways != sideways { extendSideways = sideways; extendAcc = nil }
+        if (horizontal || vertical), extendSideways != sideways { extendSideways = sideways; extendAcc = nil; lastNear = nil; lastFar = nil }
         if sideways {
             mirrors[0].place(.left, video: v, gap: CGRect(x: 0, y: v.minY, width: v.minX, height: v.height))
             mirrors[1].place(.right, video: v, gap: CGRect(x: v.maxX, y: v.minY, width: bounds.maxX - v.maxX, height: v.height))
@@ -228,6 +259,11 @@ final class DYAmbientFrameView: UIView {
         let prevExtend = extendAcc
         let boundsAspect = bounds.width / max(bounds.height, 1)
         let fixedAxis = extendSideways
+        let one = Self.one
+        let geo = one ? gapRects() : nil
+        let canvasSize = bounds.size
+        let dimNow = CGFloat(dim)
+        let keepNear = lastNear, keepFar = lastFar
         Self.queue.async { [weak self] in
             let src = CIImage(cvPixelBuffer: pb)
             let scale = 64 / max(src.extent.width, 1)
@@ -253,11 +289,25 @@ final class DYAmbientFrameView: UIView {
             // 黑边延展：画面最外侧一条镜像拉进黑边，贴边同亮度、越外越糊越暗
             let sideways = fixedAxis ?? (aspect < boundsAspect)
             let ext = Self.reflect ? nil : DYAmbientExtend.render(src, ci: Self.ci, sideways: sideways, prev: prevExtend)
+            // 合成模式：一张小图包含光晕、压暗、黑边，主线程只换这一张
+            var composed: CGImage?
+            var near = keepNear, far = keepFar
+            if one {
+                if let ext, ext.sideways == geo?.sideways, let a = ext.near, let b = ext.far { near = a; far = b }
+                composed = DYAmbientCompose.render(size: canvasSize, geo: geo, glow: cg,
+                                                   near: reflectImage == nil ? near : nil, far: reflectImage == nil ? far : nil,
+                                                   mirror: reflectImage, dim: dimNow)
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.working = false
                 self.lastFrame = smoothed
                 if abs(aspect - self.videoAspect) > 0.01 { self.videoAspect = aspect; self.setNeedsLayout() }
+                if one {
+                    self.lastNear = near; self.lastFar = far
+                    if let ext, ext.sideways == (self.extendSideways ?? sideways) { self.extendAcc = ext.acc }
+                    if let composed { self.canvasView.image = UIImage(cgImage: composed) }
+                } else {
                 if let cg { self.swap(self.imageView, UIImage(cgImage: cg)) }
                 if let mg = reflectImage {
                     for m in self.mirrors { m.show(UIImage(cgImage: mg), animated: self.shown && !Self.noFade) }
@@ -269,11 +319,12 @@ final class DYAmbientFrameView: UIView {
                         self.mirrors[1].show(UIImage(cgImage: b), animated: self.shown && !Self.noFade)
                     }
                 }
+                }
                 if let proj { DYDeskLightHub.publish(proj.image, glow: proj.glow, aspect: aspect) }
                 if !self.shown, cg != nil {
                     self.shown = true
                     let reveal = {
-                        self.imageView.alpha = 0.4; self.dimView.alpha = 1
+                        self.imageView.alpha = 0.4; self.dimView.alpha = 1; self.canvasView.alpha = 1
                         for m in self.mirrors { m.alpha = 1 }
                     }
                     if self.active {
@@ -487,6 +538,93 @@ enum DYAmbientExtend {
                 }
             }
         }
+    }
+}
+
+
+/// 合成模式（AMBONE）：在后台把整屏环境光画进一张小图（每 4pt 一个像素），屏幕上一层放大显示。
+/// 层次同原来的叠层：黑底 → 光晕（0.4，黑边方向往屏幕边淡出）→ 压暗 → 黑边延展 / 倒影。
+enum DYAmbientCompose {
+    struct Geo { let video: CGRect; let sideways: Bool; let a: CGRect; let b: CGRect }
+    static let ptPerPx: CGFloat = 4
+    private static let cs = CGColorSpaceCreateDeviceRGB()
+    private static func black(_ a: CGFloat) -> CGColor { CGColor(colorSpace: cs, components: [0, 0, 0, a])! }
+    private static func white(_ a: CGFloat) -> CGColor { CGColor(colorSpace: cs, components: [1, 1, 1, a])! }
+    private static let edgeFade = CGGradient(colorsSpace: cs, colors: [black(1), black(0)] as CFArray, locations: [0, 1])!
+    private static let mirrorFade = CGGradient(colorsSpace: cs, colors: [white(0.4), white(0.12), white(0)] as CFArray, locations: [0, 0.4, 1])!
+
+    static func render(size: CGSize, geo: Geo?, glow: CGImage?, near: CGImage?, far: CGImage?, mirror: CGImage?, dim: CGFloat) -> CGImage? {
+        guard size.width > 1, size.height > 1 else { return nil }
+        let W = max(8, Int((size.width / ptPerPx).rounded(.up))), H = max(8, Int((size.height / ptPerPx).rounded(.up)))
+        guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.setFillColor(black(1))
+        ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        // 换成 UIKit 坐标：左上原点、单位 pt
+        ctx.translateBy(x: 0, y: CGFloat(H))
+        ctx.scaleBy(x: CGFloat(W) / size.width, y: -CGFloat(H) / size.height)
+        let full = CGRect(origin: .zero, size: size)
+        func draw(_ img: CGImage, in r: CGRect, flipX: Bool = false, flipY: Bool = false) {
+            ctx.saveGState()
+            ctx.translateBy(x: r.midX, y: r.midY)
+            ctx.scaleBy(x: flipX ? -1 : 1, y: flipY ? 1 : -1)
+            ctx.draw(img, in: CGRect(x: -r.width / 2, y: -r.height / 2, width: r.width, height: r.height))
+            ctx.restoreGState()
+        }
+        func fade(_ g: CGGradient, in r: CGRect, from: CGPoint, to: CGPoint) {
+            ctx.saveGState()
+            ctx.clip(to: r)
+            ctx.drawLinearGradient(g, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            ctx.restoreGState()
+        }
+        if let glow {
+            let ia = CGFloat(glow.width) / CGFloat(max(glow.height, 1)), sa = size.width / size.height
+            let r = ia > sa
+                ? CGRect(x: (size.width - size.height * ia) / 2, y: 0, width: size.height * ia, height: size.height)
+                : CGRect(x: 0, y: (size.height - size.width / ia) / 2, width: size.width, height: size.width / ia)
+            ctx.saveGState(); ctx.setAlpha(0.4); draw(glow, in: r); ctx.restoreGState()
+            // 光晕沿黑边方向从画面边缘淡到屏幕边（同原来的 spread 遮罩）：盖一层由不透明到透明的黑
+            if let g = geo {
+                let v = g.video
+                if g.sideways {
+                    fade(edgeFade, in: CGRect(x: 0, y: 0, width: v.minX, height: size.height), from: CGPoint(x: 0, y: 0), to: CGPoint(x: v.minX, y: 0))
+                    fade(edgeFade, in: CGRect(x: v.maxX, y: 0, width: size.width - v.maxX, height: size.height), from: CGPoint(x: size.width, y: 0), to: CGPoint(x: v.maxX, y: 0))
+                } else {
+                    fade(edgeFade, in: CGRect(x: 0, y: 0, width: size.width, height: v.minY), from: CGPoint(x: 0, y: 0), to: CGPoint(x: 0, y: v.minY))
+                    fade(edgeFade, in: CGRect(x: 0, y: v.maxY, width: size.width, height: size.height - v.maxY), from: CGPoint(x: 0, y: size.height), to: CGPoint(x: 0, y: v.maxY))
+                }
+            }
+        }
+        ctx.setFillColor(black(dim))
+        ctx.fill(full)
+        guard let g = geo else { return ctx.makeImage() }
+        if let mirror {
+            // 倒影：整帧按画面大小翻转贴进黑边，贴画面一侧 0.4，往外淡到 0
+            let v = g.video
+            for (rect, first) in [(g.a, true), (g.b, false)] where rect.width >= 2 && rect.height >= 2 {
+                let r: CGRect, inner: CGPoint, outer: CGPoint
+                if g.sideways {
+                    r = CGRect(x: first ? rect.maxX - v.width : rect.minX, y: rect.minY, width: v.width, height: v.height)
+                    inner = CGPoint(x: first ? rect.maxX : rect.minX, y: 0); outer = CGPoint(x: first ? rect.minX : rect.maxX, y: 0)
+                } else {
+                    r = CGRect(x: rect.minX, y: first ? rect.maxY - v.height : rect.minY, width: v.width, height: v.height)
+                    inner = CGPoint(x: 0, y: first ? rect.maxY : rect.minY); outer = CGPoint(x: 0, y: first ? rect.minY : rect.maxY)
+                }
+                ctx.saveGState()
+                ctx.clip(to: rect)
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+                draw(mirror, in: r, flipX: g.sideways, flipY: !g.sideways)
+                ctx.setBlendMode(.destinationIn)
+                ctx.drawLinearGradient(mirrorFade, start: inner, end: outer, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                ctx.endTransparencyLayer()
+                ctx.restoreGState()
+            }
+        } else {
+            if let near, g.a.width >= 2, g.a.height >= 2 { draw(near, in: g.a) }
+            if let far, g.b.width >= 2, g.b.height >= 2 { draw(far, in: g.b) }
+        }
+        return ctx.makeImage()
     }
 }
 
