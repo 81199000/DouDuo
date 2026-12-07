@@ -58,8 +58,10 @@ final class DYAmbientFrameView: UIView {
     private static let queue = DispatchQueue(label: "douduo.ambient", qos: .utility)
     /// 上一帧还没处理完就不取新帧（不堆积）
     private var working = false
-    /// 对照开关：AMBNOFADE 换图不做淡入淡出，AMBNOMASK 不给全屏光晕挂渐变遮罩
-    private static let noFade = DDPerfExperiment.on("AMBNOFADE")
+    /// 对照开关：AMBNOMASK 不给全屏光晕挂渐变遮罩
+    /// 换图不做淡入淡出：每秒 12 次换图叠 0.3s 过渡会让整屏一直重合成，GPU 大头在这；帧间平滑已在算法里做了。
+    /// 对照开关 AMBFADE 恢复旧的淡入淡出
+    private static let noFade = !DDPerfExperiment.on("AMBFADE")
     private static let noMask = DDPerfExperiment.on("AMBNOMASK")
     /// 对照开关：AMBREFLECT 黑边改回整帧镜像倒影（糊 + 渐变淡出），不走逐像素延展；取帧 6 帧
     static let reflect = DDPerfExperiment.on("AMBREFLECT")
@@ -81,7 +83,7 @@ final class DYAmbientFrameView: UIView {
         addSubview(dimView)
         for m in mirrors { m.alpha = 0; addSubview(m) }
         if !Self.noMask { imageView.layer.mask = spread }
-        if !Self.loggedPerf, Self.noFade || Self.noMask || Self.reflect {
+        if !Self.loggedPerf {
             Self.loggedPerf = true
             DYLiveModel.log("DDPERF ambient nofade=\(Self.noFade) nomask=\(Self.noMask) reflect=\(Self.reflect)")
         }
