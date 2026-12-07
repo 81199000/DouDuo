@@ -61,6 +61,8 @@ final class DYAmbientFrameView: UIView {
     /// 对照开关：AMBNOFADE 换图不做淡入淡出，AMBNOMASK 不给全屏光晕挂渐变遮罩
     private static let noFade = DDPerfExperiment.on("AMBNOFADE")
     private static let noMask = DDPerfExperiment.on("AMBNOMASK")
+    /// 对照开关：AMBREFLECT 黑边改回整帧镜像倒影（糊 + 渐变淡出），不走逐像素延展；取帧 6 帧
+    static let reflect = DDPerfExperiment.on("AMBREFLECT")
     private static var loggedPerf = false
 
     init(player: AVPlayer) {
@@ -79,9 +81,9 @@ final class DYAmbientFrameView: UIView {
         addSubview(dimView)
         for m in mirrors { m.alpha = 0; addSubview(m) }
         if !Self.noMask { imageView.layer.mask = spread }
-        if !Self.loggedPerf, Self.noFade || Self.noMask {
+        if !Self.loggedPerf, Self.noFade || Self.noMask || Self.reflect {
             Self.loggedPerf = true
-            DYLiveModel.log("DDPERF ambient nofade=\(Self.noFade) nomask=\(Self.noMask)")
+            DYLiveModel.log("DDPERF ambient nofade=\(Self.noFade) nomask=\(Self.noMask) reflect=\(Self.reflect)")
         }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -168,7 +170,9 @@ final class DYAmbientFrameView: UIView {
             let l = CADisplayLink(target: DYAmbientTick(self), selector: #selector(DYAmbientTick.tick))
             // 环境光不用 60 帧，12 帧左右看着就是连续的
             // 处理都在后台队列；黑边延展贴着画面边缘，帧率太低接缝会跟不上画面，取 12 帧
-            l.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 12)
+            l.preferredFrameRateRange = Self.reflect
+                ? CAFrameRateRange(minimum: 4, maximum: 8, preferred: 6)
+                : CAFrameRateRange(minimum: 8, maximum: 15, preferred: 12)
             l.add(to: .main, forMode: .common)
             link = l
         } else {
@@ -222,15 +226,24 @@ final class DYAmbientFrameView: UIView {
             let cg = Self.ci.createCGImage(glow, from: base.extent)
             let proj = desk ? DYDeskProjection.render(src, ci: Self.ci) : nil
             let aspect = src.extent.width / max(src.extent.height, 1)
+            // 倒影模式：整帧小图糊一点、压一点亮度，两侧翻转贴进黑边，不做逐像素延展
+            let reflectImage: CGImage? = Self.reflect
+                ? Self.ci.createCGImage(base.clampedToExtent().applyingGaussianBlur(sigma: 3.2).cropped(to: base.extent)
+                    .applyingFilter("CIGammaAdjust", parameters: ["inputPower": 1.3])
+                    .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.05]), from: base.extent)
+                : nil
             // 黑边延展：画面最外侧一条镜像拉进黑边，贴边同亮度、越外越糊越暗
             let sideways = fixedAxis ?? (aspect < boundsAspect)
-            let ext = DYAmbientExtend.render(src, ci: Self.ci, sideways: sideways, prev: prevExtend)
+            let ext = Self.reflect ? nil : DYAmbientExtend.render(src, ci: Self.ci, sideways: sideways, prev: prevExtend)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.working = false
                 self.lastFrame = smoothed
                 if abs(aspect - self.videoAspect) > 0.01 { self.videoAspect = aspect; self.setNeedsLayout() }
                 if let cg { self.swap(self.imageView, UIImage(cgImage: cg)) }
+                if let mg = reflectImage {
+                    for m in self.mirrors { m.show(UIImage(cgImage: mg), animated: self.shown && !Self.noFade) }
+                }
                 if let ext, ext.sideways == (self.extendSideways ?? sideways) {
                     self.extendAcc = ext.acc
                     if let a = ext.near, let b = ext.far {
@@ -271,14 +284,18 @@ final class DYAmbientFrameView: UIView {
 /// 黑边里的一块延展图：图已按屏幕方向排好（贴画面的一侧在内），直接拉伸铺满黑边
 final class DYAmbientMirror: UIView {
     enum Side { case left, right, top, bottom }
+    private let box = UIView()
     private let imageView = UIImageView()
+    private let fade = CAGradientLayer()
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         clipsToBounds = true
         imageView.contentMode = .scaleToFill
         imageView.layer.magnificationFilter = .linear
-        addSubview(imageView)
+        box.addSubview(imageView)
+        addSubview(box)
+        if DYAmbientFrameView.reflect { layer.mask = fade }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -286,14 +303,42 @@ final class DYAmbientMirror: UIView {
         isHidden = gap.width < 2 || gap.height < 2
         guard !isHidden else { return }
         frame = gap
-        imageView.frame = bounds
+        guard DYAmbientFrameView.reflect else {
+            box.transform = .identity
+            box.frame = bounds
+            imageView.frame = box.bounds
+            return
+        }
+        // 倒影：整帧按画面大小翻转贴在黑边里，贴画面一侧 0.4 透明度，往外淡到 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        switch side {
+        case .left: fade.startPoint = CGPoint(x: 1, y: 0.5); fade.endPoint = CGPoint(x: 0, y: 0.5)
+        case .right: fade.startPoint = CGPoint(x: 0, y: 0.5); fade.endPoint = CGPoint(x: 1, y: 0.5)
+        case .top: fade.startPoint = CGPoint(x: 0.5, y: 1); fade.endPoint = CGPoint(x: 0.5, y: 0)
+        case .bottom: fade.startPoint = CGPoint(x: 0.5, y: 0); fade.endPoint = CGPoint(x: 0.5, y: 1)
+        }
+        fade.colors = [UIColor(white: 1, alpha: 0.4).cgColor, UIColor(white: 1, alpha: 0.12).cgColor, UIColor(white: 1, alpha: 0).cgColor]
+        fade.locations = [0, 0.4, 1]
+        CATransaction.commit()
+        let w = video.width, h = video.height
+        box.transform = .identity
+        switch side {
+        case .left: box.frame = CGRect(x: gap.width - w, y: 0, width: w, height: h)
+        case .right: box.frame = CGRect(x: 0, y: 0, width: w, height: h)
+        case .top: box.frame = CGRect(x: 0, y: gap.height - h, width: w, height: h)
+        case .bottom: box.frame = CGRect(x: 0, y: 0, width: w, height: h)
+        }
+        box.transform = (side == .left || side == .right) ? CGAffineTransform(scaleX: -1, y: 1) : CGAffineTransform(scaleX: 1, y: -1)
+        imageView.frame = box.bounds
     }
 
     func show(_ image: UIImage, animated: Bool) {
         if animated {
             let t = CATransition()
             t.type = .fade
-            t.duration = 0.1
+            t.duration = DYAmbientFrameView.reflect ? 0.3 : 0.1
             imageView.layer.add(t, forKey: "ambient")
         }
         imageView.image = image
