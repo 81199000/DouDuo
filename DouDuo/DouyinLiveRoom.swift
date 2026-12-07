@@ -2548,6 +2548,8 @@ private struct DYLiveRoomPage: View {
     @AppStorage(DYLiveBackgroundSound.storageKey) private var backgroundSound = false
     /// 横屏飞过式弹幕开关（直播间「更多」里可关）
     @AppStorage("douduo_live_fly_danmaku_v1") private var flyDanmakuOn = true
+    /// 横屏弹幕大字开关：打开后字号从 16 提到 22（直播间「更多」里切）
+    @AppStorage("douduo_live_danmaku_bigfont_v1") private var bigDanmakuFont = false
     @Environment(\.dyHingeClosed) private var hingeClosed
     let room: DYLiveRoom
     @ObservedObject var model: DYLiveModel
@@ -2672,6 +2674,15 @@ private struct DYLiveRoomPage: View {
                 }
                 }
                 .placed(in: video)
+                // 横屏弹幕贴着播放画面走：只在画面上三分之一区域，从画面右边缘飞到左边缘。
+                // 独立于左下角评论列；礼物 / 进场 / 点赞事件在弹幕层内部就被剔除。
+                if isCurrent && model.entered && (orientation.landscape || geo.size.width > geo.size.height) && flyDanmakuOn {
+                    DYLiveDanmakuView(events: messages, fontSize: bigDanmakuFont ? 22 : 16)
+                        .frame(width: video.width, height: video.height / 3)
+                        .position(x: video.midX, y: video.minY + video.height / 6)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("live.room.danmaku")
+                }
                 if isCurrent, let axis = ambientAxis {
                     let surface = DYLiveAdaptiveLayoutEngine.interactionSurface(
                         video: video, interaction: interaction, book: axis == .horizontal)
@@ -2702,10 +2713,9 @@ private struct DYLiveRoomPage: View {
                         HStack(alignment: .bottom, spacing: 12) {
                             VStack(alignment: .leading, spacing: 12) {
                                 let isLandscape = orientation.landscape || geo.size.width > geo.size.height
-                                if (!messages.isEmpty || ticker != nil) && (!isLandscape || flyDanmakuOn) {
-                                    // 官方：竖屏左下角只露 8 行、上沿虚化淡出；横屏改为飞过式弹幕。
-                                    DYLiveChatOverlay(messages: messages, ticker: ticker,
-                                                      rows: 8, danmaku: isLandscape)
+                                // 横屏交给贴着播放画面的弹幕层（上三分之一），左下角评论列只在竖屏出现
+                                if (!messages.isEmpty || ticker != nil) && !isLandscape {
+                                    DYLiveChatOverlay(messages: messages, ticker: ticker, rows: 8)
                                 }
                                 // 底部一排（官方同款）：输入框（表情在框里）· 礼物 · 转发 · 更多。底对齐：表情面板展开时别的按钮不跟着飘上去
                                 HStack(alignment: .bottom, spacing: 10) {
@@ -2736,6 +2746,8 @@ private struct DYLiveRoomPage: View {
                                     .accessibilityIdentifier("live.room.landscape.menu")
                                     Toggle("横屏弹幕", systemImage: "text.bubble", isOn: $flyDanmakuOn)
                                         .accessibilityIdentifier("live.room.flyDanmaku")
+                                    Toggle("弹幕大字", systemImage: "textformat.size", isOn: $bigDanmakuFont)
+                                        .accessibilityIdentifier("live.room.bigDanmakuFont")
                                     Toggle("静音", systemImage: "speaker.slash", isOn: $model.muted)
                                     Toggle("后台播放", systemImage: "speaker.wave.2", isOn: $backgroundSound)
                                         .accessibilityIdentifier("live.room.backgroundSound")

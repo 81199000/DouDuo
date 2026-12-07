@@ -619,82 +619,11 @@ struct DYLiveChatOverlay: View {
     var rows: Int = 6
     /// 一行大约多高（15pt 字 + 上下内边距 + 行距），按官方截图量的
     static let rowHeight: CGFloat = 30
-    /// 横屏改用横向飞过的弹幕，不再把评论挤在左下角那一列。
-    var danmaku = false
     @ObservedObject private var emoji = DYEmojiStore.shared
     private static let nameColor = Color(red: 0.6, green: 0.85, blue: 1.0)
     private static let giftColor = Color(red: 1.0, green: 0.82, blue: 0.45)
 
-    /// 一条正在飞的弹幕。duration 按「屏幕宽 + 估算文字宽」除以固定速度算，
-    /// 长屏上速度一致，不会因为屏幕宽就慢吞吞。
-    private struct Flying: Identifiable {
-        let id: String
-        let event: DYLiveIMEvent
-        let lane: Int
-        let duration: Double
-        var moving = false
-    }
-    @State private var flying: [Flying] = []
-    @State private var lastSpawned: String?
-    @State private var laneCursor = 0
-    private static let danmakuLanes = 5
-    private static let danmakuSpeed: CGFloat = 78   // pt/s
-
     var body: some View {
-        if danmaku { danmakuBody } else { listBody }
-    }
-
-    private var danmakuBody: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .topLeading) {
-                ForEach(flying) { f in
-                    row(f.event)
-                        .padding(.horizontal, 9).padding(.vertical, 3)
-                        .background(Capsule().fill(.black.opacity(0.3)))
-                        .fixedSize()
-                        .offset(x: f.moving ? -(geo.size.width + 360) : geo.size.width,
-                                y: 12 + CGFloat(f.lane) * 36)
-                        .animation(.linear(duration: f.duration), value: f.moving)
-                        .accessibilityIdentifier("live.danmaku.\(f.event.kind.rawValue)")
-                }
-            }
-            .onAppear {
-                // 切到横屏时先放两条已有的，不用等下一条评论才有画面
-                for m in messages.suffix(2) { spawn(m, width: geo.size.width) }
-            }
-            .onChange(of: messages.last?.id) { _, id in
-                guard let id, id != lastSpawned, let m = messages.last else { return }
-                lastSpawned = id
-                spawn(m, width: geo.size.width)
-            }
-            .onChange(of: ticker?.id) { _, id in
-                guard let id, id != lastSpawned, let t = ticker else { return }
-                lastSpawned = id
-                spawn(t, width: geo.size.width)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityIdentifier("live.danmaku")
-    }
-
-    private func spawn(_ m: DYLiveIMEvent, width: CGFloat) {
-        let duration = max(6, Double(width + 360) / Double(Self.danmakuSpeed))
-        let item = Flying(id: "\(m.id)-\(UUID().uuidString)", event: m,
-                          lane: laneCursor % Self.danmakuLanes, duration: duration)
-        laneCursor += 1
-        flying.append(item)
-        let id = item.id
-        Task { @MainActor in
-            // 先放在屏幕右边外面，下一帧再动，动画才会从右侧进入而不是从当前位置跳出去
-            try? await Task.sleep(for: .milliseconds(30))
-            guard let i = flying.firstIndex(where: { $0.id == id }) else { return }
-            withAnimation(.linear(duration: duration)) { flying[i].moving = true }
-            try? await Task.sleep(for: .seconds(duration + 0.3))
-            flying.removeAll { $0.id == id }
-        }
-    }
-
-    private var listBody: some View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(messages.suffix(rows + 4)) { m in
                 row(m)
