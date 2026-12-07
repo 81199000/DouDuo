@@ -570,7 +570,7 @@ enum DYAmbientExtend {
 /// 层次同原来的叠层：黑底 → 光晕（0.4，黑边方向往屏幕边淡出）→ 压暗 → 黑边延展 / 倒影。
 enum DYAmbientCompose {
     struct Geo { let video: CGRect; let sideways: Bool; let a: CGRect; let b: CGRect }
-    static let ptPerPx: CGFloat = 4
+    static let ptPerPx: CGFloat = CGFloat(Double(ProcessInfo.processInfo.environment["DOUDUO_AMBPT"] ?? "") ?? 4)
     private static let cs = CGColorSpaceCreateDeviceRGB()
     private static func black(_ a: CGFloat) -> CGColor { CGColor(colorSpace: cs, components: [0, 0, 0, a])! }
     private static func white(_ a: CGFloat) -> CGColor { CGColor(colorSpace: cs, components: [1, 1, 1, a])! }
@@ -580,9 +580,12 @@ enum DYAmbientCompose {
     static func render(size: CGSize, geo: Geo?, glow: CGImage?, near: CGImage?, far: CGImage?, mirror: CGImage?, dim: CGFloat) -> CGImage? {
         guard size.width > 1, size.height > 1 else { return nil }
         let W = max(8, Int((size.width / ptPerPx).rounded(.up))), H = max(8, Int((size.height / ptPerPx).rounded(.up)))
-        guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
-                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .medium
+        // 每通道 16 位：光晕压暗 + 往外淡出叠在一起后暗部只剩几十级，8 位放大到屏幕会出台阶 / 方块
+        let deep = ProcessInfo.processInfo.environment["DOUDUO_AMB8"] == nil
+        guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: deep ? 16 : 8, bytesPerRow: 0, space: cs,
+                                  bitmapInfo: deep ? CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+                                                   : CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
         ctx.setFillColor(black(1))
         ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
         // 换成 UIKit 坐标：左上原点、单位 pt
