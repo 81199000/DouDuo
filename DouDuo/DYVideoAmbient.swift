@@ -61,6 +61,8 @@ final class DYAmbientFrameView: UIView {
     private static let queue = DispatchQueue(label: "douduo.ambient", qos: .utility)
     /// 上一帧还没处理完就不取新帧（不堆积）
     private var working = false
+    /// 当前排版用的是哪种黑边样式（设置里切换后 tick 发现不一致就重排）
+    private var appliedReflect = DYAmbientFrameView.reflect
     /// 对照开关：AMBNOMASK 不给全屏光晕挂渐变遮罩
     /// 换图不做淡入淡出：每秒 12 次换图叠 0.3s 过渡会让整屏一直重合成，GPU 大头在这；帧间平滑已在算法里做了。
     /// 对照开关 AMBFADE 恢复旧的淡入淡出
@@ -197,6 +199,17 @@ final class DYAmbientFrameView: UIView {
     }
 
     fileprivate func tick() {
+        // 设置里换了黑边样式：当场重排倒影/延展、换取帧帧率，不用等重建页面
+        let reflectNow = Self.reflect
+        if reflectNow != appliedReflect {
+            appliedReflect = reflectNow
+            extendAcc = nil
+            setNeedsLayout()
+            link?.invalidate(); link = nil
+            updateLink()
+            DYLiveModel.log("DDAMBIENT style reflect=\(reflectNow)")
+            return
+        }
         // 画面铺满时背景看不见，但桌面姿态的评论区还在等投光，照样取帧
         guard !covered || DYDeskLightHub.wanted, let item = player.currentItem else { return }
         // 秒开高清接管、头部缓存接在线流都会换 item，跟着换
