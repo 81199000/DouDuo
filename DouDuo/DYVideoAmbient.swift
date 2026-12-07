@@ -70,12 +70,17 @@ final class DYAmbientFrameView: UIView {
     private static let noMask = DDPerfExperiment.on("AMBNOMASK")
     /// 倒影模式：设置里选，或对照开关 AMBREFLECT
     static var reflect: Bool { DDPerfExperiment.on("AMBREFLECT") || DYVideoAmbient.reflect }
-    /// 对照开关 AMBONE：光晕、压暗、黑边延展 / 倒影在后台合成一张小图，屏幕上只留一层（不挂遮罩、不叠层）
-    static let one = DDPerfExperiment.on("AMBONE")
+    /// 光晕、压暗、黑边延展 / 倒影在后台合成一张小图，屏幕上只留一层（不挂遮罩、不叠层），GPU 合成开销近 0。
+    /// 对照开关 AMBLAYERS 恢复原来的多层叠加
+    static let one = !DDPerfExperiment.on("AMBLAYERS")
     private let canvasView = UIImageView()
     /// 合成模式下沿用的上一组延展图（静止帧不重算）
     private var lastNear: CGImage?
     private var lastFar: CGImage?
+    /// 合成模式下上一张光晕 / 倒影小图：暂停时转屏、展开折叠也能按新布局重合成
+    private var lastGlow: CGImage?
+    private var lastMirror: CGImage?
+    private var composedFor: CGRect = .zero
     private static var loggedPerf = false
 
     init(player: AVPlayer) {
@@ -117,6 +122,22 @@ final class DYAmbientFrameView: UIView {
         dimView.frame = bounds
         canvasView.frame = bounds
         layoutMirrors()
+        recomposeIfMoved()
+    }
+
+    /// 布局变了（转屏、展开折叠、评论区挤压）但没有新帧时，用上一组小图按新位置重合成一次
+    private func recomposeIfMoved() {
+        guard Self.one, shown, let glow = lastGlow else { return }
+        let key = CGRect(origin: CGPoint(x: videoRect?.minX ?? 0, y: videoRect?.minY ?? 0), size: bounds.size)
+        guard key != composedFor else { return }
+        composedFor = key
+        let geo = gapRects(), size = bounds.size, d = CGFloat(dim)
+        let mirror = Self.reflect ? lastMirror : nil
+        let near = mirror == nil ? lastNear : nil, far = mirror == nil ? lastFar : nil
+        Self.queue.async { [weak self] in
+            let img = DYAmbientCompose.render(size: size, geo: geo, glow: glow, near: near, far: far, mirror: mirror, dim: d)
+            DispatchQueue.main.async { if let img { self?.canvasView.image = UIImage(cgImage: img) } }
+        }
     }
 
     /// 黑边两块的位置：sideways = 左右黑边（a 左 b 右），否则上下（a 上 b 下）；没有黑边返回 nil
@@ -305,6 +326,9 @@ final class DYAmbientFrameView: UIView {
                 if abs(aspect - self.videoAspect) > 0.01 { self.videoAspect = aspect; self.setNeedsLayout() }
                 if one {
                     self.lastNear = near; self.lastFar = far
+                    if let cg { self.lastGlow = cg }
+                    self.lastMirror = reflectImage
+                    self.composedFor = CGRect(origin: CGPoint(x: geo?.video.minX ?? 0, y: geo?.video.minY ?? 0), size: canvasSize)
                     if let ext, ext.sideways == (self.extendSideways ?? sideways) { self.extendAcc = ext.acc }
                     if let composed { self.canvasView.image = UIImage(cgImage: composed) }
                 } else {
