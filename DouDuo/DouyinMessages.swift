@@ -1681,6 +1681,13 @@ struct DYMessagesScreen: View {
                     updateConversation(row)
                     openedFromShare = true
                     navigation.openChat(row.id, from: nil)
+                    // 原生聊天要主动加载消息，否则分享后进来是上一次的旧内容或空白，退出重进才有
+                    if DYNativeChat.enabled, row.id.hasPrefix("conversation:") {
+                        Task {
+                            await nativeChat.open(row.id)
+                            if navigation.chatID != row.id { nativeChat.close() }
+                        }
+                    }
                     return
                 }
                 break
