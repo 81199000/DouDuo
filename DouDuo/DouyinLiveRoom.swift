@@ -7,7 +7,9 @@ struct DYLiveStream: Hashable {
     let url: URL
     let quality: String
     let isFLV: Bool
-    var cacheMS: Int32 { isFLV ? 800 : 1500 }
+    /// 水箱开大：弱网下进水管断 1 秒也不至于马上断流。
+    /// 代价是延迟多约 1 秒，直播场景换连贯更重要。
+    var cacheMS: Int32 { isFLV ? 2000 : 2500 }
 }
 
 extension DYLiveRoom {
@@ -182,6 +184,12 @@ final class DYLiveModel: ObservableObject {
     static func qualityName(_ q: String) -> String {
         ["ORIGION": "原画", "FULL_HD1": "蓝光", "HD1": "超清", "SD1": "高清", "SD2": "标清"][q] ?? q
     }
+    /// 卡顿降档用：数字越小码率越低。未知档位按最低处理。
+    static func qualityRank(_ q: String?) -> Int {
+        let order = ["ORIGION", "FULL_HD1", "HD1", "SD1", "SD2"]
+        guard let q, let i = order.firstIndex(of: q) else { return 0 }
+        return order.count - i
+    }
     func setQuality(_ q: String?) {
         quality = q
         UserDefaults.standard.set(q, forKey: "douyin_live_quality_v1")
@@ -215,6 +223,12 @@ final class DYLiveModel: ObservableObject {
     private var roomRef: DYLiveRoom?
     private var sources: [DYLiveStream] = []
     private var retryTask: Task<Void, Never>?
+    // 弱网自适应：每秒看一次时钟走没走；线路首包探测结果用来卡顿时挑最快的
+    private var stallTask: Task<Void, Never>?
+    private var lastStreamTime: Double = 0
+    private var stallTicks = 0
+    private var lastStallActionAt: Double = 0
+    private var probeResults: [URL: Double] = [:]
     private var startedAt = ProcessInfo.processInfo.systemUptime
     private var streamGeneration = UUID()
     private let lifecycleID = UUID()
@@ -983,6 +997,10 @@ final class DYLiveModel: ObservableObject {
         }
         vlc.replace(url: source.url, headers: DYMedia.liveHeaders, cachingMs: source.cacheMS)
         Self.log("DDLIVEPLAY room=\(loadedRoom ?? "-") protocol=\(source.isFLV ? "FLV" : "HLS") q=\(source.quality) cache=\(source.cacheMS) drawable=\(vlc.mediaPlayer.drawable != nil) session=\(sessionOK ? 1 : 0)")
+        stallTicks = 0
+        lastStreamTime = 0
+        armStallWatch(generation: generation)
+        probeSources(generation: generation)
     }
 
     @discardableResult
@@ -1004,6 +1022,83 @@ final class DYLiveModel: ObservableObject {
             guard DYLivePlaybackGate.acceptEvent(currentGeneration: self.streamGeneration, eventGeneration: generation, ownerRoomID: self.loadedRoom, eventRoomID: self.loadedRoom),
                   !self.ready, self.liveCanProgress else { return }
             self.tryNextSource(reason: "startup timeout", generation: generation)
+        }
+    }
+
+    /// 弱网看门狗：播放中时钟连续 3 秒不走（缓冲见底），就按探测结果切最快的低档线路。
+    /// 上面那套起播超时只管开头，这里管播放中途；只认仍在播放的当前路。
+    private func armStallWatch(generation: UUID) {
+        stallTask?.cancel()
+        stallTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                self.checkStall(generation: generation)
+            }
+        }
+    }
+
+    private func checkStall(generation: UUID) {
+        guard generation == streamGeneration, ready, liveCanProgress,
+              vlc.mediaPlayer.state == .playing else {
+            stallTicks = 0
+            return
+        }
+        let t = Double(vlc.mediaPlayer.time.intValue) / 1000.0
+        guard t > 0 else { return }   // 个别流不报时间，不能拿它判活
+        if lastStreamTime > 0, t - lastStreamTime < 0.25 {
+            stallTicks += 1
+            Self.log("DDSTALL tick=\(stallTicks) t=\(String(format: "%.1f", t)) q=\(sources.first?.quality ?? "-")")
+            if stallTicks >= 3 {
+                stallTicks = 0
+                handleStall()
+            }
+        } else {
+            stallTicks = 0
+        }
+        lastStreamTime = t
+    }
+
+    /// 卡顿时换线路：优先同档或更低档里首包最快的；15 秒冷却，防止来回抖。
+    private func handleStall() {
+        guard liveCanProgress, sources.count > 1 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastStallActionAt > 15 else { return }
+        lastStallActionAt = now
+        let currentRank = Self.qualityRank(sources.first?.quality)
+        var candidates = Array(sources.dropFirst()).filter { Self.qualityRank($0.quality) <= currentRank }
+        if candidates.isEmpty { candidates = Array(sources.dropFirst()) }
+        candidates.sort { (probeResults[$0.url] ?? 9) < (probeResults[$1.url] ?? 9) }
+        guard let pick = candidates.first else { return }
+        sources.removeAll { $0 == pick }
+        sources.insert(pick, at: 0)
+        Self.log("DDSTALL → switch q=\(pick.quality) flv=\(pick.isFLV) probe=\(String(format: "%.2f", probeResults[pick.url] ?? -1))s")
+        startCurrentSource()
+    }
+
+    /// 后台量各线路首包耗时：只读 1KB 就取消，不改变起播顺序；卡顿时才知道哪条更快。
+    private func probeSources(generation: UUID) {
+        let candidates = Array(sources.prefix(4))
+        guard !candidates.isEmpty else { return }
+        for source in candidates {
+            var req = URLRequest(url: source.url, timeoutInterval: 2.5)
+            for (k, v) in DYMedia.liveHeaders { req.setValue(v, forHTTPHeaderField: k) }
+            req.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+            let start = ProcessInfo.processInfo.systemUptime
+            let task = Self.warmSession.dataTask(with: req) { [weak self] data, resp, _ in
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard (code == 200 || code == 206), let data, !data.isEmpty else { return }
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, generation == self.streamGeneration else { return }
+                        self.probeResults[source.url] = elapsed
+                        Self.log("DDPROBE q=\(source.quality) flv=\(source.isFLV) \(String(format: "%.2f", elapsed))s")
+                    }
+                }
+            }
+            task.resume()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) { task.cancel() }
         }
     }
 
@@ -1083,7 +1178,8 @@ final class DYLiveModel: ObservableObject {
         stoppedForBackground = false
         audioInterrupted = false
         sessionReleased = false
-        retryTask?.cancel(); streamGeneration = UUID()
+        retryTask?.cancel(); stallTask?.cancel(); streamGeneration = UUID()
+        probeResults.removeAll(); stallTicks = 0; lastStreamTime = 0; lastStallActionAt = 0
         holdingH264 = nil
         releaseWarm(reason: "stop")
         vlc.cancelInterruptionRebuild()
