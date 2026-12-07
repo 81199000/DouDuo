@@ -15,6 +15,9 @@ enum DYVideoAmbient {
     static let defaultLevel = onLevel
     /// 开着时统一按「暗」压暗
     static let dim: Double = Double(onLevel) / 100
+    /// 黑边样式：0 = 延展（画面边缘拉进黑边），1 = 倒影（整帧翻转、糊一点、往外淡出，每秒 6 帧，更省）
+    static let styleKey = "douyin_ambient_style_v1"
+    static var reflect: Bool { UserDefaults.standard.integer(forKey: styleKey) == 1 }
 }
 
 struct DYAmbientBackdrop: UIViewRepresentable {
@@ -63,8 +66,8 @@ final class DYAmbientFrameView: UIView {
     /// 对照开关 AMBFADE 恢复旧的淡入淡出
     private static let noFade = !DDPerfExperiment.on("AMBFADE")
     private static let noMask = DDPerfExperiment.on("AMBNOMASK")
-    /// 对照开关：AMBREFLECT 黑边改回整帧镜像倒影（糊 + 渐变淡出），不走逐像素延展；取帧 6 帧
-    static let reflect = DDPerfExperiment.on("AMBREFLECT")
+    /// 倒影模式：设置里选，或对照开关 AMBREFLECT
+    static var reflect: Bool { DDPerfExperiment.on("AMBREFLECT") || DYVideoAmbient.reflect }
     private static var loggedPerf = false
 
     init(player: AVPlayer) {
@@ -297,7 +300,6 @@ final class DYAmbientMirror: UIView {
         imageView.layer.magnificationFilter = .linear
         box.addSubview(imageView)
         addSubview(box)
-        if DYAmbientFrameView.reflect { layer.mask = fade }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -306,12 +308,14 @@ final class DYAmbientMirror: UIView {
         guard !isHidden else { return }
         frame = gap
         guard DYAmbientFrameView.reflect else {
+            layer.mask = nil
             box.transform = .identity
             box.frame = bounds
             imageView.frame = box.bounds
             return
         }
         // 倒影：整帧按画面大小翻转贴在黑边里，贴画面一侧 0.4 透明度，往外淡到 0
+        if layer.mask !== fade { layer.mask = fade }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = bounds

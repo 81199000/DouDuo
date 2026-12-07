@@ -21,6 +21,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.adKey) private var feedAds = true
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
+    @AppStorage(DYVideoAmbient.styleKey) private var ambientStyle = 0
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.fontSizeKey) private var danmakuFontSize = DYDanmakuStyle.defaultFontSize
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = DYDanmakuStyle.defaultOpacity
@@ -85,6 +86,16 @@ struct DYSettingsScreen: View {
                     DDSettingRow(icon: "sun.max.fill", tint: DDSettingTint.orange, title: "环境光", subtitle: "视频没铺满时四周跟随画面颜色") {
                         Toggle("环境光", isOn: ambientOn).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.ambient")
+                    }
+                    DDSettingRow(icon: "square.on.square.dashed", tint: DDSettingTint.orange, title: "黑边样式", subtitle: "倒影更暗淡，也更省电") {
+                        Picker("黑边样式", selection: $ambientStyle) {
+                            Text("延展").tag(0)
+                            Text("倒影").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 120)
+                        .disabled(ambientLevel == 0)
+                        .accessibilityIdentifier("settings.ambient.style")
                     }
                     DDSettingRow(icon: "speaker.slash.fill", tint: DDSettingTint.orange, title: "打开时默认静音", subtitle: "不打断正在放的音乐") {
                         Toggle("打开时默认静音", isOn: $launchMuted).labelsHidden().tint(Color(uiColor: .systemGreen))
