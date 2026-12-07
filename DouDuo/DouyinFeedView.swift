@@ -1483,9 +1483,11 @@ private struct DouyinBridgeHost: UIViewRepresentable {
 /// 封面同时预取。窗口外的立即释放（硬解码会话有限，不能无限开）。
 @MainActor
 final class DYPreloader {
-    /// 提前暖几条 = 设置里的缓存条数（5 条缓存就暖 5 个播放器，上限 10）；
-    /// 只有过热/极热才降档省电
-    static let maxPlayers = 3
+    /// 播放当前条时，后面 5 条已经建好播放器并开始取开头几秒，划过去直接起播。
+    /// 上限 5 是资源账：每多一个 AVPlayerItem 就多一份缓冲和一路解码会话，
+    /// 再往上（设置里缓存条数可到 10）只会吃内存和射频，起播并不会更快。
+    /// 发热按档位降（serious 2、critical 1），蜂窝按流量策略降，不硬顶 5 条。
+    static let maxPlayers = 5
     static var ahead: Int {
         min(maxPlayers, DYNetPolicy.current.preload)
     }
@@ -1500,6 +1502,8 @@ final class DYPreloader {
     /// 当前预热窗口里的条目（页面归还播放器时用来判断还要不要留着）
     private var window: [String: DYAweme] = [:]
     private var last: (items: [DYAweme], index: Int, localOnly: Bool)?
+    /// 分帧预热的批次号。滑走/清理后旧批次必须作废，否则会把已经不在窗口里的条目又建回来。
+    private var prepGeneration = 0
     #if DEBUG
     var disabled = ProcessInfo.processInfo.environment["WUWEI_DEBUG_DOUYIN_NOPRELOAD"] == "1"
     #else
@@ -1508,6 +1512,10 @@ final class DYPreloader {
 
     func update(_ items: [DYAweme], current index: Int, localOnly: Bool = false) {
         guard !disabled, items.indices.contains(index) else { return }
+        // 同一条视频上的重复调用什么也不做：分页器每次重算几何都会调到，
+        // 以前每帧都重建窗口数组、Set 和播放器字典。
+        if let last, last.index == index, last.items.count == items.count,
+           last.localOnly == localOnly, last.items[index].id == items[index].id { return }
         let th = ProcessInfo.processInfo.thermalState
         let ahead = th == .critical ? 1 : (th == .serious ? min(2, Self.ahead) : Self.ahead)
         let lo = index + 1, hi = min(items.count - 1, index + ahead)
@@ -1519,57 +1527,82 @@ final class DYPreloader {
         for (id, p) in players where !ids.contains(id) { release(id, p) }
         let near = Set(items[max(0, index - 1)...min(items.count - 1, index + 1)].map(\.id))
         handedOut = handedOut.filter { near.contains($0) || ids.contains($0) }
-        for a in window where players[a.id] == nil && !handedOut.contains(a.id) {
-            guard a.images.isEmpty, let s = a.play, let url = URL(string: s) else {
-                for c in a.images.prefix(4).compactMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
-                // 图文没有视频要解码，直接算「可播」，否则分页器会一直把它拦下（图文页根本划不过去）
-                DYReadiness.mark(a.id)
-                continue
-            }
-            let local = DYVideoCache.localURL(a.id)
-            if localOnly, local == nil {
-                DYReadiness.mark(a.id)
-                continue
-            }
-            // 边下边播：预热的条经 ddstream 只取开头几秒（DYStreamPlan.horizon），划到才继续往后下
-            let asset = local.map { AVURLAsset(url: $0) } ?? DYStream.asset(for: a, remote: url)
-            let item = AVPlayerItem(asset: asset)
-            // 紧挨着的下一条要「已经加载好」：不限制前向缓冲（0 = 交给系统，能把拿到的都先拿到）；
-            // 再后面的留 15 秒够起播，省流量（边下边播时实际下多少由 ddstream 的允许范围决定）
-            item.preferredForwardBufferDuration = index + 1 < items.count && a.id == items[index + 1].id ? 0 : 15
-            let p = AVPlayer(playerItem: item)
-            p.isMuted = true
-            p.automaticallyWaitsToMinimizeStalling = true
-            players[a.id] = p
-            DDAudioPreloadPool.shared.prewarm(id: a.id, asset: asset, item: item)
-            // 数据一到位就登记「可播」——分页器据此放行（这里是预热池，跟页面挂没挂载无关，
-            // 所以窗口内的条目在滑到之前就已经是 ready 了）
-            let nearIndex = window.firstIndex(where: { $0.id == a.id }) ?? 0
-            obs[a.id] = item.observe(\.status, options: [.new]) { [weak self, weak p] it, _ in
-                if it.status == .failed {
-                    // 预热失败
-                    let e = it.error as NSError?
-                    let src = (it.asset as? AVURLAsset)?.url
-                    DYLiveModel.log("DDPRELOADFAIL \(a.id.suffix(6)) local=\(src?.isFileURL ?? false) err=\(e?.domain ?? "-")/\(e?.code ?? 0) under=\((e?.userInfo[NSUnderlyingErrorKey] as? NSError).map { "\($0.domain)/\($0.code)" } ?? "-")")
-                    if localOnly {
-                        DYReadiness.mark(a.id)
-                    } else {
-                        DispatchQueue.main.async { [weak self, weak p] in
-                            guard let self, let p, self.players[a.id] === p else { return }
-                            self.retry(a, remote: url, wasLocal: src?.isFileURL ?? false)
-                        }
-                    }
-                    return
-                }
-                guard it.status == .readyToPlay else { return }
-                DYReadiness.mark(a.id)
-                // 最近的几条再补一次 preroll，把首帧解码出来，滑过去就是真画面
-                if nearIndex < Self.prerollAhead {
-                    DispatchQueue.main.async { p?.preroll(atRate: 1) { _ in } }
-                }
-            }
-            if let c = a.cover.flatMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
+        let pending = window.filter { players[$0.id] == nil && !handedOut.contains($0.id) }
+        guard !pending.isEmpty else { return }
+        prepGeneration &+= 1
+        let generation = prepGeneration
+        let nextID = index + 1 < items.count ? items[index + 1].id : nil
+        // 紧挨着的下一条当帧建好（下一帧就可能要播）；后面几条分帧建。
+        // 一次 update 里连建 5 个 AVPlayerItem 会在滑动那一帧集中做 IO 和对象初始化，
+        // 分帧后每帧只干一个，滑走前的批次号作废，不会把旧窗口的条目又建回来。
+        for a in pending where a.id == nextID {
+            prepare(a, items: items, index: index, window: window, localOnly: localOnly)
         }
+        let deferred = pending.filter { $0.id != nextID }
+        guard !deferred.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            for a in deferred {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let self, self.prepGeneration == generation,
+                      self.window[a.id] != nil, self.players[a.id] == nil,
+                      !self.handedOut.contains(a.id) else { continue }
+                self.prepare(a, items: items, index: index, window: window, localOnly: localOnly)
+            }
+        }
+    }
+
+    /// 建一个预热播放器。只由 update()（含它的分帧批次）调用。
+    private func prepare(_ a: DYAweme, items: [DYAweme], index: Int,
+                         window: [String: DYAweme], localOnly: Bool) {
+        guard a.images.isEmpty, let s = a.play, let url = URL(string: s) else {
+            for c in a.images.prefix(4).compactMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
+            // 图文没有视频要解码，直接算「可播」，否则分页器会一直把它拦下（图文页根本划不过去）
+            DYReadiness.mark(a.id)
+            return
+        }
+        let local = DYVideoCache.localURL(a.id)
+        if localOnly, local == nil {
+            DYReadiness.mark(a.id)
+            return
+        }
+        // 边下边播：预热的条经 ddstream 只取开头几秒（DYStreamPlan.horizon），划到才继续往后下
+        let asset = local.map { AVURLAsset(url: $0) } ?? DYStream.asset(for: a, remote: url)
+        let item = AVPlayerItem(asset: asset)
+        // 紧挨着的下一条要「已经加载好」：不限制前向缓冲（0 = 交给系统，能把拿到的都先拿到）；
+        // 再后面的留 15 秒够起播，省流量（边下边播时实际下多少由 ddstream 的允许范围决定）
+        item.preferredForwardBufferDuration = index + 1 < items.count && a.id == items[index + 1].id ? 0 : 15
+        let p = AVPlayer(playerItem: item)
+        p.isMuted = true
+        p.automaticallyWaitsToMinimizeStalling = true
+        players[a.id] = p
+        DDAudioPreloadPool.shared.prewarm(id: a.id, asset: asset, item: item)
+        // 数据一到位就登记「可播」——分页器据此放行（这里是预热池，跟页面挂没挂载无关，
+        // 所以窗口内的条目在滑到之前就已经是 ready 了）
+        let nearIndex = window.firstIndex(where: { $0.id == a.id }) ?? 0
+        obs[a.id] = item.observe(\.status, options: [.new]) { [weak self, weak p] it, _ in
+            if it.status == .failed {
+                // 预热失败
+                let e = it.error as NSError?
+                let src = (it.asset as? AVURLAsset)?.url
+                DYLiveModel.log("DDPRELOADFAIL \(a.id.suffix(6)) local=\(src?.isFileURL ?? false) err=\(e?.domain ?? "-")/\(e?.code ?? 0) under=\((e?.userInfo[NSUnderlyingErrorKey] as? NSError).map { "\($0.domain)/\($0.code)" } ?? "-")")
+                if localOnly {
+                    DYReadiness.mark(a.id)
+                } else {
+                    DispatchQueue.main.async { [weak self, weak p] in
+                        guard let self, let p, self.players[a.id] === p else { return }
+                        self.retry(a, remote: url, wasLocal: src?.isFileURL ?? false)
+                    }
+                }
+                return
+            }
+            guard it.status == .readyToPlay else { return }
+            DYReadiness.mark(a.id)
+            // 最近的几条再补一次 preroll，把首帧解码出来，滑过去就是真画面
+            if nearIndex < Self.prerollAhead {
+                DispatchQueue.main.async { p?.preroll(atRate: 1) { _ in } }
+            }
+        }
+        if let c = a.cover.flatMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
     }
 
     /// 页面起播时来领；领走后由页面负责释放
@@ -1630,6 +1663,7 @@ final class DYPreloader {
     }
 
     func clear() {
+        prepGeneration &+= 1   // 作废还没跑完的分帧预热
         for (id, p) in players { release(id, p) }
         DDAudioPreloadPool.shared.clear()
         handedOut.removeAll()

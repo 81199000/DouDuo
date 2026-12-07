@@ -9,7 +9,7 @@ struct DYStreakSettingsScreen: View {
         List {
             Section {
                 DDSettingRow(icon: "flame.fill", tint: DDSettingTint.orange, title: "每日自动续火花",
-                             subtitle: "回到 App 时检查，今天还没聊过的才发") {
+                             subtitle: "勾选的会话每天一次，默认零点刚过发") {
                     Toggle("每日自动续火花", isOn: Binding(get: { keeper.enabled },
                                                        set: { keeper.setEnabled($0) }))
                         .labelsHidden().tint(Color(uiColor: .systemGreen))
@@ -28,16 +28,9 @@ struct DYStreakSettingsScreen: View {
                         .frame(width: 160)
                         .accessibilityIdentifier("settings.streak.text")
                 }
-                DDSettingRow(icon: "magnifyingglass.circle.fill", tint: DDSettingTint.green,
-                             title: "自动找回有火花的会话",
-                             subtitle: "不用逐个勾选，从私信缓存里挑带火花标记的单聊") {
-                    Toggle("自动找回有火花的会话", isOn: $keeper.autoIncludeStreaked)
-                        .labelsHidden().tint(Color(uiColor: .systemGreen))
-                        .accessibilityIdentifier("settings.streak.autoInclude")
-                }
             } header: { Text("自动续火花") } footer: {
-                Text("火花要当天双方都发过消息才算续上。这里只在你勾选（或自动找回）的单聊里，"
-                     + "发现今天还没发过消息时补一条；已经聊过的不会重复发，失败也不重试。"
+                Text("只对上面勾选的会话生效，每天一次，默认零点刚过发送；零点没开 App 就改为启动后补发。"
+                     + "火花要当天双方都发过消息才算续上，已经聊过的不会重复发，失败也不重试。"
                      + "自动发消息属于平台不鼓励的行为，频率过高可能触发验证或限制私信，请自己把握。")
             }
 
@@ -80,7 +73,7 @@ struct DYStreakSettingsScreen: View {
 }
 
 /// 勾选要自动续火花的会话。列表来自私信缓存（原生同步或网页读取落盘的那一份），
-/// 带火花标记的排在最上面——但标记来自网页版 DOM，缓存空的设备要先打开一次「信息」才会出现。
+/// 带火花标记的排在最上面。只有这里勾选的会话才会每天自动发消息。
 struct DYStreakTargetsScreen: View {
     @StateObject private var keeper = DYStreakKeeper.shared
     @StateObject private var cache = DYMessageCache.shared

@@ -382,10 +382,10 @@ struct DYNativeVideoActions: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                // SDK 27 把 ToolbarContent.hidden(_:) 标成了 iOS 不可用，
-                // 这里用「内容为空」得到同样的隐藏效果。
-                if onBack != nil, verticalEdge != nil {
+            // SDK 27 把 ToolbarContent.hidden(_:) 标成了 iOS 不可用。
+            // 直接不生成这一项，而不是留一个空内容的 ToolbarItem 占槽位（后者会让右边控件整体错位）。
+            if onBack != nil, verticalEdge != nil {
+                ToolbarItem(placement: .primaryAction) {
                     Group {
                         if let onBack { standaloneControls(onBack) }
                         else { cleanButton }
@@ -397,16 +397,14 @@ struct DYNativeVideoActions: View {
                         }
                     })
                 }
+                .axisBehavior(.verticalPreferred)
+                .visibilityPriority(.high)
             }
-            .axisBehavior(.verticalPreferred)
-            .visibilityPriority(.high)
 
             // The stable controls anchor is independent of this group's size.
             // A new item identity invalidates the native cached fitting size.
-            ToolbarItem(id: "video-actions-\(Int(slotHeight))-\(Int(standaloneBottomClearance))", placement: .bottomBar) {
-                // 同上：SDK 27 的 ToolbarContent.hidden(_:) 在 iOS 不可用，
-                // 条件直接写进内容里，条件不成立时留空。
-                if verticalEdge != nil, let actions, !isClean {
+            if verticalEdge != nil, let actions, !isClean {
+                ToolbarItem(id: "video-actions-\(Int(slotHeight))-\(Int(standaloneBottomClearance))", placement: .bottomBar) {
                     VStack(spacing: 4) {
                         DYAuthorAvatarControl(image: actions.avatarImage, name: actions.authorName,
                                               onAuthor: actions.onAuthor, follow: actions.follow)
@@ -424,10 +422,10 @@ struct DYNativeVideoActions: View {
                     .frame(height: slotHeight, alignment: .bottom)
                     .modifier(DYHoldBoostArea(control: actions.boost))
                 }
+                .sharedBackgroundVisibility(.hidden)
+                .axisBehavior(.verticalPreferred)
+                .visibilityPriority(.high)
             }
-            .sharedBackgroundVisibility(.hidden)
-            .axisBehavior(.verticalPreferred)
-            .visibilityPriority(.high)
         }
         // Retain the last measured slot across navigation and sheets.
     }

@@ -11,17 +11,17 @@ struct DYStreakTarget: Codable, Identifiable, Equatable {
 
 /// 每日自动续火花。
 ///
-/// 抖音的「火花」是连续聊天天数：当天双方都发过消息才续上，断一天就清零。
-/// 这里做的事很小：每天在设定时刻之后，对用户勾选的会话检查「今天我自己发过没有」，
-/// 没有才用原生 IM 发一条，发过就跳过。判断依据是聊天记录里我方今天的消息，
-/// 不是本地自己记的账——换设备、手动聊过、网页聊过都不会重复发。
+/// 规则只有一条：只对「设置页里勾选过」的单聊，每天自动发一条，且只发一次。
+/// 默认零点刚过（00:00:03）发；那个时刻 App 没开着，就在下次启动/回前台时补发。
+///
+/// 幂等判据是聊天记录里「今天我方是否已发过非系统消息」，不是本地自己记的账。
+/// 所以手动聊过、网页聊过、换设备都不会重复发；本地的 `lastRunDay` 只是少拉几次会话列表。
 ///
 /// 发送走 `DYNativeIM.sendText`，和用户在聊天页手打一条走的是同一个接口、同一套票据与身份令牌流程，
-/// 没有引入任何第三方 SDK 或动态库（iOS 沙盒里也不存在「插件」这种东西，能注入的只有隐藏网页的 JS，
-/// 那条路 DOM 一改版就废，反而更脆）。
+/// 没有引入任何第三方 SDK 或动态库。
 ///
-/// 风险说明：自动化发消息属于抖音用户协议不鼓励的行为，频率过高会触发风控（验证码、限制私信甚至影响登录）。
-/// 所以这里限制成：每天每会话最多一条、目标之间随机间隔、失败不重试、只在 App 前台运行。
+/// 风险说明：自动发消息属于平台不鼓励的行为。因此每天每会话最多一条、目标之间随机间隔、
+/// 失败不重试、只在 App 前台运行。
 @MainActor
 final class DYStreakKeeper: ObservableObject {
     static let shared = DYStreakKeeper()
@@ -31,37 +31,36 @@ final class DYStreakKeeper: ObservableObject {
         static let hour = "douduo_streak_hour_v1"
         static let text = "douduo_streak_text_v1"
         static let targets = "douduo_streak_targets_v1"
-        static let autoInclude = "douduo_streak_auto_include_v1"
     }
 
-    /// 默认 9 点之后才动手：半夜发消息既不像人，也更容易被判定异常
-    static let defaultHour = 9
+    /// 零点刚过。原来默认 9 点是怕半夜发像机器人，但火花按自然日清零，
+    /// 零点后发才是当天第一次发言；错过这个点就由启动补发兜底。
+    static let defaultHour = 0
     static let defaultText = "打个卡"
-    /// 两次自动检查的最小间隔。判断逻辑本身是幂等的，这个间隔只是为了不反复拉会话列表。
-    private static let minInterval: TimeInterval = 30 * 60
-    /// 每个目标之间的随机间隔，避免机器味
+    /// 每个目标之间的随机间隔
     private static let sendGap: ClosedRange<Int> = 35...80
 
     @Published private(set) var enabled: Bool
-    @Published var hour: Int { didSet { defaults.set(hour, forKey: Keys.hour) } }
+    @Published var hour: Int {
+        didSet { defaults.set(hour, forKey: Keys.hour); scheduleNextRun() }
+    }
     @Published var text: String { didSet { defaults.set(text, forKey: Keys.text) } }
     @Published private(set) var targets: [DYStreakTarget]
-    /// 自动把「缓存里带火花标记的单聊」也纳入目标，不用一个个勾。默认关：
-    /// 火花标记来自网页版 DOM，可能已经过期，误发一条无意义消息的代价虽然小，但没必要默认替用户做决定。
-    @Published var autoIncludeStreaked: Bool { didSet { defaults.set(autoIncludeStreaked, forKey: Keys.autoInclude) } }
     @Published private(set) var running = false
-    /// 最近一次自动检查的结果，给设置页看（不落盘）
+    /// 最近一次执行的结果，给设置页看（不落盘）
     @Published private(set) var lastResult: String?
 
     private let defaults = UserDefaults.standard
-    private var lastAttempt = Date.distantPast
+    /// 已经跑过的自然日（yyyy 累计天数），只在内存里；跨天自动允许再跑一次。
+    private var lastRunDay = -1
+    /// 零点定时器。App 进后台就取消，回前台按「下一次设定时刻」重排。
+    private var scheduled: Task<Void, Never>?
 
     private init() {
         enabled = defaults.object(forKey: Keys.enabled) as? Bool ?? false
         let storedHour = defaults.object(forKey: Keys.hour) as? Int ?? Self.defaultHour
         hour = min(max(storedHour, 0), 23)
         text = defaults.string(forKey: Keys.text) ?? Self.defaultText
-        autoIncludeStreaked = defaults.bool(forKey: Keys.autoInclude)
         if let data = defaults.data(forKey: Keys.targets),
            let list = try? JSONDecoder().decode([DYStreakTarget].self, from: data) {
             targets = list
@@ -73,7 +72,10 @@ final class DYStreakKeeper: ObservableObject {
     func setEnabled(_ value: Bool) {
         enabled = value
         defaults.set(value, forKey: Keys.enabled)
+        if value { scheduleNextRun() } else { cancelNextRun() }
     }
+
+    // MARK: - 勾选的会话
 
     func isTarget(_ conversationID: String) -> Bool {
         targets.contains { $0.id == conversationID }
@@ -97,42 +99,57 @@ final class DYStreakKeeper: ObservableObject {
         defaults.set(try? JSONEncoder().encode(targets), forKey: Keys.targets)
     }
 
-    /// 本次真正要处理的会话：手动勾选的 + （开关打开时）缓存里带火花标记的单聊。
-    /// 缓存那份来自网页版私信列表（`DYConversationRow.streak`），所以「自动检索和谁有火花」
-    /// 不额外发请求，代价是必须先打开过一次「信息」页，缓存里才有标记。
-    private func effectiveTargets() -> [(id: String, name: String)] {
-        var list: [(id: String, name: String)] = targets.map { (id: $0.id, name: $0.name) }
-        guard autoIncludeStreaked else { return list }
-        var known = Set(list.map(\.id))
-        for row in DYMessageCache.shared.snapshot.conversations where row.kind == 1 && row.streak != nil {
-            let id = row.id.hasPrefix("conversation:") ? String(row.id.dropFirst("conversation:".count)) : row.id
-            if known.insert(id).inserted { list.append((id: id, name: row.name)) }
+    // MARK: - 定时与补发
+
+    /// 排下一次设定时刻（默认 00:00:03）。App 串后台时 Timer/Task 会被冻结，
+    /// 所以进后台取消、回前台重排；真错过了就靠 `tick()` 在启动时补发。
+    func scheduleNextRun() {
+        guard enabled else { return }
+        scheduled?.cancel()
+        scheduled = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                let now = Date()
+                let when = DateComponents(hour: self.hour, minute: 0, second: 3)
+                guard let next = Calendar.current.nextDate(after: now, matching: when,
+                                                           matchingPolicy: .nextTime) else { return }
+                try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSince(now))))
+                guard !Task.isCancelled else { return }
+                await self.tick()
+            }
         }
-        return list
     }
 
-    /// App 回前台时调用。幂等：今天已经聊过的会话不会重复发。
+    func cancelNextRun() {
+        scheduled?.cancel()
+        scheduled = nil
+    }
+
+    private func currentDay() -> Int {
+        Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? -1
+    }
+
+    /// App 启动 / 回前台时调用。零点没开着的情况在这里补发；
+    /// 今天已经跑过、还没到设定时刻、App 不在前台，都不动。
     func tick() async {
-        guard enabled, !running else { return }
-        guard !effectiveTargets().isEmpty else { return }
-        guard Date().timeIntervalSince(lastAttempt) >= Self.minInterval else { return }
+        guard enabled, !running, !targets.isEmpty else { return }
+        let day = currentDay()
+        guard day != lastRunDay else { return }
         guard UIApplication.shared.applicationState == .active else { return }
         guard Calendar.current.component(.hour, from: Date()) >= hour else { return }
         guard DYNative.enabled else { lastResult = "需要打开原生私信"; return }
-        lastAttempt = Date()
+        lastRunDay = day
         await run(reason: "auto")
     }
 
-    /// 设置页「立即续一次」。跳过时刻判断，但仍遵守「今天发过就跳过」。
+    /// 设置页「立即续一次」。跳过时刻判断，但仍遵守「今天聊过就跳过」。
     func runNow() async {
         guard !running else { return }
-        guard !effectiveTargets().isEmpty else { lastResult = "还没有可选会话"; return }
+        guard !targets.isEmpty else { lastResult = "还没有勾选会话"; return }
         guard DYNative.enabled else { lastResult = "需要打开原生私信"; return }
         await run(reason: "manual")
     }
 
     private func run(reason: String) async {
-        // 空消息发不出去也没意义，先挡掉
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { lastResult = "先填要发的内容"; return }
 
@@ -146,6 +163,8 @@ final class DYStreakKeeper: ObservableObject {
             let why = error.localizedDescription
             lastResult = "读取会话失败：\(why)"
             DYLiveModel.log("DDSTREAK \(reason) list-fail \(why)")
+            // 拉取失败不算「今天跑过」，回前台还能再试。
+            if reason == "auto" { lastRunDay = -1 }
             return
         }
         let byID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -153,13 +172,13 @@ final class DYStreakKeeper: ObservableObject {
         guard me > 0 else {
             lastResult = "还没拿到自己的账号信息，稍后再试"
             DYLiveModel.log("DDSTREAK \(reason) abort self-uid=0")
+            if reason == "auto" { lastRunDay = -1 }
             return
         }
         let todayStart = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000
 
         var sent = 0, skipped = 0, failed = 0
-        let queue = effectiveTargets()
-        for target in queue {
+        for target in targets {
             if Task.isCancelled { break }
             guard let c = byID[target.id], c.type == 1 else {
                 // 群聊不续火花（火花的语义是两个人之间），找不到的会话直接跳过
@@ -185,6 +204,6 @@ final class DYStreakKeeper: ObservableObject {
             }
         }
         lastResult = "今天新续 \(sent) 个，已聊过 \(skipped) 个" + (failed > 0 ? "，失败 \(failed) 个" : "")
-        DYLiveModel.log("DDSTREAK \(reason) done sent=\(sent) skip=\(skipped) fail=\(failed) targets=\(queue.count)")
+        DYLiveModel.log("DDSTREAK \(reason) done sent=\(sent) skip=\(skipped) fail=\(failed) targets=\(targets.count)")
     }
 }

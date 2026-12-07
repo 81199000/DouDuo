@@ -247,12 +247,15 @@ struct DouDuoApp: App {
                 for delay in [0.3, 1.0] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { DDStatusBarRefresh.run() }
                 }
-                // 自动续火花：回前台顺手检查一次。判断本身幂等（今天聊过的会话直接跳过），
-                // 只有开了开关且有目标时才会真的拉会话列表；延迟几秒避开启动时的请求高峰。
+                // 自动续火花：回前台重排下一次零点任务；零点没开着就由下面的 tick 补发。
+                DYStreakKeeper.shared.scheduleNextRun()
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(3))
                     await DYStreakKeeper.shared.tick()
                 }
+            } else if phase == .background {
+                // 后台定时器会被冻结，取消掉，回前台再排，避免醒来时一次补跑多次。
+                DYStreakKeeper.shared.cancelNextRun()
             }
             let signal: DYLiveSceneSignal
             switch phase {

@@ -2756,7 +2756,6 @@ private struct DYLiveRoomPage: View {
                             if closeOnBottom {
                                 Spacer(minLength: 12)
                                 HStack(spacing: 4) {
-                                    landscapeButton
                                     fillButton
                                     closeX(action: model.leaveRoom, id: "live.room.close")
                                 }
@@ -2806,14 +2805,13 @@ private struct DYLiveRoomPage: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, max(geo.safeAreaInsets.bottom, 12) + 28)
                     .overlay(alignment: .topTrailing) {
-                        // 预览也一直有铺满 / 横屏按钮；右边距让开外屏右侧的时间 / 信号和摄像头
+                        // 预览态这里只留铺满按钮；横屏按钮统一放到画面右侧居中，不再挤进右上角。
+                        // 横屏时刘海/灵动岛这一侧的安全区非零，补上才不会被切掉。
                         if isCurrent, showsPreviewFill {
-                            HStack(spacing: 0) {
-                                landscapeButton
-                                fillButton
-                            }
-                            .padding(.top, topInset)
-                            .padding(.trailing, hSize == .compact ? 82 : 18)
+                            fillButton
+                                .padding(.top, topInset)
+                                .padding(.trailing, (hSize == .compact ? 82 : 18)
+                                    + (geo.size.width > geo.size.height ? geo.safeAreaInsets.trailing : 0))
                         }
                     }
                 }
@@ -2824,6 +2822,15 @@ private struct DYLiveRoomPage: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .foregroundStyle(foreground)
+            .overlay(alignment: .topLeading) {
+                // 横屏按钮跟画面走：右边缘内缩（横屏时再让开刘海侧安全区），垂直居中。
+                // 不再顶进主播栏那一排，也不跟底部输入框/关闭按钮抢宽度。
+                if isCurrent, !model.clean {
+                    landscapeButton
+                        .position(x: video.maxX - Self.landscapeButtonInset(geo),
+                                  y: video.midY)
+                }
+            }
             .overlay {
                 // 双击点赞的爱心：在触点冒出、上飘、淡出；不吃点击，不挡任何控件
                 ZStack {
@@ -2854,6 +2861,12 @@ private struct DYLiveRoomPage: View {
     }
 
     private func topInsetForToast(_ geo: GeometryProxy) -> CGFloat { max(geo.safeAreaInsets.top, 20) + 56 }
+
+    /// 按钮中心到画面右边缘的距离。竖屏贴边 26pt；横屏刘海一侧安全区通常 44~59pt，
+    /// 再留 26pt 给按钮自身，整颗按钮刚好落在可用区域的边缘内，不会被系统手势区吞掉。
+    private static func landscapeButtonInset(_ geo: GeometryProxy) -> CGFloat {
+        max(26, geo.safeAreaInsets.trailing + 26)
+    }
 
     private var avatar: some View {
         CachedAsyncImage(url: room.avatar.flatMap(URL.init(string:))) { $0.resizable().scaledToFill() }
@@ -2886,7 +2899,6 @@ private struct DYLiveRoomPage: View {
             }
             if showsClose {
                 HStack(spacing: 0) {
-                    landscapeButton
                     fillButton
                     closeX(action: model.leaveRoom, id: "live.room.close")
                 }

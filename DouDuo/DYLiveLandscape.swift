@@ -57,7 +57,9 @@ final class DYLiveOrientation: ObservableObject {
     }
 }
 
-/// 直播间右上角（以及预览态右上角）的横屏 / 竖屏切换。
+/// 直播间画面右侧居中贴边的横屏 / 竖屏切换。
+/// 按钮本身不决定位置，由直播页按 video 矩形的右边缘和垂直中点摆放，
+/// 这样折叠分屏、横竖屏切换后都跟着画面走，不会和顶部主播栏、底部输入框抢位置。
 struct DYLiveLandscapeButton: View {
     let tint: Color
 
