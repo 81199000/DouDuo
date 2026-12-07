@@ -2701,7 +2701,8 @@ private struct DYLiveRoomPage: View {
                                 if !messages.isEmpty || ticker != nil {
                                     // 官方：横屏只露 5 行、竖屏多几行，上沿虚化淡出
                                     DYLiveChatOverlay(messages: messages, ticker: ticker,
-                                                      rows: geo.size.width > geo.size.height ? 5 : 8)
+                                                      rows: geo.size.width > geo.size.height ? 5 : 8,
+                                                      danmaku: orientation.landscape || geo.size.width > geo.size.height)
                                 }
                                 // 底部一排（官方同款）：输入框（表情在框里）· 礼物 · 转发 · 更多。底对齐：表情面板展开时别的按钮不跟着飘上去
                                 HStack(alignment: .bottom, spacing: 10) {
