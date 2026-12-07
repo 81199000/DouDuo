@@ -13,7 +13,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # xcode-27 镜像自带 Xcode 27 / iOS 27 SDK。项目用了 DeviceHinge、reservedRegions、
+    # toolbarMinimizationBehavior 等 iOS 27 才有的 API，用 macos-latest(Xcode 26.6) 编不过。
+    runs-on: xcode-27
     timeout-minutes: 90
 
     steps:
@@ -22,17 +24,16 @@ jobs:
       - name: 选择 Xcode 并检查 iOS SDK
         run: |
           set -euo pipefail
-          # 装了几个 Xcode 就挑排在最后的那个（Xcode_26 排在 Xcode_16 后面）
-          CANDIDATE=$(ls -d /Applications/Xcode*.app 2>/dev/null | tail -1 || true)
-          if [ -n "${CANDIDATE:-}" ]; then
-            sudo xcode-select -s "$CANDIDATE"
+          # 镜像里的 Xcode.app 指向该镜像的默认 Xcode（xcode-27 镜像里是 Xcode 27）
+          if [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app
           fi
           xcodebuild -version
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "iphoneos SDK = $SDK"
           MAJOR=${SDK%%.*}
-          if [ "$MAJOR" -lt 26 ]; then
-            echo "::error::这台 runner 的 iOS SDK 是 $SDK，项目 deploymentTarget 是 26.0，编不了。把 runs-on 换成带 Xcode 26 的镜像（例如 macos-26）再跑。"
+          if [ "$MAJOR" -lt 27 ]; then
+            echo "::error::这台 runner 的 iOS SDK 是 $SDK，项目用了 iOS 27 的 API，编不了。runs-on 必须是 xcode-27。"
             exit 1
           fi
 
