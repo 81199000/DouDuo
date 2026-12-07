@@ -1,0 +1,93 @@
+name: Build unsigned IPA
+
+# 在 GitHub 的 macOS runner 上编译，产出未签名 IPA（和自己的改动一起带走）。
+# 为什么不在本地编：iOS 工程要 Xcode + Apple SDK，Windows 上没有任何合法手段能编出来。
+# 这个项目本身分发的就是未签名 IPA，所以 CI 出的包和你手动编的等价。
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选择 Xcode 并检查 iOS SDK
+        run: |
+          set -euo pipefail
+          # 装了几个 Xcode 就挑排在最后的那个（Xcode_26 排在 Xcode_16 后面）
+          CANDIDATE=$(ls -d /Applications/Xcode*.app 2>/dev/null | tail -1 || true)
+          if [ -n "${CANDIDATE:-}" ]; then
+            sudo xcode-select -s "$CANDIDATE"
+          fi
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iphoneos SDK = $SDK"
+          MAJOR=${SDK%%.*}
+          if [ "$MAJOR" -lt 26 ]; then
+            echo "::error::这台 runner 的 iOS SDK 是 $SDK，项目 deploymentTarget 是 26.0，编不了。把 runs-on 换成带 Xcode 26 的镜像（例如 macos-26）再跑。"
+            exit 1
+          fi
+
+      - name: 安装 XcodeGen
+        run: |
+          brew install xcodegen || brew upgrade xcodegen
+          xcodegen --version
+
+      - name: 还原 VLCKit（约 1GB，走缓存）
+        id: vlckit
+        uses: actions/cache@v4
+        with:
+          path: Vendor/VLCKit/VLCKit-all.xcframework
+          key: vlckit-3.6.0-${{ runner.os }}
+
+      - name: 下载 VLCKit
+        if: steps.vlckit.outputs.cache-hit != 'true'
+        run: sh scripts/fetch-vlckit.sh
+
+      - name: 生成工程
+        run: xcodegen generate
+
+      - name: 编译（不签名）
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project DouDuo.xcodeproj \
+            -scheme DouDuo \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/DouDuo.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive > build.log 2>&1 || {
+              echo "::error::编译失败，下面是日志尾部"
+              grep -nE "error:|warning: .*Swift" build.log | tail -60 || true
+              tail -120 build.log
+              exit 1
+            }
+          tail -20 build.log
+
+      - name: 打包未签名 IPA
+        run: |
+          set -euo pipefail
+          APP="build/DouDuo.xcarchive/Products/Applications/DouDuo.app"
+          ls -la "$APP" | head -20
+          python3 scripts/package_unsigned.py "$APP" build/ipa
+          ls -lh build/ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DouDuo-unsigned-ipa
+          path: build/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 14
