@@ -163,7 +163,7 @@ final class DYAccountStore: ObservableObject {
         Task { @MainActor [weak self] in
             while let self {
                 if UIApplication.shared.applicationState == .active { await self.refreshCurrentSnapshot() }
-                try? await Task.sleep(for: .minutes(5))
+                try? await Task.sleep(for: .seconds(5 * 60))
             }
         }
     }
@@ -188,7 +188,8 @@ final class DYAccountStore: ObservableObject {
         let extras = Self.loadExtras(id)
         if extras.hasNativeLogin { Self.importNativeLogin(extras) }
         _ = await Self.restoreWebStorage(extras.webStorage)
-        let value = await Self.debugSessionValue()
+        let value = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+            .first { $0.name == "sessionid" && $0.domain.hasSuffix("douyin.com") && !$0.value.isEmpty }?.value
         DYLiveModel.log("DDACCOUNT auto-restore uid=…\(id.suffix(4)) \(extras.logSummary) session=\(value == nil ? "fail" : "ok")")
         return value != nil
     }
