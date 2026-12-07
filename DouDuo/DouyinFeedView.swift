@@ -1553,7 +1553,7 @@ final class DYPreloader {
 
     /// 建一个预热播放器。只由 update()（含它的分帧批次）调用。
     private func prepare(_ a: DYAweme, items: [DYAweme], index: Int,
-                         window: [String: DYAweme], localOnly: Bool) {
+                         window: [DYAweme], localOnly: Bool) {
         guard a.images.isEmpty, let s = a.play, let url = URL(string: s) else {
             for c in a.images.prefix(4).compactMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
             // 图文没有视频要解码，直接算「可播」，否则分页器会一直把它拦下（图文页根本划不过去）
