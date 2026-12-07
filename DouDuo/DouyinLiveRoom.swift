@@ -1578,7 +1578,6 @@ struct DYLiveFeed: View {
     @State private var viewportMaxY: CGFloat = 0
     @AppStorage("douyin_danmaku_v1") private var danmakuOn = true
     /// 横屏飞过式弹幕的单独开关：关掉后横屏干脆不显示评论，不退回左侧那一列。
-    @AppStorage("douduo_live_fly_danmaku_v1") private var flyDanmakuOn = true
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @Environment(\.dyHingeClosed) private var hingeClosedRoot
     /// 系统只通过 onHingeChange 给出开合。没收到回调前保持不支持，继续整屏。
@@ -2547,6 +2546,8 @@ private struct DYLiveRoomPage: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var hSize
     @AppStorage(DYLiveBackgroundSound.storageKey) private var backgroundSound = false
+    /// 横屏飞过式弹幕开关（直播间「更多」里可关）
+    @AppStorage("douduo_live_fly_danmaku_v1") private var flyDanmakuOn = true
     @Environment(\.dyHingeClosed) private var hingeClosed
     let room: DYLiveRoom
     @ObservedObject var model: DYLiveModel
