@@ -205,7 +205,11 @@ struct DouDuoApp: App {
                     DouyinFeedScreen()
                 }
                 #else
-                DouyinFeedScreen()
+                if let target = LocalVideoLaunch.target {
+                    LocalVideoPlaybackView(url: target.url, fillWidth: target.fill)
+                } else {
+                    DouyinFeedScreen()
+                }
                 #endif
             }
             .onAppear { DDAppearance.applyToWindows(appearance) }
@@ -290,9 +294,10 @@ struct DYOfflineAutomaticDownload: ViewModifier {
 /// 给 DOUDUO_ACTTEST 用的、独立于界面的桥接实例
 @MainActor
 let actTestBridge = DouyinBridge()
+#endif
 
 /// 用法：启动环境变量 DOUDUO_LOCALVIDEO=<Documents 里的文件名或绝对路径> [DOUDUO_LOCALFIT=0]
-/// 直接把本地视频丢进播放页，用来核对「自动铺满宽度」的裁切效果。
+/// 直接把本地视频丢进播放页。Release 也认，用来在同一条片子上比较渲染开销；没设变量时不进这里。
 enum LocalVideoLaunch {
     static func log(_ s: String) {
         let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("ddlog.txt")
@@ -330,7 +335,6 @@ struct LocalVideoPlaybackView: View {
         }
     }
 }
-#endif
 
 #if DEBUG
 /// 接口探针：DOUDUO_APITEST=1，用界面里那个挂在窗口上的签名页跑
