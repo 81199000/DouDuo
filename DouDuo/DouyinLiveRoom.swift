@@ -1577,6 +1577,8 @@ struct DYLiveFeed: View {
     @State private var viewportMinY: CGFloat = 0
     @State private var viewportMaxY: CGFloat = 0
     @AppStorage("douyin_danmaku_v1") private var danmakuOn = true
+    /// 横屏飞过式弹幕的单独开关：关掉后横屏干脆不显示评论，不退回左侧那一列。
+    @AppStorage("douduo_live_fly_danmaku_v1") private var flyDanmakuOn = true
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
     @Environment(\.dyHingeClosed) private var hingeClosedRoot
     /// 系统只通过 onHingeChange 给出开合。没收到回调前保持不支持，继续整屏。
@@ -2698,11 +2700,11 @@ private struct DYLiveRoomPage: View {
                         Spacer(minLength: 12)
                         HStack(alignment: .bottom, spacing: 12) {
                             VStack(alignment: .leading, spacing: 12) {
-                                if !messages.isEmpty || ticker != nil {
-                                    // 官方：横屏只露 5 行、竖屏多几行，上沿虚化淡出
+                                let isLandscape = orientation.landscape || geo.size.width > geo.size.height
+                                if (!messages.isEmpty || ticker != nil) && (!isLandscape || flyDanmakuOn) {
+                                    // 官方：竖屏左下角只露 8 行、上沿虚化淡出；横屏改为飞过式弹幕。
                                     DYLiveChatOverlay(messages: messages, ticker: ticker,
-                                                      rows: geo.size.width > geo.size.height ? 5 : 8,
-                                                      danmaku: orientation.landscape || geo.size.width > geo.size.height)
+                                                      rows: 8, danmaku: isLandscape)
                                 }
                                 // 底部一排（官方同款）：输入框（表情在框里）· 礼物 · 转发 · 更多。底对齐：表情面板展开时别的按钮不跟着飘上去
                                 HStack(alignment: .bottom, spacing: 10) {
@@ -2731,6 +2733,8 @@ private struct DYLiveRoomPage: View {
                                         orientation.switchFrom(orientation.landscape || geo.size.width > geo.size.height)
                                     }
                                     .accessibilityIdentifier("live.room.landscape.menu")
+                                    Toggle("横屏弹幕", systemImage: "text.bubble", isOn: $flyDanmakuOn)
+                                        .accessibilityIdentifier("live.room.flyDanmaku")
                                     Toggle("静音", systemImage: "speaker.slash", isOn: $model.muted)
                                     Toggle("后台播放", systemImage: "speaker.wave.2", isOn: $backgroundSound)
                                         .accessibilityIdentifier("live.room.backgroundSound")
