@@ -58,6 +58,10 @@ final class DYAmbientFrameView: UIView {
     private static let queue = DispatchQueue(label: "douduo.ambient", qos: .utility)
     /// 上一帧还没处理完就不取新帧（不堆积）
     private var working = false
+    /// 对照开关：AMBNOFADE 换图不做淡入淡出，AMBNOMASK 不给全屏光晕挂渐变遮罩
+    private static let noFade = DDPerfExperiment.on("AMBNOFADE")
+    private static let noMask = DDPerfExperiment.on("AMBNOMASK")
+    private static var loggedPerf = false
 
     init(player: AVPlayer) {
         self.player = player
@@ -74,7 +78,11 @@ final class DYAmbientFrameView: UIView {
         addSubview(imageView)
         addSubview(dimView)
         for m in mirrors { m.alpha = 0; addSubview(m) }
-        imageView.layer.mask = spread
+        if !Self.noMask { imageView.layer.mask = spread }
+        if !Self.loggedPerf, Self.noFade || Self.noMask {
+            Self.loggedPerf = true
+            DYLiveModel.log("DDPERF ambient nofade=\(Self.noFade) nomask=\(Self.noMask)")
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { link?.invalidate(); attachedItem?.remove(output) }
@@ -226,8 +234,8 @@ final class DYAmbientFrameView: UIView {
                 if let ext, ext.sideways == (self.extendSideways ?? sideways) {
                     self.extendAcc = ext.acc
                     if let a = ext.near, let b = ext.far {
-                        self.mirrors[0].show(UIImage(cgImage: a), animated: self.shown)
-                        self.mirrors[1].show(UIImage(cgImage: b), animated: self.shown)
+                        self.mirrors[0].show(UIImage(cgImage: a), animated: self.shown && !Self.noFade)
+                        self.mirrors[1].show(UIImage(cgImage: b), animated: self.shown && !Self.noFade)
                     }
                 }
                 if let proj { DYDeskLightHub.publish(proj.image, glow: proj.glow, aspect: aspect) }
@@ -250,7 +258,7 @@ final class DYAmbientFrameView: UIView {
     }
 
     private func swap(_ view: UIImageView, _ image: UIImage) {
-        if shown {
+        if shown && !Self.noFade {
             let t = CATransition()
             t.type = .fade
             t.duration = 0.3
