@@ -182,6 +182,8 @@ struct DouDuoApp: App {
             DYPassportVerify.runDemoIfRequested()
             #endif
             DYSessionWatch.shared.start()
+            // 每 5 分钟把当前登录快照刷新进 Keychain，掉登录时才能拿最近的凭据自愈。
+            DYAccountStore.shared.startAutoSaveIfNeeded()
         }
     }
 
