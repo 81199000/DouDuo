@@ -71,9 +71,13 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             archive > build.log 2>&1 || {
-              echo "::error::编译失败，下面是日志尾部"
-              grep -nE "error:|warning: .*Swift" build.log | tail -60 || true
-              tail -120 build.log
+              echo "::error::编译失败，下面是诊断信息"
+              echo "===== build.log 总行数 ====="
+              wc -l build.log || true
+              echo "===== error 行（全部，不截断）====="
+              grep -nE "(: error:|fatal error|Failed frontend|Stack dump|submit a bug|Segmentation|signal|Assertion|PLEASE)" build.log | head -200 || true
+              echo "===== 日志尾部 ====="
+              tail -200 build.log
               exit 1
             }
           tail -20 build.log
@@ -85,6 +89,15 @@ jobs:
           ls -la "$APP" | head -20
           python3 scripts/package_unsigned.py "$APP" build/ipa
           ls -lh build/ipa
+
+      - name: 上传完整编译日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:
