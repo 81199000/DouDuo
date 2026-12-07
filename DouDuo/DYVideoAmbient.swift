@@ -70,9 +70,9 @@ final class DYAmbientFrameView: UIView {
     private static let noMask = DDPerfExperiment.on("AMBNOMASK")
     /// 倒影模式：设置里选，或对照开关 AMBREFLECT
     static var reflect: Bool { DDPerfExperiment.on("AMBREFLECT") || DYVideoAmbient.reflect }
-    /// 光晕、压暗、黑边延展 / 倒影在后台合成一张小图，屏幕上只留一层（不挂遮罩、不叠层），GPU 合成开销近 0。
-    /// 对照开关 AMBLAYERS 恢复原来的多层叠加
-    static let one = !DDPerfExperiment.on("AMBLAYERS")
+    /// 对照开关 AMBONE：光晕、压暗、黑边延展 / 倒影在后台合成一张小图，屏幕上只留一层（不挂遮罩、不叠层）。
+    /// 省 GPU，但放大后暗部看得出方块，默认不开
+    static let one = DDPerfExperiment.on("AMBONE")
     private let canvasView = UIImageView()
     /// 合成模式下沿用的上一组延展图（静止帧不重算）
     private var lastNear: CGImage?
