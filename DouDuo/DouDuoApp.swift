@@ -233,6 +233,8 @@ struct DouDuoApp: App {
             LocalVideoLaunch.log("DDSCENE phase=\(String(describing: phase))")
             #endif
             if phase == .active {
+                // 本地网络权限弹窗把路径监视器停在无网络，授权回来必须重建，否则推荐会锁在空的离线页。
+                DYOfflineDownloads.shared.recheck()
                 // 信息页（fullScreenCover）切后台回来，系统会把状态栏（时间/信号）判成隐藏，
                 // 而所有页面都要求显示（真机日志 prefersStatusBarHidden=false）。回前台后让各层重新上报一次。
                 // 真机对照：不刷新时切回 2/2 次时间消失，刷新后 0/2。

@@ -338,7 +338,18 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         if let uid = author.uid, !uid.isEmpty { authorFollowStates[uid] = followed }
     }
     let web: WKWebView
-    private var readyWaiters: [CheckedContinuation<Void, Never>] = []
+    private final class ReadyWait {
+        let resume: () -> Void
+        var done = false
+        init(_ cont: CheckedContinuation<Void, Never>) { resume = { cont.resume() } }
+        func finish() {
+            guard !done else { return }
+            done = true
+            resume()
+        }
+    }
+    private var readyWaiters: [ReadyWait] = []
+    private var pageFailCount = 0
 
     private let startURL: URL
     private var liveContext: DouyinBridge?
@@ -395,6 +406,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         followSessionCache.invalidate()
         followSession = followSessionCache.generation
         ready = false
+        pageFailCount = 0
         markSignPending()
         web.load(URLRequest(url: startURL))
         liveContext?.reload()
@@ -417,8 +429,8 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             guard let self else { return }
             self.ready = true
-            self.readyWaiters.forEach { $0.resume() }
-            self.readyWaiters.removeAll()
+            self.pageFailCount = 0
+            self.releaseReadyWaiters()
             // 签名 SDK 完全挂好（XHR + fetch 都被接管）后再把整页 DOM 清空：隐藏页面不再持续渲染
             // （真机上 WebContent 曾占约 43% 一个核，手机发烫）。
             // 以前固定 1.2 秒就清：SDK 的 fetch 挂钩还没装上就被清掉，之后评论 POST 一律 200 空回执（发不出去）。
@@ -593,9 +605,53 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         decisionHandler(["http", "https", "about", "blob", "data"].contains(s) ? .allow : .cancel)
     }
 
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        notePageLoadFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        notePageLoadFailed(error)
+    }
+
+    /// 首屏在权限弹窗期间失败时不要把 `waitReady` 挂死。取消（自己 reload 引起的 -999）忽略。
+    private func notePageLoadFailed(_ error: Error) {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
+        DYLiveModel.log("DDPAGE fail code=\(ns.code) host=\(startURL.host ?? "")")
+        guard !ready else { return }
+        pageFailCount += 1
+        if pageFailCount >= 3 { releaseReadyWaiters() }
+    }
+
+    /// 签名页还没就绪就再载一次。授权回到前台后调用，避免第一次加载失败后一直等不到 ready。
+    func reloadIfStalled() {
+        guard !ready else { return }
+        pageFailCount = 0
+        ready = false
+        markSignPending()
+        web.load(URLRequest(url: startURL))
+        DYLiveModel.log("DDPAGE reload stalled host=\(startURL.host ?? "")")
+    }
+
+    private func releaseReadyWaiters() {
+        let waiting = readyWaiters
+        readyWaiters.removeAll()
+        waiting.forEach { $0.finish() }
+    }
+
     private func waitReady() async {
         if ready { return }
-        await withCheckedContinuation { readyWaiters.append($0) }
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            let wait = ReadyWait(cont)
+            readyWaiters.append(wait)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(12))
+                guard let self, !wait.done else { return }
+                self.readyWaiters.removeAll { $0 === wait }
+                wait.finish()
+                DYLiveModel.log("DDPAGE wait-timeout host=\(self.startURL.host ?? "")")
+            }
+        }
     }
 
     /// 在抖音页面里发请求（页面 SDK 自动签名），JS 端把大 JSON 裁成精简结构再回传
@@ -1701,6 +1757,8 @@ final class DYFeedModel: ObservableObject {
     var recoveringOnlineEpoch: Int?
     var offlineEpoch = 0
     var pathIsOffline = false
+    /// 空推荐重试进行中，避免前台恢复和路径回调叠在一起再锁回离线
+    var recoveringEmpty = false
     @Published var liked: Set<String> = []
     @Published var collected: Set<String> = []
     @Published var toast: String?
@@ -2292,6 +2350,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .onChange(of: feed.portraitMix) { _, _ in remixUpcoming() }
         .onReceive(DYOfflineDownloads.shared.$isOffline.removeDuplicates()) { offline in
             Task { await updateOfflineFeed(offline) }
+        }
+        .onReceive(DYOfflineDownloads.shared.$reachabilityTick) { _ in
+            Task { await recoverStuckEmptyFeed() }
         }
         .onReceive(DYOfflineDownloads.shared.$storageRevision) { _ in
             Task { await refreshOfflineQueueIfNeeded() }
@@ -2914,7 +2975,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                         Text(e).font(.footnote).multilineTextAlignment(.center)
                             .foregroundStyle(Color.secondary)
                         HStack {
-                            Button("重试") { Task { await feed.loadMore(bridge); currentID = feed.items.first?.id } }
+                            Button("重试") { Task { await retryEmptyRecommendations() } }
                                 .buttonStyle(.borderedProminent)
                             Button("打开网页版") { web = DYWebTarget(url: DouyinWeb.home) }
                                 .buttonStyle(.bordered)
@@ -3640,6 +3701,9 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         .onReceive(DYOfflineDownloads.shared.$isOffline.removeDuplicates()) { offline in
             Task { await updateOfflineFeed(offline) }
         }
+        .onReceive(DYOfflineDownloads.shared.$reachabilityTick) { _ in
+            Task { await recoverStuckEmptyFeed() }
+        }
         .onReceive(DYOfflineDownloads.shared.$storageRevision) { _ in
             Task { await refreshOfflineQueueIfNeeded() }
         }
@@ -4161,7 +4225,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                         Text(e).font(.footnote).multilineTextAlignment(.center)
                             .foregroundStyle(Color.secondary)
                         HStack {
-                            Button("重试") { Task { await feed.loadMore(bridge); currentID = feed.items.first?.id } }
+                            Button("重试") { Task { await retryEmptyRecommendations() } }
                                 .buttonStyle(.borderedProminent)
                             Button("打开网页版") { web = DYWebTarget(url: DouyinWeb.home) }
                                 .buttonStyle(.bordered)
