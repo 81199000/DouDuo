@@ -27,7 +27,6 @@ struct DYLiveDanmakuView: UIViewRepresentable {
 /// 带内边距的标签：胶囊背景不会贴着文字
 private final class DYPaddedLabel: UILabel {
     var insets = UIEdgeInsets(top: 3, left: 9, bottom: 3, right: 9)
-    override func textRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: insets) }
     override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: insets)) }
     override var intrinsicContentSize: CGSize {
         let s = super.intrinsicContentSize
