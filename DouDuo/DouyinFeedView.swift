@@ -439,6 +439,15 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
                 self.web.evaluateJavaScript(Self.quietPageJS) { r, _ in
                     DYLiveModel.log("DDQUIET \(r.map { String(describing: $0) } ?? "nil") hooked=\(hooked) \(state) \(self.startURL.host ?? "")")
                 }
+                if DDPerfExperiment.on("SIGNFREEZE") {
+                    self.web.evaluateJavaScript(DYChatWebSession.freezeJS) { r, _ in
+                        DYLiveModel.log("DDPERF signer freeze \(r.map { String(describing: $0) } ?? "nil")")
+                    }
+                }
+                if DDPerfExperiment.on("SIGNTINY") {
+                    self.web.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+                    DYLiveModel.log("DDPERF signer tiny")
+                }
             }
         }
     }
@@ -1471,7 +1480,7 @@ private struct DouyinBridgeHost: UIViewRepresentable {
         v.alpha = 0.01
         v.clipsToBounds = true
         bridge.web.frame = CGRect(x: 0, y: 0, width: 1200, height: 800)
-        v.addSubview(bridge.web)
+        if !DDPerfExperiment.off("SIGNWEB") { v.addSubview(bridge.web) }
         return v
     }
     func updateUIView(_ uiView: UIView, context: Context) {}

@@ -9,4 +9,13 @@ enum DDPerfExperiment {
         return false
         #endif
     }
+
+    /// 反向开关：DOUDUO_PERF_TRY=SIGNFREEZE,SIGNTINY 打开对应的省电改法，量和默认差多少
+    static func on(_ name: String) -> Bool {
+        #if DEBUG
+        return (ProcessInfo.processInfo.environment["DOUDUO_PERF_TRY"] ?? "").split(separator: ",").contains(Substring(name))
+        #else
+        return false
+        #endif
+    }
 }
