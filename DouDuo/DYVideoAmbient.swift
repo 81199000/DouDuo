@@ -160,7 +160,8 @@ final class DYAmbientFrameView: UIView {
         let fitted = DYVideoFit.contentSize(container: bounds.size, videoAspect: Double(videoAspect), fillWidth: fillWidth)
         let dx = DYDuoMetrics.closedPortraitVideoOffset(viewport: bounds.size, videoAspect: Double(videoAspect), fills: fillWidth,
                                                         isDuo: DYDuoMetrics.isDuoHardware, isClosed: hingeClosed)
-        return CGRect(x: (bounds.width - fitted.width) / 2 + dx, y: (bounds.height - fitted.height) / 2,
+        let dy = DYVideoFit.fitVerticalBias(viewport: bounds.size, fitted: fitted, isDuo: DYDuoMetrics.isDuoHardware)
+        return CGRect(x: (bounds.width - fitted.width) / 2 + dx, y: (bounds.height - fitted.height) / 2 + dy,
                       width: fitted.width, height: fitted.height)
     }
 
