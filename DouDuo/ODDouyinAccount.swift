@@ -12,8 +12,12 @@ enum ODDouyinAccount {
     static var appURL: URL { URL(string: "snssdk1128://user/profile/\(uid)")! }
     static var webURL: URL { URL(string: "https://www.douyin.com/user/\(secUID)")! }
 
-    /// 先拉起抖音 App 的主页，没装抖音就打开网页版主页。
+    /// App 自己能打开抖音主页时接这里（抖多 = 在抖多里打开作者页）。
+    @MainActor static var openInApp: ((String) -> Void)?
+
+    /// 抖多里直接用自己的作者页；其他 App 先拉起抖音 App 的主页，没装抖音就打开网页版主页。
     @MainActor static func open() {
+        if let openInApp { openInApp(secUID); return }
         UIApplication.shared.open(appURL, options: [:]) { ok in
             if !ok { UIApplication.shared.open(webURL) }
         }
