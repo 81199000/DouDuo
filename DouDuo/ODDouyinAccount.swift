@@ -61,3 +61,87 @@ struct ODDouyinAccountRow: View {
         .accessibilityIdentifier("about.douyin")
     }
 }
+
+/// 同系列 App 清单（关于页「我们的其他 App」用）。抖多 / 果多 / 音多三个 App 同一份文案，各自不列自己。
+enum ODFamilyApp: CaseIterable, Identifiable {
+    case yinduo, douduo, guoduo, guoduoTV, oneduo
+
+    var id: Self { self }
+    var name: String {
+        switch self {
+        case .yinduo: "音多 YinDuo"
+        case .douduo: "抖多 DouDuo"
+        case .guoduo: "果多 GuoDuo"
+        case .guoduoTV: "果多 TV"
+        case .oneduo: "一键签 OneDuo"
+        }
+    }
+    var blurb: String {
+        switch self {
+        case .yinduo: "五家音乐聚合播放器，鱼池歌词（iPhone）"
+        case .douduo: "第三方抖音客户端"
+        case .guoduo: "红果短剧客户端"
+        case .guoduoTV: "安卓电视版"
+        case .oneduo: "电脑一键签名装机"
+        }
+    }
+    var iconAsset: String {
+        switch self {
+        case .yinduo: "FamilyYinDuo"
+        case .douduo: "FamilyDouDuo"
+        case .guoduo, .guoduoTV: "FamilyGuoDuo"
+        case .oneduo: "FamilyOneDuo"
+        }
+    }
+    var url: URL {
+        switch self {
+        case .yinduo: URL(string: "https://github.com/81199000/YinDuo")!
+        case .douduo: URL(string: "https://github.com/81199000/DouDuo")!
+        case .guoduo: URL(string: "https://github.com/81199000/GuoDuo")!
+        case .guoduoTV: URL(string: "https://github.com/81199000/GuoDuo-TV")!
+        case .oneduo: URL(string: "https://github.com/81199000/OneDuo")!
+        }
+    }
+    /// 清单里排第一个的其他 App（UI 测试用 about.family 定位这一行）
+    var firstOther: ODFamilyApp { Self.allCases.first { $0 != self }! }
+    static let downloadURL = URL(string: "https://oneduo.app")!
+}
+
+/// 关于页「我们的其他 App」里的行：App 图标圆角小图 + 名字 + 一句话，点开仓库；末行是官网全部下载。
+struct ODFamilyAppsRows: View {
+    let exclude: ODFamilyApp
+    var titleColor: Color = .primary
+    var subtitleColor: Color = .secondary
+    var chevronColor: Color = Color(uiColor: .tertiaryLabel)
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ForEach(ODFamilyApp.allCases.filter { $0 != exclude }) { app in
+            Button { openURL(app.url) } label: {
+                row(icon: Image(app.iconAsset).resizable(), title: app.name, subtitle: app.blurb)
+            }
+            .accessibilityIdentifier(app == exclude.firstOther ? "about.family" : "about.family.\(app.iconAsset)")
+        }
+        Button { openURL(ODFamilyApp.downloadURL) } label: {
+            row(icon: Image("FamilyOneDuo").resizable(), title: "全部下载", subtitle: "oneduo.app")
+        }
+        .accessibilityIdentifier("about.family.download")
+    }
+
+    private func row(icon: Image, title: String, subtitle: String) -> some View {
+        HStack(spacing: 14) {
+            icon.scaledToFill()
+                .frame(width: 29, height: 29)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body).foregroundStyle(titleColor)
+                Text(subtitle).font(.footnote).foregroundStyle(subtitleColor)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(chevronColor)
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+    }
+}
