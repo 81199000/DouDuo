@@ -229,6 +229,8 @@ final class DYLiveModel: ObservableObject {
     private var stallTicks = 0
     private var lastStallActionAt: Double = 0
     private var probeResults: [URL: Double] = [:]
+    /// 首包探测本身也吃流量。20 秒内的结果复用，切线路时不再重复打 4 个 1KB 请求。
+    private var lastProbeAt: Double = 0
     private var startedAt = ProcessInfo.processInfo.systemUptime
     private var streamGeneration = UUID()
     private let lifecycleID = UUID()
@@ -1016,8 +1018,12 @@ final class DYLiveModel: ObservableObject {
 
     private func armSourceTimeout(generation: UUID, flv: Bool) {
         retryTask?.cancel()
+        // 已经探到最快首包 >1s，说明这条网确实慢：起播预算放宽 2 秒。
+        // 否则慢但能出的线路会被硬超时掐掉，再切下一条只会更抢带宽。
+        let slowNetwork = (probeResults.values.min() ?? 0) > 1.0
+        let budget = flv ? (slowNetwork ? 8 : 6) : (slowNetwork ? 12 : 10)
         retryTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(flv ? 6 : 10)) } catch { return }
+            do { try await Task.sleep(for: .seconds(budget)) } catch { return }
             guard let self else { return }
             guard DYLivePlaybackGate.acceptEvent(currentGeneration: self.streamGeneration, eventGeneration: generation, ownerRoomID: self.loadedRoom, eventRoomID: self.loadedRoom),
                   !self.ready, self.liveCanProgress else { return }
@@ -1039,8 +1045,19 @@ final class DYLiveModel: ObservableObject {
     }
 
     private func checkStall(generation: UUID) {
-        guard generation == streamGeneration, ready, liveCanProgress,
-              vlc.mediaPlayer.state == .playing else {
+        guard generation == streamGeneration, ready, liveCanProgress else {
+            stallTicks = 0
+            return
+        }
+        // 补一个原来看不见的死法：卡在 buffering 时 state 不是 playing，
+        // 上面的时钟检测直接返回，播放器能一直转圈。时钟 6 秒不前进就按卡顿处理。
+        if vlc.mediaPlayer.state == .buffering,
+           let age = vlc.lastAdvanceAge, age > 6 {
+            stallTicks = 0
+            handleStall()
+            return
+        }
+        guard vlc.mediaPlayer.state == .playing else {
             stallTicks = 0
             return
         }
@@ -1068,7 +1085,13 @@ final class DYLiveModel: ObservableObject {
         let currentRank = Self.qualityRank(sources.first?.quality)
         var candidates = Array(sources.dropFirst()).filter { Self.qualityRank($0.quality) <= currentRank }
         if candidates.isEmpty { candidates = Array(sources.dropFirst()) }
-        candidates.sort { (probeResults[$0.url] ?? 9) < (probeResults[$1.url] ?? 9) }
+        candidates.sort { a, b in
+            let pa = probeResults[a.url] ?? 9
+            let pb = probeResults[b.url] ?? 9
+            // 首包时间只差 0.2s 内，优先 FLV：HLS 还得再拉一次分片才出画。
+            if abs(pa - pb) <= 0.2, a.isFLV != b.isFLV { return a.isFLV }
+            return pa < pb
+        }
         guard let pick = candidates.first else { return }
         sources.removeAll { $0 == pick }
         sources.insert(pick, at: 0)
@@ -1080,6 +1103,10 @@ final class DYLiveModel: ObservableObject {
     private func probeSources(generation: UUID) {
         let candidates = Array(sources.prefix(4))
         guard !candidates.isEmpty else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        // 20 秒内的探测结果还有效，别在弱网里反复用探测请求跟正片抢带宽。
+        guard now - lastProbeAt > 20 || probeResults.count < 2 else { return }
+        lastProbeAt = now
         for source in candidates {
             var req = URLRequest(url: source.url, timeoutInterval: 2.5)
             for (k, v) in DYMedia.liveHeaders { req.setValue(v, forHTTPHeaderField: k) }
@@ -1179,7 +1206,7 @@ final class DYLiveModel: ObservableObject {
         audioInterrupted = false
         sessionReleased = false
         retryTask?.cancel(); stallTask?.cancel(); streamGeneration = UUID()
-        probeResults.removeAll(); stallTicks = 0; lastStreamTime = 0; lastStallActionAt = 0
+        probeResults.removeAll(); lastProbeAt = 0; stallTicks = 0; lastStreamTime = 0; lastStallActionAt = 0
         holdingH264 = nil
         releaseWarm(reason: "stop")
         vlc.cancelInterruptionRebuild()
@@ -2673,6 +2700,11 @@ private struct DYLiveRoomPage: View {
     var showsPreviewFill = true
     /// 横屏观看的状态镜像：系统的旋转回调不会通知 SwiftUI，靠这个单例的 @Published 驱动按钮
     @StateObject private var orientation = DYLiveOrientation.shared
+    /// 横屏挂机：若干秒无操作就把主播栏、输入框、礼物/转发/更多、横屏钮全部隐去，
+    /// 只留观看人数和弹幕；点一下画面立刻恢复。竖屏完全不受影响。
+    @State private var chromeHidden = false
+    /// 每次交互自增，用来重启空闲计时（旧 Task 由 .task(id:) 自动取消）。
+    @State private var chromeIdleToken = 0
     /// 双击点赞时屏幕上冒的爱心（每次点击一个，带触点位置）
     @State private var likeHearts: [DYLiveLikeHeart] = []
     @State private var likeToast: String?
@@ -2704,10 +2736,20 @@ private struct DYLiveRoomPage: View {
         }
     }
 
+    /// 有触摸就把控件叫回来，并重新计时；隐藏期间任何点击都走这里。
+    private func wakeChrome() {
+        if chromeHidden {
+            withAnimation(.easeInOut(duration: 0.18)) { chromeHidden = false }
+        }
+        chromeIdleToken &+= 1
+    }
+
     var body: some View {
         GeometryReader { geo in
             let video = livePane(videoPane, fallback: geo.size)
             let interaction = livePane(interactionPane, fallback: geo.size)
+            let isLandscape = orientation.landscape || geo.size.width > geo.size.height
+            let chromeDimmed = chromeHidden && isLandscape && model.entered && !model.clean
             let topInset = DYLiveLayoutToggle.returnTopInset(paneMinY: interaction.minY, compact: hSize == .compact,
                                                              statusHidden: model.entered)
             ZStack(alignment: .topLeading) {
@@ -2751,8 +2793,11 @@ private struct DYLiveRoomPage: View {
                     GeometryReader { g in
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture(count: 2, coordinateSpace: .local) { point in
+                                wakeChrome()
                                 likeTapped(at: point, in: g.size)
                             }
+                            // 单击只负责把隐藏的控件叫回来，不拦截双击点赞。
+                            .simultaneousGesture(TapGesture(count: 1).onEnded { _ in wakeChrome() })
                     }
                     .accessibilityIdentifier("live.room.doubleTapLike")
                 }
@@ -2772,7 +2817,7 @@ private struct DYLiveRoomPage: View {
                 .placed(in: video)
                 // 横屏弹幕贴着播放画面走：只在画面上三分之一区域，从画面右边缘飞到左边缘。
                 // 独立于左下角评论列；礼物 / 进场 / 点赞事件在弹幕层内部就被剔除。
-                if isCurrent && model.entered && (orientation.landscape || geo.size.width > geo.size.height) && flyDanmakuOn {
+                if isCurrent && model.entered && isLandscape && flyDanmakuOn {
                     DYLiveDanmakuView(events: messages, fontSize: bigDanmakuFont ? 22 : 16)
                         .frame(width: video.width, height: video.height / 3)
                         .position(x: video.midX, y: video.minY + video.height / 6)
@@ -2808,7 +2853,6 @@ private struct DYLiveRoomPage: View {
                         Spacer(minLength: 12)
                         HStack(alignment: .bottom, spacing: 12) {
                             VStack(alignment: .leading, spacing: 12) {
-                                let isLandscape = orientation.landscape || geo.size.width > geo.size.height
                                 // 横屏交给贴着播放画面的弹幕层（上三分之一），左下角评论列只在竖屏出现
                                 if (!messages.isEmpty || ticker != nil) && !isLandscape {
                                     DYLiveChatOverlay(messages: messages, ticker: ticker, rows: 8)
@@ -2933,16 +2977,43 @@ private struct DYLiveRoomPage: View {
                 .frame(width: interaction.width, height: interaction.height)
                 .padding(.leading, interaction.minX)
                 .padding(.top, interaction.minY)
+                // 横屏空闲时整层隐去（含输入框），不吃点击，让底下的画面接住「点一下恢复」。
+                .opacity(chromeDimmed ? 0 : 1)
+                .allowsHitTesting(!chromeDimmed)
+                .simultaneousGesture(TapGesture().onEnded { _ in wakeChrome() })
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .foregroundStyle(foreground)
+            .task(id: chromeIdleToken) {
+                guard isCurrent, model.entered, isLandscape, !model.clean, keyboardOverlap <= 0 else { return }
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard isCurrent, model.entered, isLandscape, !model.clean, keyboardOverlap <= 0 else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) { chromeHidden = true }
+                }
+            }
+            .onChange(of: isLandscape) { _, _ in wakeChrome() }
+            .onChange(of: model.entered) { _, _ in wakeChrome() }
+            .onChange(of: keyboardOverlap) { _, _ in wakeChrome() }
             .overlay(alignment: .topLeading) {
                 // 横屏按钮跟画面走：右边缘内缩（横屏时再让开刘海侧安全区），垂直居中。
                 // 不再顶进主播栏那一排，也不跟底部输入框/关闭按钮抢宽度。
-                if isCurrent, !model.clean {
+                if isCurrent, !model.clean, !chromeDimmed {
                     landscapeButton
                         .position(x: video.maxX - Self.landscapeButtonInset(geo),
                                   y: video.midY)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                // 横屏挂机只留观看人数：主播名、点赞、输入框、返回键都收起来，弹幕照飞。
+                if chromeDimmed {
+                    viewerStrip(avatars: false)
+                        .padding(.leading, 18 + geo.safeAreaInsets.leading)
+                        .padding(.top, topInset + 4)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("live.room.online.idle")
                 }
             }
             .overlay {

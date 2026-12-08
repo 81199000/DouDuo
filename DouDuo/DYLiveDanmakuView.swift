@@ -24,9 +24,9 @@ struct DYLiveDanmakuView: UIViewRepresentable {
     static func dismantleUIView(_ v: DYLiveDanmakuUIView, coordinator: ()) { v.stopAll() }
 }
 
-/// 带内边距的标签：胶囊背景不会贴着文字
+/// 只留几 pt 给文字阴影呼吸，不再画胶囊底色：横屏弹幕就是一行纯文字飞过去。
 private final class DYPaddedLabel: UILabel {
-    var insets = UIEdgeInsets(top: 3, left: 9, bottom: 3, right: 9)
+    var insets = UIEdgeInsets(top: 2, left: 4, bottom: 2, right: 4)
     override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: insets)) }
     override var intrinsicContentSize: CGSize {
         let s = super.intrinsicContentSize
@@ -101,9 +101,11 @@ final class DYLiveDanmakuUIView: UIView {
         label.numberOfLines = 1
         label.lineBreakMode = .byTruncatingTail
         label.attributedText = attributed(e)
-        label.backgroundColor = UIColor.black.withAlphaComponent(0.32)
-        label.layer.cornerRadius = 9
-        label.layer.masksToBounds = true
+        // 纯文字滚动：不画底色、不画圆角、不裁切（裁切会把文字阴影切掉）。
+        // 亮画面上的可读性交给 NSShadow，见 attributed(_:)。
+        label.backgroundColor = .clear
+        label.layer.cornerRadius = 0
+        label.layer.masksToBounds = false
         label.sizeToFit()
 
         let lw = label.bounds.width
@@ -151,12 +153,16 @@ final class DYLiveDanmakuUIView: UIView {
     private func attributed(_ e: DYLiveIMEvent) -> NSAttributedString {
         let imgs = MainActor.assumeIsolated { DYEmojiStore.shared.images }
         let shadow = NSShadow()
-        shadow.shadowColor = UIColor.black.withAlphaComponent(0.85)
-        shadow.shadowBlurRadius = 1.5
+        // 去掉胶囊底色后，靠双层暗影在亮画面上描出字：近处一层硬边 + 外围一层柔光。
+        shadow.shadowColor = UIColor.black.withAlphaComponent(0.95)
+        shadow.shadowBlurRadius = 2.5
         shadow.shadowOffset = CGSize(width: 0, height: 1)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: fontSize, weight: .semibold),
             .foregroundColor: UIColor.white,
+            // 负值描边画在字外沿，不吞白字本体；配一层暗影，白底画面也看得清。
+            .strokeColor: UIColor.black.withAlphaComponent(0.7),
+            .strokeWidth: -1.6,
             .shadow: shadow,
         ]
         let out = NSMutableAttributedString()
