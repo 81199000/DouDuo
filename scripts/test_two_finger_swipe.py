@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "DouDuo/DYTwoFingerSwipe.swift"
 FEED = ROOT / "DouDuo/DouyinFeedView.swift"
 HOST = ROOT / "DouDuo/DYTwoFingerSwipeHost.swift"
+GUIDE = ROOT / "DouDuo/DYGestureGuide.swift"
 
 MAIN = r'''
 import CoreGraphics
@@ -91,6 +92,21 @@ class TwoFingerSwipeTests(unittest.TestCase):
         self.assertIn("maximumNumberOfTouches = 2", host)
         self.assertIn("cancelsTouchesInView = false", host, "不能吞单指的点按")
         self.assertRegex(host, r"shouldRecognizeSimultaneouslyWith[^\n]*true", "和其他手势同时识别，不抢单指")
+
+    def test_first_launch_guide(self):
+        guide = GUIDE.read_text(encoding="utf-8")
+        # 只弹一次：记在本机，关掉时写入
+        self.assertIn('shownKey = "douyin_gesture_guide_v1"', guide)
+        self.assertIn("@AppStorage(DYGestureGuide.shownKey)", guide)
+        self.assertRegex(guide, r"func dismiss\(\) \{\s*shown = true", "关掉说明时要记下已看过")
+        # 四条说明都在：上滑 / 下滑 / 左右滑 / 捏合铺满
+        for t in ("双指上滑", "双指下滑", "双指左右滑", "双指捏合", "铺满全屏"):
+            self.assertIn(t, guide)
+        feed = FEED.read_text(encoding="utf-8")
+        self.assertEqual(feed.count(".dyGestureGuide(eligible:"), 2, "两个首页都要挂首次说明")
+        # 左右滑文案按各自界面的顺序写
+        self.assertIn("channels: DYTab.allCases.map(\\.title)", feed)
+        self.assertIn("channels: DYClassicChannelDrag.order.map(\\.title)", feed)
 
 
 if __name__ == "__main__":
