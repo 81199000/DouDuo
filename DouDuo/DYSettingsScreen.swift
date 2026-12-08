@@ -294,10 +294,9 @@ struct DDAboutScreen: View {
         List {
             Section {
                 VStack(spacing: 8) {
-                    Image(systemName: "play.rectangle.on.rectangle.fill")
-                        .font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
+                    Image("FamilyDouDuo").resizable().scaledToFill()
                         .frame(width: 72, height: 72)
-                        .background(theme.accent.color(for: scheme).gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     Text("抖多").font(.title2.weight(.bold))
                     Text("版本 \(DDAppVersion.display)")
                         .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)

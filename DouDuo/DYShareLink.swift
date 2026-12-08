@@ -35,6 +35,9 @@ final class DYClipboardLinkWatcher: ObservableObject {
     private var lastChangeCount = -1
     private var handledText: String?
 
+    /// App 内直接打开某人主页（关于页「去关注」用）
+    func openUser(sec: String) { pendingUserSec = sec }
+
     func check() {
         #if DEBUG
         // 模拟器的 SpringBoard 弹不出「允许粘贴」（系统读剪贴板必被拒），测试直接把文字交进来
