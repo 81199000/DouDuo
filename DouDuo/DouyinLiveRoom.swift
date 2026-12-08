@@ -2757,7 +2757,7 @@ private struct DYLiveRoomPage: View {
             let chromeDimmed = chromeHidden && isLandscape && model.entered && !model.clean
             let topInset = DYLiveLayoutToggle.returnTopInset(paneMinY: interaction.minY, compact: hSize == .compact,
                                                              statusHidden: model.entered,
-                                                             safeTop: max(geo.safeAreaInsets.top, screenTop))
+                                                             safeTop: max(geo.safeAreaInsets.top, screenTop, DYDuoMetrics.windowSafeTop))
             ZStack(alignment: .topLeading) {
                 ZStack {
                 if DYLivePlaybackGate.mask(isCurrent: isCurrent, ready: model.ready, failed: model.playbackError != nil) == .coverPrevious {
