@@ -50,7 +50,7 @@ let longShape = P.Shape(total: 22_000_000, mediaStart: 700_000, duration: 587)
 let baseLong = P.horizon(shape: longShape, playhead: 67, current: true, cellular: false)
 let fedAt: Int64 = 15_853_000
 check(P.topUp(base: baseLong, fedEnd: fedAt, buffered: 2.2, shape: longShape, cellular: false) > fedAt + Int64(longShape.bytesPerSecond * 27), "topup when buffer short")
-check(P.topUp(base: baseLong, fedEnd: fedAt, buffered: 31, shape: longShape, cellular: false) == baseLong, "no topup when buffer full")
+check(P.topUp(base: baseLong, fedEnd: fedAt, buffered: P.lookaheadLongWiFi + 1, shape: longShape, cellular: false) == baseLong, "no topup when buffer full")
 check(P.topUp(base: baseLong, fedEnd: nil, buffered: 2, shape: longShape, cellular: false) == baseLong, "no topup without fed")
 check(P.topUp(base: baseLong, fedEnd: longShape.total - 10, buffered: 0, shape: longShape, cellular: false) == longShape.total, "topup clamp total")
 check(P.topUp(base: baseLong, fedEnd: 1_000_000, buffered: 2, shape: longShape, cellular: false) == baseLong, "topup never lowers base")

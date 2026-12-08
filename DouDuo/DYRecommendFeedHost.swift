@@ -57,6 +57,10 @@ extension DYRecommendFeedHost {
             // 点下去同一帧就出提示：不等 Task 排到下一轮，也不等正在进行的预取
             if !feed.offlinePlayback { feed.showRefreshingToast() }
             Task { await refreshRecommendations() }
+        } else if target == .follow, tab == .follow {
+            // 关注页不再单独摆刷新按钮：已在这个页时再点一次「关注」就重拉第一页。
+            DYLiveModel.log("DDFOLLOW tap selected follow → refresh")
+            NotificationCenter.default.post(name: .dyRefreshFollowFeed, object: nil)
         } else {
             switchTab(target)
         }
@@ -64,6 +68,16 @@ extension DYRecommendFeedHost {
 
     var currentIndex: Int? { currentID.flatMap { id in feed.items.firstIndex { $0.id == id } } }
     var current: DYAweme? { currentIndex.map { feed.items[$0] } }
+
+    /// 用户在看得见但不是当前条的视频上拖了进度条：把推荐流切到那一条。
+    /// 抽成方法而不是写在 body 的 onReceive 闭包里，避免大 body 类型检查超时。
+    func activateRequestedVideo(_ note: Notification) {
+        guard let id = note.object as? String,
+              feed.items.contains(where: { $0.id == id }),
+              currentID != id else { return }
+        currentID = id
+        scrollID = id
+    }
 
     /// 半折叠触控板上下滑：只翻推荐页（+1 下一条 / -1 上一条），同自动连播的滑动动画
     func pageBy(_ step: Int) {
