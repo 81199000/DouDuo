@@ -27,7 +27,24 @@ struct DYLiveDanmakuView: UIViewRepresentable {
 /// 只留几 pt 给文字阴影呼吸，不再画胶囊底色：横屏弹幕就是一行纯文字飞过去。
 private final class DYPaddedLabel: UILabel {
     var insets = UIEdgeInsets(top: 2, left: 4, bottom: 2, right: 4)
-    override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: insets)) }
+    /// 黑色描边层（只描边不填充）。先画它再画白字，黑边只留在字外沿。
+    /// 不用 NSAttributedString 的「描边+填充」一次画法：可变字体的笔画有重叠轮廓，
+    /// 那样会把黑线画进白字里面，看起来黑边断断续续、字很怪。
+    var outlineText: NSAttributedString?
+    override func drawText(in rect: CGRect) {
+        let box = rect.inset(by: insets)
+        guard let outline = outlineText, let fill = attributedText, let ctx = UIGraphicsGetCurrentContext() else {
+            super.drawText(in: box)
+            return
+        }
+        let opts: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+        ctx.saveGState()
+        ctx.setLineJoin(.round)
+        ctx.setLineCap(.round)
+        outline.draw(with: box, options: opts, context: nil)
+        ctx.restoreGState()
+        fill.draw(with: box, options: opts, context: nil)
+    }
     override var intrinsicContentSize: CGSize {
         let s = super.intrinsicContentSize
         return CGSize(width: s.width + insets.left + insets.right,
@@ -103,6 +120,7 @@ final class DYLiveDanmakuUIView: UIView {
         // 绝不省略号：宽度按整段文字量出来，长的就让它整条飞过去。
         label.lineBreakMode = .byClipping
         label.attributedText = text
+        label.outlineText = outlined(text)
         // 纯文字滚动：不画底色、不画圆角、不裁切（裁切会把文字阴影切掉）。
         // 亮画面上的可读性交给 NSShadow，见 attributed(_:)。
         label.backgroundColor = .clear
@@ -156,16 +174,21 @@ final class DYLiveDanmakuUIView: UIView {
         }
     }
 
+    /// 描边层：同一段文字，只描边（正的 strokeWidth = 不填充），表情图保持原样。
+    private func outlined(_ text: NSAttributedString) -> NSAttributedString {
+        let out = NSMutableAttributedString(attributedString: text)
+        let all = NSRange(location: 0, length: out.length)
+        out.addAttributes([.strokeColor: UIColor.black, .strokeWidth: 10], range: all)
+        return out
+    }
+
     /// 只拼正文：[表情] 用官方表情图，不加昵称/徽章
     private func attributed(_ e: DYLiveIMEvent) -> NSAttributedString {
         let imgs = MainActor.assumeIsolated { DYEmojiStore.shared.images }
-        // 白字 + 实心黑描边，不画阴影：模糊暗影叠在深色画面上会发灰发脏。
-        // 负的 strokeWidth 把描边画在字外沿，不吞白字本体。
+        // 正文只填白字；黑描边另画一层，见 DYPaddedLabel.drawText。不画阴影：模糊暗影叠在深色画面上会发灰发脏。
         let attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: fontSize, weight: .bold),
             .foregroundColor: UIColor.white,
-            .strokeColor: UIColor.black,
-            .strokeWidth: -2.4,
         ]
         let out = NSMutableAttributedString()
         let s = e.text
