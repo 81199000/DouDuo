@@ -1548,9 +1548,11 @@ private struct DouyinBridgeHost: UIViewRepresentable {
 /// 封面同时预取。窗口外的立即释放（硬解码会话有限，不能无限开）。
 @MainActor
 final class DYPreloader {
-    /// 提前暖几条 = 设置里的缓存条数（5 条缓存就暖 5 个播放器，上限 10）；
-    /// 只有过热/极热才降档省电
-    static let maxPlayers = 3
+    /// 播放当前条时，后面 5 条已经建好播放器并开始取开头几秒，划过去直接起播。
+    /// 上限 5 是资源账：每多一个 AVPlayerItem 就多一份缓冲和一路解码会话，
+    /// 再往上（设置里缓存条数可到 10）只会吃内存和射频，起播并不会更快。
+    /// 发热按档位降（serious 2、critical 1），蜂窝按流量策略降，不硬顶 5 条。
+    static let maxPlayers = 5
     static var ahead: Int {
         min(maxPlayers, DYNetPolicy.current.preload)
     }
@@ -1565,6 +1567,12 @@ final class DYPreloader {
     /// 当前预热窗口里的条目（页面归还播放器时用来判断还要不要留着）
     private var window: [String: DYAweme] = [:]
     private var last: (items: [DYAweme], index: Int, localOnly: Bool)?
+    /// 分帧预热的批次号。滑走/清理后旧批次必须作废，否则会把已经不在窗口里的条目又建回来。
+    private var prepGeneration = 0
+    /// 连续预热失败（双重重试都挂）时临时缩小窗口：网络已经被几条同时预热拖垮时，
+    /// 再硬顶 5 条只会让正在播的这条也超时。60 秒内 2 次失败 → 2 分钟内只预热 2 条。
+    private var failureTimes: [Date] = []
+    private var penaltyUntil: Date?
     #if DEBUG
     var disabled = ProcessInfo.processInfo.environment["WUWEI_DEBUG_DOUYIN_NOPRELOAD"] == "1"
     #else
@@ -1573,8 +1581,13 @@ final class DYPreloader {
 
     func update(_ items: [DYAweme], current index: Int, localOnly: Bool = false) {
         guard !disabled, items.indices.contains(index) else { return }
+        // 同一条视频上的重复调用什么也不做：分页器每次重算几何都会调到，
+        // 以前每帧都重建窗口数组、Set 和播放器字典。
+        if let last, last.index == index, last.items.count == items.count,
+           last.localOnly == localOnly, last.items[index].id == items[index].id { return }
         let th = ProcessInfo.processInfo.thermalState
-        let ahead = th == .critical ? 1 : (th == .serious ? min(2, Self.ahead) : Self.ahead)
+        var ahead = th == .critical ? 1 : (th == .serious ? min(2, Self.ahead) : Self.ahead)
+        if let until = penaltyUntil, until > Date() { ahead = min(ahead, 2) }
         let lo = index + 1, hi = min(items.count - 1, index + ahead)
         let window = lo <= hi ? Array(items[lo...hi]) : []
         let ids = Set(window.map(\.id))
@@ -1584,57 +1597,83 @@ final class DYPreloader {
         for (id, p) in players where !ids.contains(id) { release(id, p) }
         let near = Set(items[max(0, index - 1)...min(items.count - 1, index + 1)].map(\.id))
         handedOut = handedOut.filter { near.contains($0) || ids.contains($0) }
-        for a in window where players[a.id] == nil && !handedOut.contains(a.id) {
-            guard a.images.isEmpty, let s = a.play, let url = URL(string: s) else {
-                for c in a.images.prefix(4).compactMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
-                // 图文没有视频要解码，直接算「可播」，否则分页器会一直把它拦下（图文页根本划不过去）
-                DYReadiness.mark(a.id)
-                continue
-            }
-            let local = DYVideoCache.localURL(a.id)
-            if localOnly, local == nil {
-                DYReadiness.mark(a.id)
-                continue
-            }
-            // 边下边播：预热的条经 ddstream 只取开头几秒（DYStreamPlan.horizon），划到才继续往后下
-            let asset = local.map { AVURLAsset(url: $0) } ?? DYStream.asset(for: a, remote: url)
-            let item = AVPlayerItem(asset: asset)
-            // 紧挨着的下一条要「已经加载好」：不限制前向缓冲（0 = 交给系统，能把拿到的都先拿到）；
-            // 再后面的留 15 秒够起播，省流量（边下边播时实际下多少由 ddstream 的允许范围决定）
-            item.preferredForwardBufferDuration = index + 1 < items.count && a.id == items[index + 1].id ? 0 : 15
-            let p = AVPlayer(playerItem: item)
-            p.isMuted = true
-            p.automaticallyWaitsToMinimizeStalling = true
-            players[a.id] = p
-            DDAudioPreloadPool.shared.prewarm(id: a.id, asset: asset, item: item)
-            // 数据一到位就登记「可播」——分页器据此放行（这里是预热池，跟页面挂没挂载无关，
-            // 所以窗口内的条目在滑到之前就已经是 ready 了）
-            let nearIndex = window.firstIndex(where: { $0.id == a.id }) ?? 0
-            obs[a.id] = item.observe(\.status, options: [.new]) { [weak self, weak p] it, _ in
-                if it.status == .failed {
-                    // 预热失败
-                    let e = it.error as NSError?
-                    let src = (it.asset as? AVURLAsset)?.url
-                    DYLiveModel.log("DDPRELOADFAIL \(a.id.suffix(6)) local=\(src?.isFileURL ?? false) err=\(e?.domain ?? "-")/\(e?.code ?? 0) under=\((e?.userInfo[NSUnderlyingErrorKey] as? NSError).map { "\($0.domain)/\($0.code)" } ?? "-")")
-                    if localOnly {
-                        DYReadiness.mark(a.id)
-                    } else {
-                        DispatchQueue.main.async { [weak self, weak p] in
-                            guard let self, let p, self.players[a.id] === p else { return }
-                            self.retry(a, remote: url, wasLocal: src?.isFileURL ?? false)
-                        }
-                    }
-                    return
-                }
-                guard it.status == .readyToPlay else { return }
-                DYReadiness.mark(a.id)
-                // 最近的几条再补一次 preroll，把首帧解码出来，滑过去就是真画面
-                if nearIndex < Self.prerollAhead {
-                    DispatchQueue.main.async { p?.preroll(atRate: 1) { _ in } }
-                }
-            }
-            if let c = a.cover.flatMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
+        let pending = window.filter { players[$0.id] == nil && !handedOut.contains($0.id) }
+        guard !pending.isEmpty else { return }
+        prepGeneration &+= 1
+        let generation = prepGeneration
+        let nextID = index + 1 < items.count ? items[index + 1].id : nil
+        // 紧挨着的下一条当帧建好（下一帧就可能要播）；后面几条分帧建。
+        // 一次 update 里连建 5 个 AVPlayerItem 会在滑动那一帧集中做 IO 和对象初始化，
+        // 分帧后每帧只干一个，滑走前的批次号作废，不会把旧窗口的条目又建回来。
+        for a in pending where a.id == nextID {
+            prepare(a, items: items, index: index, window: window, localOnly: localOnly)
         }
+        let deferred = pending.filter { $0.id != nextID }
+        guard !deferred.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            for a in deferred {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let self, self.prepGeneration == generation,
+                      self.window[a.id] != nil, self.players[a.id] == nil,
+                      !self.handedOut.contains(a.id) else { continue }
+                self.prepare(a, items: items, index: index, window: window, localOnly: localOnly)
+            }
+        }
+    }
+
+    /// 建一个预热播放器。只由 update()（含它的分帧批次）调用。
+    private func prepare(_ a: DYAweme, items: [DYAweme], index: Int,
+                         window: [DYAweme], localOnly: Bool) {
+        guard a.images.isEmpty, let s = a.play, let url = URL(string: s) else {
+            for c in a.images.prefix(4).compactMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
+            // 图文没有视频要解码，直接算「可播」，否则分页器会一直把它拦下（图文页根本划不过去）
+            DYReadiness.mark(a.id)
+            return
+        }
+        let local = DYVideoCache.localURL(a.id)
+        if localOnly, local == nil {
+            DYReadiness.mark(a.id)
+            return
+        }
+        // 边下边播：预热的条经 ddstream 只取开头几秒（DYStreamPlan.horizon），划到才继续往后下
+        let asset = local.map { AVURLAsset(url: $0) } ?? DYStream.asset(for: a, remote: url)
+        let item = AVPlayerItem(asset: asset)
+        // 紧挨着的下一条留 12 秒：够起播，又不会让播放器一路要到前瞻之外
+        // （0 = 交给系统时，它会拼命往后要，被 ddstream 拦下就 park，划过去反而更慢）。
+        // 再后面的留 8 秒，省流量（实际下多少仍由 ddstream 的允许范围决定）。
+        item.preferredForwardBufferDuration = index + 1 < items.count && a.id == items[index + 1].id ? 12 : 8
+        let p = AVPlayer(playerItem: item)
+        p.isMuted = true
+        p.automaticallyWaitsToMinimizeStalling = true
+        players[a.id] = p
+        DDAudioPreloadPool.shared.prewarm(id: a.id, asset: asset, item: item)
+        // 数据一到位就登记「可播」——分页器据此放行（这里是预热池，跟页面挂没挂载无关，
+        // 所以窗口内的条目在滑到之前就已经是 ready 了）
+        let nearIndex = window.firstIndex(where: { $0.id == a.id }) ?? 0
+        obs[a.id] = item.observe(\.status, options: [.new]) { [weak self, weak p] it, _ in
+            if it.status == .failed {
+                // 预热失败
+                let e = it.error as NSError?
+                let src = (it.asset as? AVURLAsset)?.url
+                DYLiveModel.log("DDPRELOADFAIL \(a.id.suffix(6)) local=\(src?.isFileURL ?? false) err=\(e?.domain ?? "-")/\(e?.code ?? 0) under=\((e?.userInfo[NSUnderlyingErrorKey] as? NSError).map { "\($0.domain)/\($0.code)" } ?? "-")")
+                if localOnly {
+                    DYReadiness.mark(a.id)
+                } else {
+                    DispatchQueue.main.async { [weak self, weak p] in
+                        guard let self, let p, self.players[a.id] === p else { return }
+                        self.retry(a, remote: url, wasLocal: src?.isFileURL ?? false)
+                    }
+                }
+                return
+            }
+            guard it.status == .readyToPlay else { return }
+            DYReadiness.mark(a.id)
+            // 最近的几条再补一次 preroll，把首帧解码出来，滑过去就是真画面
+            if nearIndex < Self.prerollAhead {
+                DispatchQueue.main.async { p?.preroll(atRate: 1) { _ in } }
+            }
+        }
+        if let c = a.cover.flatMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
     }
 
     /// 页面起播时来领；领走后由页面负责释放
@@ -1695,6 +1734,7 @@ final class DYPreloader {
     }
 
     func clear() {
+        prepGeneration &+= 1   // 作废还没跑完的分帧预热
         for (id, p) in players { release(id, p) }
         DDAudioPreloadPool.shared.clear()
         handedOut.removeAll()
@@ -1715,11 +1755,12 @@ final class DYPreloader {
         p.isMuted = true
         p.automaticallyWaitsToMinimizeStalling = true
         players[a.id] = p
-        obs[a.id] = item.observe(\.status, options: [.new]) { [weak p] it, _ in
+        obs[a.id] = item.observe(\.status, options: [.new]) { [weak self, weak p] it, _ in
             if it.status == .failed {
                 DYLiveModel.log("DDPRELOADFAIL2 \(a.id.suffix(6)) err=\((it.error as NSError?).map { "\($0.domain)/\($0.code)" } ?? "-")")
                 // 两次都不行就别拦着用户了，放行给页面自己处理
                 DYReadiness.mark(a.id)
+                DispatchQueue.main.async { self?.noteFailure() }
                 return
             }
             guard it.status == .readyToPlay else { return }
@@ -1727,6 +1768,16 @@ final class DYPreloader {
             DispatchQueue.main.async { p?.preroll(atRate: 1) { _ in } }
         }
         DYLiveModel.log("DDPRELOADRETRY \(a.id.suffix(6)) wasLocal=\(wasLocal) → 在线")
+    }
+
+    /// 预热连续失败：把窗口缩到 2 条，避免几条一起超时把正在播的这条也拖下水。
+    private func noteFailure() {
+        let now = Date()
+        failureTimes = failureTimes.filter { now.timeIntervalSince($0) < 60 } + [now]
+        guard failureTimes.count >= 2 else { return }
+        failureTimes.removeAll()
+        penaltyUntil = now.addingTimeInterval(120)
+        DYLiveModel.log("DDPRELOADPENALTY 2 次预热失败，120 秒内只预热 2 条")
     }
 
     private func release(_ id: String, _ p: AVPlayer) {
@@ -2044,6 +2095,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     private var overlayOpen: Bool { hashtagFilterPresented || (showSearch && (!searchIsSplit || searchSession?.presentsVideo == true)) || showMine || messagesCovering || authorTarget != nil }
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     private var chromeMode: DDChromeMode { DDChromeMode(rawValue: chromeModeRaw) ?? .classic }
+    /// 关注流列表与当前条留在屏幕上：切回关注页直接复用，不再每次重建、重新拉第一页。
+    @StateObject private var followList = DYPagedModelHolder()
+    @State private var followCurrentID: String?
     /// 半折叠/合屏：顶栏要整体左移躲开前摄挖孔，间距也收紧（默认模式用）
     @State private var topNudge: CGFloat = 0
     /// 默认模式顶栏的垂直位置：
@@ -2078,6 +2132,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     }
 
     private var chrome: some View {
+        // 关注页和推荐页用同一套简洁模式控件：右下角那颗「…」模块入口必须一直在，
+        // 否则进关注页就没有回推荐 / 切模块的入口了。
         let railMode = chromeMode.usesRail
         return ZStack(alignment: .top) {
             layoutRoot
@@ -2246,9 +2302,14 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 }
                 // 恢复的会话里「当前条之后」是上次的排法：按现在的方向 / 比例重排（当前这条不动）
                 if currentIndex != nil { feed.remix(after: currentIndex, keepAll: true) }
-                await feed.loadMore(bridge)
+                // 冷启动先把缓存里的当前条挂上播放器，联网拉推荐放后台。
+                // 原来 await loadMore 会堵住 focusCurrent：接口没回来连缓存视频都不起播。
                 if currentID == nil { currentID = feed.items.first?.id }
                 focusCurrent()
+                Task { @MainActor in
+                    await feed.loadMore(bridge)
+                    if currentID == nil { currentID = feed.items.first?.id }
+                }
             }
             #if DEBUG
             // 用真实作品详情复验元数据显示，不造预览数据、不做账号互动。
@@ -2586,11 +2647,14 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                            })
             } else if tab == .follow {
                 DYFollowFeed(bridge: bridge, insets: insets, active: tab == .follow && web == nil && !overlayOpen,
+                             sharedPreloader: preloader,
                              onAuthor: { a in authorTarget = a.author },
                              onLogin: { showAppLogin = true },
                              onToast: { showToast($0) }, onComments: { item in
                                  followCommentItem = item; showComments = true
-                             })
+                             },
+                             retainedList: followList,
+                             preservedSelection: $followCurrentID)
             } else {
                 recommendArea
             }
@@ -2626,8 +2690,14 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             }
         }
         .onChange(of: tab) { _, t in
-            if t == .recommend { focusCurrent() } else { preloader.clear() }
-            if t != .live { live.stop() }
+            // 关注流复用同一个预热池，切过去不清；只有进直播才收掉短视频播放器。
+            if t == .follow { DYImmersiveState.shared.on = false }
+            if t == .recommend { focusCurrent() } else if t == .live { preloader.clear() }
+            if t != .live {
+                live.stop()
+                // 从横屏直播间直接切走也要回竖屏，别把直播间的方向锁带到推荐页。
+                if DYLiveOrientation.shared.landscape { DYLiveOrientation.shared.exit() }
+            }
         }
         .onChange(of: live.entered) { _, entered in
             guard !entered, liveFromFeed else { return }
@@ -2927,8 +2997,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                      arrowEdge: opensUpward ? .bottom : (edge == .trailing ? .trailing : .leading)) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(DYTab.allCases, id: \.self) { target in
-                        minimalMenuRow(target == .recommend && tab == .recommend ? "刷新推荐" : target.title,
-                                       target == .recommend && tab == .recommend ? "arrow.clockwise" : target.symbol,
+                        // 当前所在模块的那一行变成「刷新关注 / 刷新推荐」，和推荐页完全同一套逻辑。
+                        let refreshable = target == tab && target != .live
+                        minimalMenuRow(refreshable ? "刷新\(target.title)" : target.title,
+                                       refreshable ? "arrow.clockwise" : target.symbol,
                                        selected: tab == target, id: "douyin.module.item.\(target)") {
                             tapChannel(target, switchTab: selectTab)
                         }
@@ -3642,9 +3714,14 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 }
                 // 恢复的会话里「当前条之后」是上次的排法：按现在的方向 / 比例重排（当前这条不动）
                 if currentIndex != nil { feed.remix(after: currentIndex, keepAll: true) }
-                await feed.loadMore(bridge)
+                // 冷启动先把缓存里的当前条挂上播放器，联网拉推荐放后台。
+                // 原来 await loadMore 会堵住 focusCurrent：接口没回来连缓存视频都不起播。
                 if currentID == nil { currentID = feed.items.first?.id }
                 focusCurrent()
+                Task { @MainActor in
+                    await feed.loadMore(bridge)
+                    if currentID == nil { currentID = feed.items.first?.id }
+                }
             }
             #if DEBUG
             // 用真实作品详情复验元数据显示，不造预览数据、不做账号互动。
@@ -4182,8 +4259,16 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         // home-indicator inset once, inside each page, rather than twice.
         .ignoresSafeArea(.container)
         .onChange(of: tab) { _, t in
-            if t == .recommend { focusCurrent() } else { preloader.clear() }
-            if t != .live { live.stop() }
+            // 经典界面的清屏状态也跟着重置，进关注一定看得见按钮。
+            if t == .follow { cleanScreen = false }
+            // 关注流复用同一个预热池，切过去不清；只有进直播才收掉短视频播放器。
+            if t == .follow { DYImmersiveState.shared.on = false }
+            if t == .recommend { focusCurrent() } else if t == .live { preloader.clear() }
+            if t != .live {
+                live.stop()
+                // 从横屏直播间直接切走也要回竖屏，别把直播间的方向锁带到推荐页。
+                if DYLiveOrientation.shared.landscape { DYLiveOrientation.shared.exit() }
+            }
         }
         .onChange(of: live.entered) { _, entered in
             guard !entered, liveFromFeed else { return }
@@ -4261,6 +4346,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                        } : nil)
         case .follow:
             DYFollowFeed(bridge: bridge, insets: insets, active: audible && web == nil && !overlayOpen,
+                         sharedPreloader: preloader,
                          onAuthor: { a in authorTarget = a.author },
                          onLogin: { showAppLogin = true },
                          onToast: { showToast($0) },
@@ -6847,20 +6933,19 @@ extension DYFeedModel {
         // 启动不再恢复上次会话的条目：抖音播放地址带签名，过一段时间就 403，
         // 拿旧条目起播会一直等到超时（实测有条等了 56.93 秒）。
         // 启动先用「已缓存、还没看过」的本地视频秒开，随后由 loadMore 拉新推荐。
-        if items.isEmpty {
-            let cached = DYVideoCache.pendingSnapshot()
-            if !cached.isEmpty {
-                seedPool(cached)
-                // 先按竖横比例排；比例凑不齐也照原顺序补满——推荐还没拉回来之前，只有这些本地缓存的能播。
-                // 以前凑不齐就停（真机日志：本地有 4 条却只排进 1 条），上滑没有下一条可去，像卡住。
-                let strict = fill(6)
-                if strict < 6 { fill(6 - strict, relaxed: true) }
-                markAccountState(cached)
-                result = (items.first?.id, [:])
-                DYLiveModel.log("DDCACHE 启动从缓存起播 n=\(items.count)/\(cached.count)")
-            }
+        // 冷启动只读一次缓存目录：原来下面又读一遍，启动主线程上白做一次文件扫描。
+        let cached = DYVideoCache.pendingSnapshot()
+        if items.isEmpty, !cached.isEmpty {
+            seedPool(cached)
+            // 先按竖横比例排；比例凑不齐也照原顺序补满——推荐还没拉回来之前，只有这些本地缓存的能播。
+            // 以前凑不齐就停（真机日志：本地有 4 条却只排进 1 条），上滑没有下一条可去，像卡住。
+            let strict = fill(6)
+            if strict < 6 { fill(6 - strict, relaxed: true) }
+            markAccountState(cached)
+            result = (items.first?.id, [:])
+            DYLiveModel.log("DDCACHE 启动从缓存起播 n=\(items.count)/\(cached.count)")
         }
-        seedPool(DYVideoCache.pendingSnapshot())
+        seedPool(cached)
         return result
     }
 
