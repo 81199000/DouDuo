@@ -2378,6 +2378,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     var body: some View {
         loadedFeed
+        .dyTwoFingerSwipe(enabled: twoFingerEnabled) { handleTwoFinger($0) }
+        .dyGestureGuide(eligible: twoFingerEnabled && authorTarget == nil, channels: DYTab.allCases.map(\.title))
         .modifier(DYSearchPresentation(bridge: bridge, session: $searchSession, isSplit: $searchIsSplit,
                                       onOpen: { showComments = false }))
         .environment(\.dyOpenLiveRoom, { room in
@@ -2530,6 +2532,34 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     /// 点页签只切页，不再顺手刷新（点顶部会误触成「刷新视频」）。
     /// 要换一批推荐走「更多 → 刷新推荐」。
+    // MARK: 双指滑动（上：作者主页；下：收起主页 / 沉浸；左右：切分类）
+
+    /// 搜索 / 设置 / 消息 / 我的 / 登录 / 网页 / 进了直播间 盖在首页上时不接双指
+    private var twoFingerEnabled: Bool {
+        !showSearch && !showSettings && !showMine && !showMessages && !showAppLogin && web == nil
+            && !hashtagFilterPresented && !(tab == .live && live.entered)
+    }
+
+    private func handleTwoFinger(_ dir: DYTwoFingerSwipe.Direction) {
+        let act = DYTwoFingerSwipe.action(dir, authorOpen: authorTarget != nil, current: tab, order: DYTab.allCases)
+        DYLiveModel.log("DDTWO dir=\(dir) tab=\(tab) act=\(act) screen=upstream")
+        switch act {
+        case .openAuthor:
+            guard tab != .live, let a = (tab == .recommend ? current?.author : DYTwoFingerCurrentVideo.author) else { return }
+            showComments = false
+            authorTarget = a
+        case .closeAuthor:
+            authorTarget = nil
+        case .toggleImmersive:
+            guard tab != .live else { return }
+            withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on.toggle() }
+        case .switchTab(let t):
+            showComments = false
+            tapChannel(t, switchTab: selectTab)
+        case .none: break
+        }
+    }
+
     private func selectTab(_ target: DYTab) {
         DYLiveModel.log("DDTAB select target=\(target) from=\(tab) screen=upstream")
         guard tab != target else { return }
@@ -3317,6 +3347,8 @@ struct DYVideoPage: View {
             }
         }
         .modifier(DYForwardFeedbackPresentation(bottomInset: insets.bottom, isCurrent: isCurrent))
+        .onAppear { if isCurrent { DYTwoFingerCurrentVideo.author = item.author } }
+        .onChange(of: isCurrent) { _, on in if on { DYTwoFingerCurrentVideo.author = item.author } }
     }
 }
 
@@ -3521,6 +3553,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
 
     var body: some View {
         systemTabs
+        .dyTwoFingerSwipe(enabled: twoFingerEnabled) { handleTwoFinger($0) }
+        .dyGestureGuide(eligible: twoFingerEnabled && authorTarget == nil, channels: DYClassicChannelDrag.order.map(\.title))
         .modifier(DYSearchPresentation(bridge: bridge, session: $searchSession, isSplit: $searchIsSplit,
                                       onOpen: { showComments = false }))
         .environment(\.dyOpenLiveRoom, { room in
@@ -3936,6 +3970,33 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     private func tapChannel(_ target: DYTab) {
         guard !channelSettling else { return }
         tapChannel(target, switchTab: selectTab)
+    }
+
+    // MARK: 双指滑动（上：作者主页；下：收起主页 / 沉浸；左右：切分类，顺序同经典频道条）
+
+    /// 只在「首页」标签；搜索 / 设置 / 消息 / 登录 / 网页 / 直播间 / 作者作品全屏 盖着时不接
+    private var twoFingerEnabled: Bool {
+        mainTab == .home && !showSearch && !showSettings && !showMessages && !showAppLogin && web == nil
+            && !hashtagFilterPresented && !liveRoomOpen && !authorWorkOpen
+    }
+
+    private func handleTwoFinger(_ dir: DYTwoFingerSwipe.Direction) {
+        let act = DYTwoFingerSwipe.action(dir, authorOpen: authorTarget != nil, current: tab, order: DYClassicChannelDrag.order)
+        DYLiveModel.log("DDTWO dir=\(dir) tab=\(tab) act=\(act) screen=classic")
+        switch act {
+        case .openAuthor:
+            guard tab != .live, let a = (tab == .recommend ? current?.author : (visibleVideo?.author ?? DYTwoFingerCurrentVideo.author)) else { return }
+            showComments = false
+            authorTarget = a
+        case .closeAuthor:
+            withAnimation(.snappy) { authorTarget = nil }
+        case .toggleImmersive:
+            guard tab != .live else { return }
+            withAnimation(.easeOut(duration: 0.2)) { cleanScreen.toggle() }
+        case .switchTab(let t):
+            selectTab(t)
+        case .none: break
+        }
     }
 
     private func selectTab(_ target: DYTab) {
