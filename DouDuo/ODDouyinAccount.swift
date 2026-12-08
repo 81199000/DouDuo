@@ -78,7 +78,7 @@ enum ODFamilyApp: CaseIterable, Identifiable {
     }
     var blurb: String {
         switch self {
-        case .yinduo: "五家音乐聚合播放器，鱼池歌词（iPhone）"
+        case .yinduo: "音乐本无门户，多平台聚合（iPhone）"
         case .douduo: "第三方抖音客户端"
         case .guoduo: "红果短剧客户端"
         case .guoduoTV: "安卓电视版"
