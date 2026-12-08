@@ -308,7 +308,7 @@ struct DDAboutScreen: View {
             }
             Section {
                 ODDouyinAccountRow()
-            } header: { Text("关注我们") } footer: { Text("长按可复制抖音号") }
+            } header: { Text("关注我们") } footer: { Text("使用教程、新功能都先在抖音发，长按可复制抖音号") }
             Section {
                 Button { showNotes = true } label: {
                     DDSettingRow(icon: "sparkles", tint: DDSettingTint.blue, title: "本版更新内容") { link }

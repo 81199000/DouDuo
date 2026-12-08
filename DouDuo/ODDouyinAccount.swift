@@ -39,7 +39,7 @@ struct ODDouyinAccountRow: View {
                 .frame(width: 29, height: 29)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("抖音 · \(ODDouyinAccount.name)").font(.body).foregroundStyle(titleColor)
-                    Text(copied ? "抖音号已复制" : "抖音号 \(ODDouyinAccount.id) · \(ODDouyinAccount.slogan)")
+                    Text(copied ? "抖音号已复制" : "抖音号 \(ODDouyinAccount.id)")
                         .font(.footnote).foregroundStyle(subtitleColor).lineLimit(1)
                 }
                 Spacer(minLength: 6)
