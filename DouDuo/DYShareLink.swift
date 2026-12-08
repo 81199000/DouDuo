@@ -38,6 +38,21 @@ final class DYClipboardLinkWatcher: ObservableObject {
     /// App 内直接打开某人主页（关于页「去关注」用）
     func openUser(sec: String) { pendingUserSec = sec }
 
+    /// App 内点到的抖音链接（更新说明里的视频 / 主页）：认得出就在抖多里打开，返回 true
+    func openLink(_ url: URL) -> Bool {
+        guard let target = DYShareLink.target(for: url) else { return false }
+        switch target {
+        case .short(let u):
+            Task {
+                guard let landed = await DYShareLink.resolve(u) else { return }
+                open(landed, short: true)
+            }
+        default:
+            open(target, short: false)
+        }
+        return true
+    }
+
     func check() {
         #if DEBUG
         // 模拟器的 SpringBoard 弹不出「允许粘贴」（系统读剪贴板必被拒），测试直接把文字交进来
