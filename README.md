@@ -10,7 +10,7 @@
 
 ## 同系列项目
 
-- **[音多 YinDuo](https://github.com/81199000/YinDuo)**：五家音乐聚合播放器（网易云 / QQ / 酷狗 / 汽水 / 波点），Metal 鱼池和歌词落水，iPhone 专用，适配折叠屏。
+- **[音多 YinDuo](https://github.com/81199000/YinDuo)**：音乐本无门户：多平台音乐聚合播放器，Metal 鱼池和歌词落水，iPhone 专用，适配折叠屏。
 - **[DouDuo](https://github.com/81199000/DouDuo)**（本项目）：第三方抖音客户端，原生 SwiftUI，适配折叠屏内屏 / iPad，推荐、评论、私信、直播都能用。
 - **[GuoDuo](https://github.com/81199000/GuoDuo)**：红果短剧第三方客户端，原生播放，适配折叠屏 / iPad，和 GuoDuo TV 联动。
 - **[GuoDuo TV](https://github.com/81199000/GuoDuo-TV)**：GuoDuo 的安卓电视 / 投影仪版：遥控器刷剧，手机扫码当遥控器，和手机版互相接着看。
