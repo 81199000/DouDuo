@@ -242,6 +242,11 @@ struct DouDuoApp: App {
                 try? await Task.sleep(for: .seconds(8))
                 await FCFeedbackStore.shared.refresh()
             }
+            // 冷启动补做续火花：SwiftUI 的 scenePhase 初值就是 .active 时不会触发 onChange，
+            // 只挂 onChange 等于没有「启动补发」——2.2.0 真机就是不发的这个现象。bootstrap 内部只跑一次。
+            .task {
+                await DYStreakKeeper.shared.bootstrap()
+            }
         }
         // 退到后台 / 锁屏：短视频按「后台播放」停声。直播走同一条恢复，是否出声看「后台直播声音」。
         // 回到前台会先经过 inactive。这里如果当成后台，会把刚刚恢复的直播立刻停掉。
@@ -262,7 +267,7 @@ struct DouDuoApp: App {
                 DYStreakKeeper.shared.scheduleNextRun()
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(3))
-                    await DYStreakKeeper.shared.tick()
+                    await DYStreakKeeper.shared.tick(reason: "foreground")
                 }
             } else if phase == .background {
                 // 后台定时器会被冻结，取消掉，回前台再排，避免醒来时一次补跑多次。
