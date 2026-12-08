@@ -159,6 +159,15 @@ struct DYSettingsScreen: View {
                         Toggle("应用内私信通知", isOn: $dmNotifications).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.dm.notify")
                     }
+                    NavigationLink {
+                        DYStreakSettingsScreen()
+                    } label: {
+                        DDSettingRow(icon: "flame.fill", tint: DDSettingTint.orange, title: "自动续火花",
+                                     subtitle: "每天检查一次，今天还没聊过的会话才发") {
+                            EmptyView()
+                        }
+                    }
+                    .accessibilityIdentifier("settings.streak")
                 } header: { Text("私信") }
 
                 Section {

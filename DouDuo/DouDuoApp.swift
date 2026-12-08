@@ -5,6 +5,14 @@ import AVFoundation
 /// 前后台过渡用 AppDelegate。Scene 的 onChange 在部分切后台路径下不触发。
 /// 短视频仍在这里暂停。直播继续或静音由「后台直播声音」在同一条生命周期里决定。
 final class DouDuoAppDelegate: NSObject, UIApplicationDelegate {
+    /// 直播间「横屏观看」的出口：不锁时跟随系统（与 Info.plist 的竖屏 + 左右横屏一致），
+    /// 进横屏锁 .landscape、回竖屏锁 .portrait。没有这个覆盖，requestGeometryUpdate 会被拒。
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        if let lock = DYLiveOrientation.lock { return lock }
+        // 没锁时保持原样：iPhone 与 Info.plist 一致（竖屏 + 左右横屏），iPad 仍允许倒置竖屏
+        return UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+    }
     func applicationWillResignActive(_ application: UIApplication) {
         DDPlayback.shared.pauseForInactivity()
     }
@@ -174,6 +182,8 @@ struct DouDuoApp: App {
             DYPassportVerify.runDemoIfRequested()
             #endif
             DYSessionWatch.shared.start()
+            // 每 5 分钟把当前登录快照刷新进 Keychain，掉登录时才能拿最近的凭据自愈。
+            DYAccountStore.shared.startAutoSaveIfNeeded()
         }
     }
 
@@ -239,6 +249,15 @@ struct DouDuoApp: App {
                 for delay in [0.3, 1.0] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { DDStatusBarRefresh.run() }
                 }
+                // 自动续火花：回前台重排下一次零点任务；零点没开着就由下面的 tick 补发。
+                DYStreakKeeper.shared.scheduleNextRun()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3))
+                    await DYStreakKeeper.shared.tick()
+                }
+            } else if phase == .background {
+                // 后台定时器会被冻结，取消掉，回前台再排，避免醒来时一次补跑多次。
+                DYStreakKeeper.shared.cancelNextRun()
             }
             let signal: DYLiveSceneSignal
             switch phase {

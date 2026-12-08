@@ -1,0 +1,107 @@
+name: Build unsigned IPA
+
+# 在 GitHub 的 macOS runner 上编译，产出未签名 IPA（和自己的改动一起带走）。
+# 为什么不在本地编：iOS 工程要 Xcode + Apple SDK，Windows 上没有任何合法手段能编出来。
+# 这个项目本身分发的就是未签名 IPA，所以 CI 出的包和你手动编的等价。
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # xcode-27 镜像自带 Xcode 27 / iOS 27 SDK。项目用了 DeviceHinge、reservedRegions、
+    # toolbarMinimizationBehavior 等 iOS 27 才有的 API，用 macos-latest(Xcode 26.6) 编不过。
+    runs-on: xcode-27
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选择 Xcode 并检查 iOS SDK
+        run: |
+          set -euo pipefail
+          # 镜像里的 Xcode.app 指向该镜像的默认 Xcode（xcode-27 镜像里是 Xcode 27）
+          if [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iphoneos SDK = $SDK"
+          MAJOR=${SDK%%.*}
+          if [ "$MAJOR" -lt 27 ]; then
+            echo "::error::这台 runner 的 iOS SDK 是 $SDK，项目用了 iOS 27 的 API，编不了。runs-on 必须是 xcode-27。"
+            exit 1
+          fi
+
+      - name: 安装 XcodeGen
+        run: |
+          brew install xcodegen || brew upgrade xcodegen
+          xcodegen --version
+
+      - name: 还原 VLCKit（约 1GB，走缓存）
+        id: vlckit
+        uses: actions/cache@v4
+        with:
+          path: Vendor/VLCKit/VLCKit-all.xcframework
+          key: vlckit-3.6.0-${{ runner.os }}
+
+      - name: 下载 VLCKit
+        if: steps.vlckit.outputs.cache-hit != 'true'
+        run: sh scripts/fetch-vlckit.sh
+
+      - name: 生成工程
+        run: xcodegen generate
+
+      - name: 编译（不签名）
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project DouDuo.xcodeproj \
+            -scheme DouDuo \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/DouDuo.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive > build.log 2>&1 || {
+              echo "::error::编译失败，下面是诊断信息"
+              echo "===== build.log 总行数 ====="
+              wc -l build.log || true
+              echo "===== error 行（全部，不截断）====="
+              grep -nE "(: error:|fatal error|Failed frontend|Stack dump|submit a bug|Segmentation|signal|Assertion|PLEASE)" build.log | head -200 || true
+              echo "===== 日志尾部 ====="
+              tail -200 build.log
+              exit 1
+            }
+          tail -20 build.log
+
+      - name: 打包未签名 IPA
+        run: |
+          set -euo pipefail
+          APP="build/DouDuo.xcarchive/Products/Applications/DouDuo.app"
+          ls -la "$APP" | head -20
+          python3 scripts/package_unsigned.py "$APP" build/ipa
+          ls -lh build/ipa
+
+      - name: 上传完整编译日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DouDuo-unsigned-ipa
+          path: build/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 14
