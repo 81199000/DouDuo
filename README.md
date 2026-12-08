@@ -67,7 +67,7 @@
 
 > 更新也在一键签里完成：有新版会自动装上，登录状态和观看记录会保留。
 
-### 方式二：全能签 + 抖多软件源（手机上安装和更新）
+### 方式二：全能签 + 官方软件源（手机上安装和更新）
 
 [全能签](https://sign.drnrt8.cn/sign/)是手机上的签名工具：导入证书后，在 App 里就能下载、签名、安装，**不用电脑**。
 
@@ -104,8 +104,7 @@
 
 | 软件源 | 地址 |
 | --- | --- |
-| 官方源（推荐） | `https://dl.oneduo.app/douduo/douduo.json` |
-| 备用（Gitee） | `https://gitee.com/remon8/douduo/raw/main/docs/source/douduo.json` |
+| OneDuo 官方源（抖多 / 果多 / 音多，一个源全有） | `https://dl.oneduo.app/source.json` |
 
 > 以前加过 Gitee 源的不用改，两个源内容一样；新加的请用官方源。
 
