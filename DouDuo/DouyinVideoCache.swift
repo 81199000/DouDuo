@@ -62,7 +62,8 @@ actor DYVideoCache {
     /// 给下一、下下条准备完整缓存。
     static let headPrefetch = 2
     static let assumeBitsPerSecond: Double = 2_500_000
-    static let maxBytes = 2 * 1024 * 1024 * 1024
+    /// 视频缓存体积上限，跟随设置里的缓存上限
+    nonisolated static var maxBytes: Int { DYCacheLimit.videoBytes }
 
     struct Entry: Codable {
         var aweme: DYAweme
@@ -550,6 +551,19 @@ actor DYVideoCache {
                 _ = DYStorageFiles.removeIfPresent(file)
             }
         }
+    }
+
+    /// 缓存总量超上限时回收：先删看过的，再删最早的；留下最新两条（下一条、下下条正在用）。返回释放的字节数
+    func shrink(freeing need: Int64) -> Int64 {
+        guard !clearing, need > 0 else { return 0 }
+        var freed: Int64 = 0
+        while freed < need, entries.count > 2 {
+            let idx = entries.firstIndex(where: \.watched) ?? 0
+            let e = entries.remove(at: idx)
+            if DYStorageFiles.removeIfPresent(Self.fileURL(e.aweme.id)) { freed += Int64(e.bytes) }
+        }
+        if freed > 0 { save() }
+        return freed
     }
 
     /// 超上限：先删看过的（最早的先删），还超就删最早加进来的
