@@ -36,6 +36,8 @@ struct DYAweme: Identifiable, Codable, Equatable, Sendable {
     var q: String? = nil
     let cover: String?
     let images: [String]
+    /// 实况照片：与 images 一一对应的短视频地址，非实况的那张为空串；整组都不是实况时为 nil
+    var liveVideos: [String]? = nil
     let author: Author
     let stats: Stats
     let music: String
@@ -1351,6 +1353,17 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
       if (!(a && a.images && a.images.length)) return null;
       return audioURL(a && a.video && a.video.play_addr);
     };
+    // 实况照片：images[i].video 是那张照片配的几秒短视频。与 images 逐张对齐（没有视频的给空串），全无则返回 null
+    const liveVideoList = a => {
+      const out = [];
+      for (const i of (a.images || [])) {
+        if (!first(i)) continue;
+        const pa = i.video && (i.video.play_addr || i.video.play_addr_h264);
+        const l = (pa && pa.url_list) || [];
+        out.push(pickRedirect(l) || pickPlay(l) || '');
+      }
+      return out.some(Boolean) ? out : null;
+    };
     const mapA = a => {
       const v = a.video || {}, urls = (v.play_addr && v.play_addr.url_list) || [];
       const st = a.statistics || {};
@@ -1377,6 +1390,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         cover: (a.__ddSelfList ? (first(v.cover) || first(v.origin_cover)) : (first(v.origin_cover) || first(v.cover)))
           || (a.images && a.images[0] && first(a.images[0])) || null,
         images: (a.images || []).map(i => first(i)).filter(Boolean),
+        liveVideos: liveVideoList(a),
         author: { name: (a.author && a.author.nickname) || '', avatar: a.author && first(a.author.avatar_thumb), secUid: a.author && a.author.sec_uid, uid: a.author && a.author.uid ? String(a.author.uid) : null, follow: a.author ? (a.author.follow_status || 0) : 0 },
         awemeType: a.aweme_type || 0,
         publishedAt: typeof a.create_time === 'number' && Number.isFinite(a.create_time) && a.create_time > 0 ? a.create_time : null,
@@ -4591,6 +4605,7 @@ struct DYUpstreamVideoPage: View {
             } else {
                 // 图集也要有背景音乐（原来只翻图、没声音）
                 DYImageGallery(images: item.images,
+                               liveVideos: item.liveVideos ?? [],
                                musicURL: item.musicURL.flatMap(URL.init(string:)),
                                isActive: isCurrent,
                                muted: muted,
@@ -5085,6 +5100,7 @@ struct DYClassicVideoPage: View {
             } else {
                 // 图集也要有背景音乐（原来只翻图、没声音）
                 DYImageGallery(images: item.images,
+                               liveVideos: item.liveVideos ?? [],
                                musicURL: item.musicURL.flatMap(URL.init(string:)),
                                isActive: isCurrent,
                                muted: DYGalleryAudio.globalMuted,

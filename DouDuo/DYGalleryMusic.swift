@@ -133,6 +133,8 @@ final class DYGalleryAudio: ObservableObject {
 /// 图集画面（多图左右翻）+ 背景音乐
 struct DYImageGallery: View {
     let images: [String]
+    /// 实况照片的短视频地址，下标与 images 对齐；空串或越界表示这张是普通照片
+    var liveVideos: [String] = []
     let musicURL: URL?
     let isActive: Bool
     let muted: Bool
@@ -144,6 +146,12 @@ struct DYImageGallery: View {
     @StateObject private var audio = DYGalleryAudio()
     @State private var playbackID = UUID()
     @State private var prefetchTask: Task<Void, Never>?
+    @State private var page = 0
+
+    private func liveURL(at index: Int) -> URL? {
+        guard liveVideos.indices.contains(index), !liveVideos[index].isEmpty else { return nil }
+        return URL(string: liveVideos[index])
+    }
 
     private func syncAudio(url: URL?, active: Bool, muted: Bool) {
         audio.sync(url: url, active: active, muted: muted, uncovered: DDPlayback.shared.isUncovered(level: coverLevel))
@@ -170,13 +178,20 @@ struct DYImageGallery: View {
     }
 
     var body: some View {
-        TabView {
-            ForEach(images, id: \.self) { s in
-                CachedAsyncImage(url: URL(string: s)) { img in
-                    img.resizable().scaledToFit()
-                } placeholder: {
-                    ProgressView()
+        TabView(selection: $page) {
+            ForEach(Array(images.enumerated()), id: \.offset) { index, s in
+                ZStack {
+                    CachedAsyncImage(url: URL(string: s)) { img in
+                        img.resizable().scaledToFit()
+                    } placeholder: {
+                        ProgressView()
+                    }
+                    // 实况照片：当前这一页循环播放配套短视频（静音，背景音乐照常），出画面后淡入盖住静态图
+                    if let live = liveURL(at: index), isActive, page == index {
+                        DYLiveClipView(url: live)
+                    }
                 }
+                .tag(index)
             }
         }
         .tabViewStyle(.page(indexDisplayMode: hidesIndex ? .never : .always))
@@ -235,4 +250,77 @@ struct DYImageGallery: View {
             audio.sync(url: musicURL, active: isActive, muted: muted, uncovered: uncovered, clearSuspended: uncovered)
         }
     }
+}
+
+
+/// 实况照片的短视频：静音循环，首帧就绪后淡入；失败时保持静态图，不影响翻页和音乐。
+struct DYLiveClipView: View {
+    let url: URL
+    @StateObject private var model = DYLiveClipModel()
+
+    var body: some View {
+        DYLiveClipLayer(player: model.player, onReady: { model.ready = true })
+            .opacity(model.ready ? 1 : 0)
+            .animation(.easeIn(duration: 0.2), value: model.ready)
+            .allowsHitTesting(false)
+            .onAppear { model.start(url) }
+            .onDisappear { model.stop() }
+            .accessibilityIdentifier("douyin.gallery.live")
+    }
+}
+
+@MainActor
+final class DYLiveClipModel: ObservableObject {
+    let player = AVQueuePlayer()
+    @Published var ready = false
+    private var looper: AVPlayerLooper?
+
+    func start(_ url: URL) {
+        player.isMuted = true
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        let item = AVPlayerItem(asset: DYMedia.asset(url))
+        looper = AVPlayerLooper(player: player, templateItem: item)
+        player.play()
+    }
+
+    func stop() {
+        player.pause()
+        looper?.disableLooping()
+        looper = nil
+        player.removeAllItems()
+        ready = false
+    }
+}
+
+private struct DYLiveClipLayer: UIViewRepresentable {
+    let player: AVPlayer
+    let onReady: () -> Void
+
+    func makeUIView(context: Context) -> DYLiveClipUIView {
+        let v = DYLiveClipUIView()
+        v.playerLayer.player = player
+        v.playerLayer.videoGravity = .resizeAspect
+        v.onReady = onReady
+        return v
+    }
+
+    func updateUIView(_ uiView: DYLiveClipUIView, context: Context) {}
+}
+
+private final class DYLiveClipUIView: UIView {
+    override static var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    var onReady: (() -> Void)?
+    private var readyObs: NSKeyValueObservation?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        readyObs = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+            guard layer.isReadyForDisplay else { return }
+            DispatchQueue.main.async { self?.onReady?() }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
 }
