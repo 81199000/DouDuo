@@ -61,7 +61,27 @@ final class DYSessionWatch: NSObject, WKHTTPCookieStoreObserver {
         guard !started else { return }
         started = true
         WKWebsiteDataStore.default().httpCookieStore.add(self)
-        Task { last = .some(await DYLoginState.sessionValue()) }
+        Task {
+            let initial = await DYLoginState.sessionValue()
+            last = .some(initial)
+            // 冷启动时 sessionid 已经不在（进程被杀前 WebKit 没把它留住）：基线直接是 nil，
+            // 后面的 isLoss 永远不成立，Keychain 快照也就没人去用。记录里还有当前账号时在这里自愈一次。
+            if Self.shouldRestoreAtLaunch(session: initial, hasCurrentAccount: DYAccountStore.shared.currentID != nil) {
+                DYLiveModel.log("DDSESSION launch without sessionid → try keychain restore")
+                if await DYAccountStore.shared.restoreCurrentIfPossible() {
+                    last = .some(await DYLoginState.sessionValue())
+                    DYNativeCookies.invalidate()
+                    DYAccountStore.sessionDidChange()
+                    DouyinBridge.primary?.reload()
+                    DYLiveModel.log("DDSESSION restored at launch, no prompt")
+                }
+            }
+        }
+    }
+
+    /// 启动时：没有登录 cookie，但本机记着当前账号（没主动退出过）→ 该用快照恢复
+    nonisolated static func shouldRestoreAtLaunch(session: String?, hasCurrentAccount: Bool) -> Bool {
+        session == nil && hasCurrentAccount
     }
 
     nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {

@@ -33,11 +33,20 @@ check('DYSessionLostAlert' in src['DouyinFeedView.swift'], 'root shows session-l
 check('sessionGone' in src['DYRelogin.swift'] and 'Button("重新登录")' in src['DYRelogin.swift'], 'comment recovery offers relogin when session gone')
 check('passport/web/logout' not in re.sub(r'//[^\n]*', '', src['DYAccounts.swift']), 'app itself never calls douyin logout')
 
+# 冷启动时 sessionid 已丢：start() 要用 Keychain 快照自愈，而不是把 nil 当基线
+start_body = guard.split('func start()', 1)[1].split('nonisolated func cookiesDidChange', 1)[0]
+check('shouldRestoreAtLaunch' in start_body and 'restoreCurrentIfPossible' in start_body, 'launch without sessionid restores from keychain')
+check('DouyinBridge.primary?.reload()' in start_body, 'launch restore reloads signer page')
+# 已保存账号：点打勾的当前账号且本机已没有登录 cookie 时，要真的换回快照
+acc_screen = src['DYAccounts.swift'].split('struct DYAccountsScreen', 1)[1]
+check('guard a.id != store.currentID' not in acc_screen, 'tapping current account is not a no-op')
+check(re.search(r'a\.id == store\.currentID, await DYLoginState\.hasSession\(\)', acc_screen) is not None, 'current account tap only skips when session present')
+
 # isLoss 判定 + 真 WebKit 拦截
 swift = r'''
 import Foundation
 import WebKit
-''' + re.search(r'(    nonisolated static func isLoss.*?\n    \})', guard, re.S)[1].replace('nonisolated ', '').join(['enum W {\n', '\n}\n']) + r'''
+''' + re.search(r'(    nonisolated static func isLoss.*?\n    \})', guard, re.S)[1].replace('nonisolated ', '').join(['enum W {\n', '\n']) + re.search(r'(    nonisolated static func shouldRestoreAtLaunch.*?\n    \})', guard, re.S)[1].replace('nonisolated ', '') + '\n}\n' + r'''
 var fails = 0
 func check(_ ok: Bool, _ n: String) { print((ok ? "PASS " : "FAIL ") + n); if !ok { fails += 1 } }
 check(W.isLoss(before: "a", now: nil, suppressed: false), "session vanished → loss")
@@ -45,6 +54,9 @@ check(!W.isLoss(before: "a", now: nil, suppressed: true), "app-driven sign-out �
 check(!W.isLoss(before: nil, now: nil, suppressed: false), "never logged in → no alert")
 check(!W.isLoss(before: "a", now: "b", suppressed: false), "session renewed → no alert")
 check(!W.isLoss(before: nil, now: "b", suppressed: false), "login → no alert")
+check(W.shouldRestoreAtLaunch(session: nil, hasCurrentAccount: true), "launch lost cookie with saved account → restore")
+check(!W.shouldRestoreAtLaunch(session: "a", hasCurrentAccount: true), "launch with cookie → no restore")
+check(!W.shouldRestoreAtLaunch(session: nil, hasCurrentAccount: false), "signed out → no restore")
 
 final class Nav: NSObject, WKNavigationDelegate {}
 let rules = ''' + json.dumps(rules_src) + r'''
