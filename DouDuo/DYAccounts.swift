@@ -376,9 +376,11 @@ struct DYAccountsScreen: View {
                 Section {
                     ForEach(store.accounts) { a in
                         Button {
-                            guard a.id != store.currentID, working == nil else { return }
+                            guard working == nil else { return }
                             working = a.id
                             Task {
+                                // 打勾只代表记录里的当前账号；本机登录 cookie 已经丢了时点它要把快照换回来，不能当成无操作
+                                if a.id == store.currentID, await DYLoginState.hasSession() { working = nil; return }
                                 let ok = await store.switchTo(a)
                                 working = nil
                                 if ok { onChanged(); dismiss() }
