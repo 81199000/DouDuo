@@ -11,6 +11,7 @@ struct DYStorageScreen: View {
     @State private var confirming = false
     @State private var scanFailed = false
     @State private var cleanupSucceeded: Bool?
+    @AppStorage(DYCacheLimit.key) private var cacheLimitMB = DYCacheLimit.defaultMB
     /// 清完缓存后让推荐页重新准备当前这条（原设置页「清除视频缓存」按钮的做法，按钮已并到这里）
     var onCleared: () -> Void = {}
 
@@ -52,6 +53,15 @@ struct DYStorageScreen: View {
                 ProgressView("正在统计储存空间")
             }
 
+            Section {
+                Picker("缓存上限", selection: $cacheLimitMB) {
+                    ForEach(DYCacheLimit.options, id: \.self) { Text(DYCacheLimit.title($0)).tag($0) }
+                }
+                .accessibilityIdentifier("storage.limit")
+            } footer: {
+                Text("视频缓存、消息预览和网页数据合计超过上限时，自动清理最早的缓存；不含离线视频。")
+            }
+
             if scanFailed {
                 Button("统计失败，重试", systemImage: "arrow.clockwise") {
                     Task { await refresh() }
@@ -70,6 +80,12 @@ struct DYStorageScreen: View {
             Task { await refresh() }
         }
         .refreshable { await refresh() }
+        .onChange(of: cacheLimitMB) { _, _ in
+            Task {
+                await DYCacheLimit.enforce()
+                await refresh()
+            }
+        }
         .alert("清理缓存？", isPresented: $confirming) {
             Button("清理缓存", role: .destructive) {
                 Task { await clear() }

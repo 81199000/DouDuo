@@ -76,6 +76,21 @@ actor DYStorageFiles {
         return usage
     }
 
+    /// 受缓存上限约束的部分：视频缓存 + 图片 / 消息预览 + 网页数据
+    func cacheBytes(home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)) throws -> Int64 {
+        var total: Int64 = 0
+        for area in ["Library", "tmp"] {
+            _ = try Self.enumerateFiles(in: home.appendingPathComponent(area, isDirectory: true)) { file, level, bytes in
+                let relativePath = [area] + file.pathComponents.suffix(level)
+                switch Self.category(relativePath) {
+                case .video, .images, .web: total += bytes
+                default: break
+                }
+            }
+        }
+        return total
+    }
+
     private static func enumerateFiles(in directory: URL, visit: (URL, Int, Int64) -> Void) throws -> Bool {
         let keys: [URLResourceKey] = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey]
         let resourceKeys = Set(keys)

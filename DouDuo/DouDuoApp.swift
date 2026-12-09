@@ -173,6 +173,7 @@ struct DouDuoApp: App {
                                    diskPath: "dd-url-cache")
         // 自动清理以前版本漏在 tmp 里的视频下载残留（分段目录 / 半截下载），老用户升级后不用手动点清理
         DYStorageFiles.cleanLeftoversAtLaunch()
+        Task { @MainActor in DYCacheLimit.startMonitoring() }
         // 推荐接口新推来的，划到过就跳过
         DYFeedModel.isSeen = { id in DYSeenHistory.enabled && DYSeenHistory.shared.contains(id) }
         DYLaunchMute.apply()

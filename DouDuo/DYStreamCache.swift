@@ -449,7 +449,7 @@ final class DYStreamStore: @unchecked Sendable {
     /// 清理边下边播目录（启动时 + 每次换条时）。以前这个函数没人调，半截文件一直堆着不删。
     /// 规则：已整条收进正式缓存的、孤儿文件直接删；其余按最近使用留 keep 条且不超过 keepBytes。
     /// 正在播 / 正在下 / 2 分钟内刚用过的不动。
-    func trim() {
+    func trim(keepBytes budget: Int64 = DYStreamStore.keepBytes) {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileAllocatedSizeKey, .fileSizeKey]
         guard let files = try? fm.contentsOfDirectory(at: Self.dir, includingPropertiesForKeys: keys) else { return }
@@ -493,7 +493,7 @@ final class DYStreamStore: @unchecked Sendable {
         for f in parts {
             let key = f.deletingPathExtension().lastPathComponent
             let b = size(f)
-            if untouchable(key, f) || (kept < Self.keep && keptBytes + b <= Self.keepBytes) {
+            if untouchable(key, f) || (kept < Self.keep && keptBytes + b <= budget) {
                 kept += 1; keptBytes += b
             } else {
                 drop(key)
