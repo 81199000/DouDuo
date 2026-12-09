@@ -136,7 +136,7 @@ import Foundation
 struct DYAweme: Decodable { let id: String }
 // list() 依赖的搜索节流与日志：最小桩，直接调用
 enum DYLiveModel { static func log(_ s: String) {} }
-enum DYSearchGate { static func fetch(key: String, _ op: () async throws -> Data) async throws -> Data { try await op() } }
+enum DYSearchGate { static let loginRequiredMessage = "抖音未登录：搜索需要先登录，请在「我的」中登录后重试"; static func fetch(key: String, _ op: () async throws -> Data) async throws -> Data { try await op() } }
 __PAGE__
 __ERROR__
 final class DouyinBridge {
