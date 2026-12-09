@@ -304,8 +304,16 @@ enum DYSearchGate {
         return s.contains("\"nil\":\"verify_check\"") || s.contains("DIAG nil=verify_check")
     }
 
+    /// 抖音网页搜索接口不给游客用（未登录一律回 2483「请先登录」，用户/直播分类还会被拖到超时）：
+    /// 本地没有 sessionid 就不发请求，三个分类都直接给同一句登录提示。
+    static let loginRequiredMessage = "抖音未登录：搜索需要先登录，请在「我的」中登录后重试"
+
     static func fetch(key: String, _ op: @escaping @MainActor () async throws -> Data) async throws -> Data {
         if let t = inflight[key] { return try await t.value }
+        if !(await DYLoginState.hasSession()) {
+            DYLiveModel.log("DDSEARCH skip no-sessionid key=\(key.prefix(24))")
+            throw DYError.bad(loginRequiredMessage)
+        }
         let t = Task { @MainActor () throws -> Data in
             var last = Data()
             for (attempt, backoff) in [0.0].enumerated() {
@@ -381,7 +389,7 @@ extension DouyinBridge {
     """#
 
     private static func searchError(status: Int, code: Int?, msg: String?) -> Error? {
-        if code == 8 || code == 2483 || (msg ?? "").contains("未登录") { return DYError.bad("抖音未登录：请在「我的」中登录后重试") }
+        if code == 8 || code == 2483 || (msg ?? "").contains("未登录") { return DYError.bad(DYSearchGate.loginRequiredMessage) }
         if status < 0 { return DYError.bad("搜索连接失败，请稍后重试") }
         if status != 200 { return DYError.blocked("HTTP \(status)") }
         if let code, code != 0 { return DYError.bad(msg.flatMap { $0.isEmpty ? nil : $0 } ?? "搜索暂不可用（\(code)）") }
