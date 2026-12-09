@@ -4563,29 +4563,31 @@ struct DYUpstreamVideoPage: View {
                 // 长视频：整条缓存好了本地播，没缓存好就走重定向地址流播（1–2 秒起播）。
                 let url = usesOfflineFile ? source : (DYVideoCache.localURL(item.id) ?? source)
                 // 复用影库播放器：横滑快进（带预览缩略图）、双击、长按 2 倍速、竖滑切视频、底部可拖进度条、VLC 兜底
-                PlayerPage.external(id: item.id, title: item.desc, url: url, durationSec: item.duration,
-                                    isActive: isCurrent && !shareCoversOfflineVideo, topInset: insets.top, bottomInset: insets.bottom,
-                                    resumePosition: resume, compactChrome: true,
-                                    preparedPlayer: usesOfflineFile ? nil : { preloader.take(item.id) },
-                                    returnPlayer: usesOfflineFile ? nil : { preloader.giveBack(item.id, $0) },
-                                    onEnded: autoNext ? onEnded : nil,
-                                    onDoubleTap: {
-                                        onDoubleTap()
-                                        heart = true
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { heart = false }
-                                    },
-                                    onSavePosition: onSavePosition, onClose: {}, fillWidth: autoFit,
-                                    onFillWidthChange: { autoFit = $0 },
-                                    danmaku: danmakuOn ? dm.items : [],
-                                    altURL: usesOfflineFile ? nil : source,
-                                    quality: item.q,
-                                    fastURL: usesOfflineFile ? nil : item.playFast.flatMap(URL.init(string:)),
-                                    posterURL: usesOfflineFile ? nil : item.cover.flatMap(URL.init(string:)),
-                                    videoAspect: item.height > 0 ? item.width / item.height : 0,
-                                    headEndSeconds: nil,
-                                    continuationURL: nil,
-                                    boost: boost)
-                    .environment(\.duoCleanScreen, immersed)
+                DYDanmakuFed(feed: dm.feed, enabled: danmakuOn) { danmaku in
+                    PlayerPage.external(id: item.id, title: item.desc, url: url, durationSec: item.duration,
+                                        isActive: isCurrent && !shareCoversOfflineVideo, topInset: insets.top, bottomInset: insets.bottom,
+                                        resumePosition: resume, compactChrome: true,
+                                        preparedPlayer: usesOfflineFile ? nil : { preloader.take(item.id) },
+                                        returnPlayer: usesOfflineFile ? nil : { preloader.giveBack(item.id, $0) },
+                                        onEnded: autoNext ? onEnded : nil,
+                                        onDoubleTap: {
+                                            onDoubleTap()
+                                            heart = true
+                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { heart = false }
+                                        },
+                                        onSavePosition: onSavePosition, onClose: {}, fillWidth: autoFit,
+                                        onFillWidthChange: { autoFit = $0 },
+                                        danmaku: danmaku,
+                                        altURL: usesOfflineFile ? nil : source,
+                                        quality: item.q,
+                                        fastURL: usesOfflineFile ? nil : item.playFast.flatMap(URL.init(string:)),
+                                        posterURL: usesOfflineFile ? nil : item.cover.flatMap(URL.init(string:)),
+                                        videoAspect: item.height > 0 ? item.width / item.height : 0,
+                                        headEndSeconds: nil,
+                                        continuationURL: nil,
+                                        boost: boost)
+                        .environment(\.duoCleanScreen, immersed)
+                }
             } else if usesOfflineFile {
                 ContentUnavailableView("这个离线视频已移除", systemImage: "airplane")
             } else {
@@ -5051,35 +5053,37 @@ struct DYClassicVideoPage: View {
                 // 长视频：整条缓存好了本地播，没缓存好就走重定向地址流播（1–2 秒起播）。
                 let url = usesOfflineFile ? source : (DYVideoCache.localURL(item.id) ?? source)
                 // 复用播放器：左右切换作者/关注、双击点赞、分区长按、竖滑切视频、底部拖动进度及 VLC 兜底
-                PlayerPage.external(id: item.id, title: item.desc, url: url, durationSec: item.duration,
-                                    isActive: isCurrent, topInset: insets.top, bottomInset: mediaBottomInset + (bottomBar > 0 ? 14 : 0),
-                                    resumePosition: resume, compactChrome: true,
-                                    preparedPlayer: usesOfflineFile ? nil : { preloader.take(item.id) },
-                                    returnPlayer: usesOfflineFile ? nil : { preloader.giveBack(item.id, $0) },
-                                    onEnded: autoNext ? onEnded : nil,
-                                    onDoubleTap: {
-                                        onDoubleTap()
-                                        heart = true
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { heart = false }
-                                    },
-                                    onSavePosition: onSavePosition, onClose: {}, fillWidth: autoFit,
-                                    onFillWidthChange: { autoFit = $0 },
-                                    danmaku: danmakuOn ? dm.items : [],
-                                    altURL: usesOfflineFile ? nil : source,
-                                    quality: item.q,
-                                    fastURL: usesOfflineFile ? nil : item.playFast.flatMap(URL.init(string:)),
-                                    posterURL: usesOfflineFile ? nil : item.cover.flatMap(URL.init(string:)),
-                                    videoAspect: item.videoAspect,
-                                    headEndSeconds: nil,
-                                    continuationURL: nil,
-                                    onSwipeLeft: onChannelDrag == nil && !cleanScreen ? { (onNavigateLeft ?? onAuthor)() } : nil,
-                                    onSwipeRight: onChannelDrag == nil && !cleanScreen ? { onShowFollowing?() } : nil,
-                                    onContextMenu: { if !cleanScreen { showOptions = true } },
-                                    boost: boost,
-                                    onHorizontalDrag: cleanScreen ? nil : onChannelDrag,
-                                    onHorizontalDragEnd: cleanScreen ? nil : onChannelDragEnd)
-                    .environment(\.duoContentInsets, contentInsets)
-                    .environment(\.dyUsesClassicVideoLayout, true)
+                DYDanmakuFed(feed: dm.feed, enabled: danmakuOn) { danmaku in
+                    PlayerPage.external(id: item.id, title: item.desc, url: url, durationSec: item.duration,
+                                        isActive: isCurrent, topInset: insets.top, bottomInset: mediaBottomInset + (bottomBar > 0 ? 14 : 0),
+                                        resumePosition: resume, compactChrome: true,
+                                        preparedPlayer: usesOfflineFile ? nil : { preloader.take(item.id) },
+                                        returnPlayer: usesOfflineFile ? nil : { preloader.giveBack(item.id, $0) },
+                                        onEnded: autoNext ? onEnded : nil,
+                                        onDoubleTap: {
+                                            onDoubleTap()
+                                            heart = true
+                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { heart = false }
+                                        },
+                                        onSavePosition: onSavePosition, onClose: {}, fillWidth: autoFit,
+                                        onFillWidthChange: { autoFit = $0 },
+                                        danmaku: danmaku,
+                                        altURL: usesOfflineFile ? nil : source,
+                                        quality: item.q,
+                                        fastURL: usesOfflineFile ? nil : item.playFast.flatMap(URL.init(string:)),
+                                        posterURL: usesOfflineFile ? nil : item.cover.flatMap(URL.init(string:)),
+                                        videoAspect: item.videoAspect,
+                                        headEndSeconds: nil,
+                                        continuationURL: nil,
+                                        onSwipeLeft: onChannelDrag == nil && !cleanScreen ? { (onNavigateLeft ?? onAuthor)() } : nil,
+                                        onSwipeRight: onChannelDrag == nil && !cleanScreen ? { onShowFollowing?() } : nil,
+                                        onContextMenu: { if !cleanScreen { showOptions = true } },
+                                        boost: boost,
+                                        onHorizontalDrag: cleanScreen ? nil : onChannelDrag,
+                                        onHorizontalDragEnd: cleanScreen ? nil : onChannelDragEnd)
+                        .environment(\.duoContentInsets, contentInsets)
+                        .environment(\.dyUsesClassicVideoLayout, true)
+                }
             } else if usesOfflineFile {
                 ContentUnavailableView("这个离线视频已移除", systemImage: "airplane")
             } else {

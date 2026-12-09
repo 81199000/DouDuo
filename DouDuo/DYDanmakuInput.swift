@@ -4,9 +4,29 @@ import SwiftUI
 ///
 /// 维护规矩：弹幕的数据和输入条只写在这里。视频页（`DYUpstreamVideoPage`、`DYClassicVideoPage`）
 /// 只决定输入条「摆在哪」（简洁/极简挂在系统侧栏 / 底部，经典挂在视频底部），不要再各写一份。
+/// 弹幕列表单独一个可观察对象：拉取时每秒追加一批，只让真正画弹幕的视图重算，
+/// 不能把整个视频页（含右侧功能栏的「更多」菜单）一起拖着刷新——菜单展开时会被重置滚动位置。
+@MainActor
+final class DYDanmakuFeed: ObservableObject {
+    @Published var items: [DYDanmaku] = []
+}
+
+/// 只订阅弹幕列表的包装：视频页自己不读 items，播放器挂在这里拿最新弹幕。
+struct DYDanmakuFed<Content: View>: View {
+    @ObservedObject var feed: DYDanmakuFeed
+    let enabled: Bool
+    @ViewBuilder let content: ([DYDanmaku]) -> Content
+
+    var body: some View { content(enabled ? feed.items : []) }
+}
+
 @MainActor
 final class DYDanmakuModel: ObservableObject {
-    @Published var items: [DYDanmaku] = []
+    let feed = DYDanmakuFeed()
+    var items: [DYDanmaku] {
+        get { feed.items }
+        set { feed.items = newValue }
+    }
     @Published var showInput = false
     @Published var draft = ""
     @Published var sending = false
