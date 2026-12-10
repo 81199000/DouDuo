@@ -133,6 +133,18 @@ runner = '''
   check(await act('conversation:fixture-a','delete'),'local delete');
   check(!q('[data-id="fixture-a"]'),'removed requested row');
   check(!!q('[data-id="fixture-b"]'),'unrelated row preserved');
+  // 群聊：头部没有「更多」图标，面板由群名区域开关；退出群聊只触发网页自己的确认框，不自动确认
+  q('[data-id="fixture-b"]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));
+  window.__ddNativeChatID='conversation:fixture-b';
+  check(!q('#ei-conversation-header-title-bar'),'group header has no more icon');
+  const groupMenu=JSON.parse(await options(window.__ddNativeChatID));
+  check(groupMenu.map(o=>o.title).join('|')==='消息免打扰|置顶聊天|举报|退出群聊','group menu rows (manager row hidden)');
+  check(await perform(window.__ddNativeChatID,groupMenu[1].id,groupMenu[1].title),'group pin switch');
+  check(q('[data-id="fixture-b"]').className.includes('isStickOnTop')===false,'group pin applied');
+  const quit=groupMenu[3];
+  check(await perform(window.__ddNativeChatID,quit.id,quit.title),'group quit opens web confirmation');
+  check(!!q('.semi-modal-content') && !window.fixtureQuitConfirmed,'quit confirmation left to the web page');
+  check(!window.fixtureManagerOpened,'manager row never triggered');
   parent.postMessage({ok:true,width:innerWidth,height:innerHeight,composer:composer},'*');
 })().catch(e=>parent.postMessage({ok:false,error:e.stack},'*'));
 '''

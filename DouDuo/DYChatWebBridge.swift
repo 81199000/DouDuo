@@ -65,7 +65,7 @@ enum DYChatWebBridge {
     static func closeOptions(_ web: WKWebView, id: String) async {
         _ = try? await web.callAsyncJavaScript(helpersJS + """
         if (window.__ddNativeChatID === id && document.querySelector('[class*="conversationConversationInfoopen"]')) {
-            invoke(document.getElementById('ei-conversation-header-title-bar'));
+            invoke(infoToggle());
         }
         window.__ddChatOptions = null;
         """, arguments: ["id": id], contentWorld: .page)
@@ -109,6 +109,9 @@ enum DYChatWebBridge {
       e.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:24,clientY:100}));
       return true;
     };
+    // 单聊用头部「更多」图标开关设置面板；群聊头部没有这个图标，改点头部的群名区域
+    const infoToggle = () => document.getElementById('ei-conversation-header-title-bar')
+      || document.getElementById('ei-conversation-header-info')?.querySelector('[class*="RightPanelHeaderuser"]');
     const optionRows = () => [...document.querySelectorAll('[class*="conversationConversationInfoopen"] [class*="ConversationInfoConversationInfoItemitemContainer"]')];
     const optionTitle = e => e.querySelector('[class*="ConversationInfoConversationInfoItemleftArea"]')?.textContent?.trim() || '';
     """#
@@ -116,7 +119,7 @@ enum DYChatWebBridge {
     static let optionsJS = #"""
     if (window.__ddNativeChatID !== id) return null;
     if (!document.querySelector('[class*="conversationConversationInfoopen"]')) {
-      if (!invoke(document.getElementById('ei-conversation-header-title-bar'))) return null;
+      if (!invoke(infoToggle())) return null;
     }
     for (let i=0; i<15 && !optionRows().length; i++) await sleep(100);
     if (window.__ddNativeChatID !== id) return null;
@@ -128,7 +131,7 @@ enum DYChatWebBridge {
       map.set(key,e);
       return {id:key,title,checked:control ? control.checked : null,
         disabled:!!(control?.disabled || control?.getAttribute('aria-disabled') === 'true')};
-    }).filter(r=>r.title);
+    }).filter(r=>r.title && r.title !== '设置管理员');
     window.__ddChatOptions = {id,rows:map};
     return JSON.stringify(rows);
     """#

@@ -70,15 +70,30 @@ enum DYMessageFixture {
     }
     function settings(){
       const e=document.getElementById('settings');
-      e.innerHTML=['消息免打扰','置顶聊天','举报'].map((title,index)=>'<div class="ConversationInfoConversationInfoItemitemContainer"><div class="ConversationInfoConversationInfoItemleftArea">'+title+'</div>'+(index<2?'<input type="checkbox" role="switch" '+((index===0?muted:selected.pinned)?'checked':'')+'>':'<button>查看</button>')+'</div>').join('');
-      const controls=e.querySelectorAll('input');
-      controls[0].addEventListener('change',()=>{muted=controls[0].checked});
-      controls[1].addEventListener('change',()=>{selected.pinned=controls[1].checked;renderRows()});
+      const group=selected.id==='fixture-b';
+      // 群聊面板与网页一致：多一行「设置管理员」和「退出群聊」；退出走网页自己的二次确认
+      const rows=group?['设置管理员','消息免打扰','置顶聊天','举报','退出群聊']:['消息免打扰','置顶聊天','举报'];
+      e.innerHTML=rows.map(title=>'<div class="ConversationInfoConversationInfoItemitemContainer"><div class="ConversationInfoConversationInfoItemleftArea">'+title+'</div>'+(title==='消息免打扰'||title==='置顶聊天'?'<input type="checkbox" role="switch" '+((title==='消息免打扰'?muted:selected.pinned)?'checked':'')+'>':'<button>查看</button>')+'</div>').join('');
+      const rowOf=title=>[...e.children].find(r=>r.firstChild.textContent===title);
+      const mute=rowOf('消息免打扰').querySelector('input'),pin=rowOf('置顶聊天').querySelector('input');
+      mute.addEventListener('change',()=>{muted=mute.checked});
+      pin.addEventListener('change',()=>{selected.pinned=pin.checked;renderRows()});
+      if(group){
+        rowOf('设置管理员').__reactProps$fixture={onClick:()=>{window.fixtureManagerOpened=true}};
+        rowOf('退出群聊').__reactProps$fixture={onClick:()=>{
+          e.classList.remove('conversationConversationInfoopen');
+          const dialog=document.createElement('div');dialog.className='semi-modal-content';dialog.setAttribute('role','dialog');
+          dialog.innerHTML='<div>确认退出此群聊?</div><button>取消</button><button>退出群聊</button>';
+          dialog.lastChild.addEventListener('click',()=>{window.fixtureQuitConfirmed=true;dialog.remove()});
+          dialog.children[1].addEventListener('click',()=>dialog.remove());
+          document.body.append(dialog);
+        }};
+      }
     }
     function open(p){
       selected=p;
-      document.getElementById('panel').innerHTML='<div class="RightPanelHeaderconvHeader"><div id="ei-conversation-header-info"><div data-apm-action="个人页卡片"><span class="RightPanelHeadertitle">'+p.name+'</span></div>'+flame(p.streak)+'</div><button id="ei-conversation-header-title-bar">更多</button></div><div class="componentsRightPanelnotHeaderArea"><div class="messageMessageListwrapper"><div class="messageMessageListlist">'+Array.from({length:10},(_,i)=>'<div class="bubble '+(i%2?'mine':'')+'">'+(i%2?'好呀，周末见。':'今天的风景很好，想与你分享。')+'</div>').join('')+'<div class="bubble mine" aria-label="fixture-last-message">最后一条消息</div>'+'</div></div><div class="componentsRightPanelinputArea"><div class="messageMsgInputcontainer"><div class="messageMsgInputinputColumn"><div class="messageMsgInputinputRow"><div class="messageEditorimChatEditorContainer"><div class="messageEditorinputArea" contenteditable="true" role="textbox" aria-label="本地测试草稿" data-placeholder="发送消息"></div></div><div class="messageMsgInputinputAction"><button aria-label="附件">＋</button><button aria-label="表情">☺</button><button aria-label="发送（本地测试禁用）" disabled>↑</button></div></div></div></div></div></div><div class="conversationConversationInfowrapper" id="settings"></div>';
-      const more=document.getElementById('ei-conversation-header-title-bar');
+      document.getElementById('panel').innerHTML='<div class="RightPanelHeaderconvHeader"><div id="ei-conversation-header-info"><div class="RightPanelHeaderuser" data-apm-action="个人页卡片"><span class="RightPanelHeadertitle">'+p.name+'</span></div>'+flame(p.streak)+'</div>'+(p.id==='fixture-b'?'':'<button id="ei-conversation-header-title-bar">更多</button>')+'</div><div class="componentsRightPanelnotHeaderArea"><div class="messageMessageListwrapper"><div class="messageMessageListlist">'+Array.from({length:10},(_,i)=>'<div class="bubble '+(i%2?'mine':'')+'">'+(i%2?'好呀，周末见。':'今天的风景很好，想与你分享。')+'</div>').join('')+'<div class="bubble mine" aria-label="fixture-last-message">最后一条消息</div>'+'</div></div><div class="componentsRightPanelinputArea"><div class="messageMsgInputcontainer"><div class="messageMsgInputinputColumn"><div class="messageMsgInputinputRow"><div class="messageEditorimChatEditorContainer"><div class="messageEditorinputArea" contenteditable="true" role="textbox" aria-label="本地测试草稿" data-placeholder="发送消息"></div></div><div class="messageMsgInputinputAction"><button aria-label="附件">＋</button><button aria-label="表情">☺</button><button aria-label="发送（本地测试禁用）" disabled>↑</button></div></div></div></div></div></div><div class="conversationConversationInfowrapper" id="settings"></div>';
+      const more=document.getElementById('ei-conversation-header-title-bar')||document.querySelector('.RightPanelHeaderuser');
       const editorElement=document.querySelector('[contenteditable]');
       editorElement.textContent=p.draft||'';
       const plain=()=>editorElement.textContent;
