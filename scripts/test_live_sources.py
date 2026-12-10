@@ -40,6 +40,18 @@ class LiveSourceTests(unittest.TestCase):
     def test_urls_must_match_exactly_including_parameters(self):
         self.assertEqual(compatible({"data": {"hd": {"main": stream(self.url)}}}, {"HD1": self.url.replace("codec=avc", "codec=hevc")}), {})
 
+    def test_origin_tier_is_added_when_avc(self):
+        origin = "https://example.invalid/test_or4.flv?signature=fixture"
+        sdk = {"data": {"hd": {"main": stream(self.url)}, "origin": {"main": stream(origin)}}}
+        self.assertEqual(compatible(sdk, {"HD1": self.url}), {"HD1": self.url, "ORIGION": origin})
+
+    def test_origin_tier_skipped_for_hevc_or_without_avc_flv(self):
+        origin = "https://example.invalid/test_or4.flv?signature=fixture"
+        hevc = {"data": {"hd": {"main": stream(self.url)}, "origin": {"main": stream(origin, "h265")}}}
+        self.assertEqual(compatible(hevc, {"HD1": self.url}), {"HD1": self.url})
+        only_origin = {"data": {"hd": {"main": stream(self.url, "h265")}, "origin": {"main": stream(origin)}}}
+        self.assertEqual(compatible(only_origin, {"HD1": self.url}), {})
+
     def test_missing_sdk_keeps_hls_fallback(self):
         self.assertEqual(compatible({}, {"HD1": self.url}), {})
 

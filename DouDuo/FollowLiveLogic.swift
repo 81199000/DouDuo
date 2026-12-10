@@ -578,7 +578,7 @@ struct DYLiveEnterStreams: Equatable {
         let id = (room["id_str"] as? String) ?? (room["id"] as? NSNumber)?.stringValue ?? ""
         guard !id.isEmpty else { return nil }
         let flvAll = su["flv_pull_url"] as? [String: String] ?? [:]
-        let hls = su["hls_pull_url_map"] as? [String: String] ?? [:]
+        var hls = su["hls_pull_url_map"] as? [String: String] ?? [:]
         func object(_ v: Any?) -> [String: Any]? {
             if let d = v as? [String: Any] { return d }
             guard let s = v as? String else { return nil }
@@ -596,9 +596,21 @@ struct DYLiveEnterStreams: Equatable {
                 if (codec == "h264" || codec == "avc") && bitrate > 0 { avc.insert(url) }
             }
         }
+        var flv = flvAll.filter { avc.contains($0.value) }
+        // 原画档只出现在 SDK 数据里（flv_pull_url / hls_pull_url_map 最高到蓝光）；已有可播的 H.264 FLV 时才补上
+        if !flv.isEmpty, let origin = (object(object(pull?["stream_data"])?["data"])?["origin"] as? [String: Any])?["main"] as? [String: Any],
+           let url = origin["flv"] as? String, !url.isEmpty, (origin["enableEncryption"] as? Bool) != true,
+           let params = object(origin["sdk_params"]) {
+            let codec = String(describing: params["VCodec"] ?? "").lowercased()
+            let bitrate = (params["vbitrate"] as? NSNumber)?.doubleValue ?? Double(params["vbitrate"] as? String ?? "") ?? 0
+            if (codec == "h264" || codec == "avc") && bitrate > 0 {
+                flv["ORIGION"] = url
+                if let hlsURL = origin["hls"] as? String, !hlsURL.isEmpty { hls["ORIGION"] = hlsURL }
+            }
+        }
         let stats = room["stats"] as? [String: Any]
         let viewers = (stats?["user_count_str"] as? String) ?? (room["user_count_str"] as? String)
-        return DYLiveEnterStreams(id: id, flv: flvAll.filter { avc.contains($0.value) }, hls: hls,
+        return DYLiveEnterStreams(id: id, flv: flv, hls: hls,
                                   def: su["default_resolution"] as? String,
                                   likeCount: (room["like_count"] as? NSNumber)?.intValue,
                                   viewers: viewers?.isEmpty == false ? viewers : nil,
@@ -898,6 +910,10 @@ enum DYFollowLiveLogicTests {
         check(DYLiveEnterStreams.parse(enter(encrypted: true))?.flv.isEmpty == true, "加密流不要")
         check(DYLiveEnterStreams.parse(enter(sameURL: false))?.flv.isEmpty == true, "URL 必须完全一致")
         check(DYLiveEnterStreams.parse(enter(bitrate: 0))?.flv.isEmpty == true, "码率为 0 不算视频")
+        let withOrigin = DYLiveEnterStreams.parse(enter(group: "origin"))
+        check(withOrigin?.flv["ORIGION"] == "https://example.invalid/s_hd.flv?sign=fixture", "原画档补进 FLV")
+        check(DYLiveEnterStreams.parse(enter(codec: "h265", group: "origin"))?.flv["ORIGION"] == nil, "H.265 的原画不补")
+        check(DYLiveEnterStreams.parse(enter())?.flv["ORIGION"] == nil, "没有原画档就不补")
         check(DYLiveEnterStreams.parse(enter(status: 4)) == nil, "已下播返回 nil")
         check(DYLiveEnterStreams.parse(enter(code: 10037)) == nil, "业务码非 0 返回 nil")
         check(DYLiveEnterStreams.parse(Data()) == nil, "空包（风控）返回 nil")
