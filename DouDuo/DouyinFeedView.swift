@@ -6417,6 +6417,14 @@ struct DYCommentPanel: View {
         }
     }
 
+    /// 这条评论是视频作者本人发的（一级评论和楼中楼都用同一判断）。
+    private func isVideoAuthor(_ c: DYComment) -> Bool {
+        guard !DYPendingSend.isLocal(c.id) else { return false }
+        if let s = c.sec, !s.isEmpty, let a = aweme.author.secUid, !a.isEmpty { return s == a }
+        if let u = c.uid, !u.isEmpty, let a = aweme.author.uid, !a.isEmpty { return u == a }
+        return false
+    }
+
     private func rowBody(_ c: DYComment) -> some View {
         HStack(alignment: .top, spacing: 10) {
             authorLink(c) {
@@ -6427,6 +6435,13 @@ struct DYCommentPanel: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     authorLink(c) { Text(c.name).font(.caption.weight(.semibold)).lineLimit(1) }
+                    if isVideoAuthor(c) {
+                        Text("作者").font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Capsule().fill(theme.status.danger.color(for: scheme)))
+                            .accessibilityIdentifier("douyin.comment.authorBadge")
+                    }
                     if let to = replyTargetName(c) {
                         Image(systemName: "arrowtriangle.right.fill").font(.system(size: 7))
                         Text(to).font(.caption.weight(.semibold)).lineLimit(1)
