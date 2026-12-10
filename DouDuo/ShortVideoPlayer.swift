@@ -748,7 +748,8 @@ struct PlayerPage: View {
                     .accessibilityIdentifier("douyin.video.pipState").allowsHitTesting(false)
             }
             #endif
-            if seeking && !cleanScreen {
+            // 沉浸模式下横滑快进也要有预览和目标时间，否则不知道拖到哪了
+            if seeking {
                 seekHUD
             }
             if !usesClassicVideoLayout && !cleanScreen && isActive && !isPlaying && (player != nil || vlc != nil) && !seeking {
@@ -766,9 +767,11 @@ struct PlayerPage: View {
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) {
-            if isActive && !cleanScreen && !progressOnRail {
+            // 沉浸模式平时不画进度条；横滑快进期间临时显示一条只读进度，松手即收
+            if isActive && (!cleanScreen && !progressOnRail || cleanScreen && seeking) {
                 DDClockReader(clock: clock) { cur in
                 progressBar(cur)
+                    .allowsHitTesting(!cleanScreen)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("视频进度")
                     .accessibilityValue("\(Int(cur.isFinite ? cur : 0)) / \(Int(duration.isFinite ? duration : 0)) 秒")
