@@ -1245,7 +1245,15 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         }
       }
       const urls = new Set(streams);
-      return Object.fromEntries(Object.entries(su.flv_pull_url || {}).filter(([_, u]) => urls.has(u)));
+      const out = Object.fromEntries(Object.entries(su.flv_pull_url || {}).filter(([_, u]) => urls.has(u)));
+      // 原画档只出现在 SDK 数据里（flv_pull_url 最高到蓝光）；已有可播的 H.264 FLV 时才补上，免得跳过 H.265 房间的换流
+      const origin = sdk && sdk.data && sdk.data.origin && sdk.data.origin.main;
+      if (origin && origin.flv && !origin.enableEncryption && Object.keys(out).length && !out.ORIGION) {
+        const params = typeof origin.sdk_params === 'string' ? parse(origin.sdk_params) : origin.sdk_params;
+        const codec = String((params && params.VCodec) || '').toLowerCase();
+        if ((codec === 'h264' || codec === 'avc') && Number(params.vbitrate) > 0) out.ORIGION = origin.flv;
+      }
+      return out;
     };
     const req = (method, path, body, headers = {}) => new Promise(ok => {
       const x = new XMLHttpRequest();
