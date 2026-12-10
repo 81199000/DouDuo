@@ -28,10 +28,11 @@ enum DYAutoPiP {
         enabled || active || starting
     }
 
-    /// 播完后是否交给自动连播切下一条。
-    /// 画中画窗口绑定的是本页的 AVPlayerLayer，切到下一条会换成另一页的播放器出声，
-    /// 小窗却仍停在这一条的画面上（画面、声音、当前条三者对不上）→ 小窗开着时留在本条从头播。
-    static func advancesOnEnd(pictureInPictureWindowOpen: Bool) -> Bool {
-        !pictureInPictureWindowOpen
+    /// 播完后小窗怎么走：跟正常刷视频同一个设置。
+    /// - 「自动连播」关：本条从头循环（小窗开不开都一样）。
+    /// - 「自动连播」开：切下一条；小窗开着时先把系统画中画窗口交给下一条的画面层
+    ///   （DYPiPHandoff），否则小窗还挂在上一条的画面上，画面、声音、当前条对不上（B256）。
+    static func handsOffWindowOnEnd(autoNext: Bool, pictureInPictureWindowOpen: Bool) -> Bool {
+        autoNext && pictureInPictureWindowOpen
     }
 }

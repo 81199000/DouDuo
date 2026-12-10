@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""画中画小窗开着时播完不切下一条：小窗绑定的是本页画面层，切走会画面、声音、当前条对不上。"""
+"""画中画跟「自动连播」设置走（B256）：
+- 自动连播关：小窗里本条循环；
+- 自动连播开：播完切下一条，小窗开着时先把系统画中画窗口交给下一条的画面层，画面跟着切（不再固定循环）。
+"""
 from pathlib import Path
 import re, sys
 
@@ -12,13 +15,26 @@ def check(ok, msg):
     global fail
     print(("PASS " if ok else "FAIL ") + msg); fail += 0 if ok else 1
 
-body = re.search(r"static func advancesOnEnd\(pictureInPictureWindowOpen: Bool\) -> Bool \{\s*([^}]*)\}", pip)
-check(body is not None and body.group(1).strip() == "!pictureInPictureWindowOpen", "小窗开着时不交给自动连播")
+body = re.search(r"static func handsOffWindowOnEnd\(autoNext: Bool, pictureInPictureWindowOpen: Bool\) -> Bool \{\s*([^}]*)\}", pip)
+check(body is not None and body.group(1).strip() == "autoNext && pictureInPictureWindowOpen", "只有自动连播开 + 小窗开着才交窗口")
+check("advancesOnEnd" not in pip and "advancesOnEnd" not in src, "去掉「小窗开着一律循环」的旧规则")
 check("var windowOpen: Bool { active || starting }" in ctl, "小窗正在打开也算开着")
-gate = "DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: pictureInPicture.windowOpen)"
+
 end_block = src.split("AVPlayerItem.didPlayToEndTimeNotification", 1)[1].split("单条循环", 1)[0]
-check(gate in end_block, "AVPlayer 播完先看小窗")
+check("if let onEnded = pageLife.onEnded {" in end_block and "pictureInPicture.handOffWindow()" in end_block
+      and end_block.index("handOffWindow()") < end_block.index("onEnded()"), "AVPlayer 播完：自动连播开就切，切之前先交小窗")
 bg = src.split("seamAudio.onBackgroundEnded = {", 1)[1].split("\n        }\n", 1)[0]
-check(gate in bg, "后台音频播完先看小窗")
+check("if let onEnded = pageLife.onEnded {" in bg and "pictureInPicture.handOffWindow()" in bg
+      and bg.index("handOffWindow()") < bg.index("onEnded()"), "后台音频播完：同上")
+check("seamAudio.loopToZero" in bg, "自动连播关：后台仍本条循环")
+
+check("pictureInPicture.adoptHandedOffWindow()" in src.split(".onChange(of: isActive) { _, active in\n            playbackIsActive = active", 1)[1][:400],
+      "下一条成为当前条时接住小窗")
+check("c.contentSource = AVPictureInPictureController.ContentSource(playerLayer: layer)" in ctl, "接窗 = 把小窗内容换成本页画面层")
+check("reattachForPictureInPicture()" in ctl and "func reattachForPictureInPicture()" in src, "后台摘掉的画面挂回去再接窗")
+check(re.search(r"static let timeout: Duration = \.seconds\(\d\)", ctl) is not None and "c.stopPictureInPicture()" in ctl,
+      "没人接（图文 / VLC / 还在加载）就关小窗，不停在旧画面")
+park = ctl.split("func handOffWindow() -> Bool {", 1)[1].split("\n    }\n", 1)[0]
+check("stopPictureInPicture" not in park and "c.delegate = nil" in park, "交出去时不关窗，旧页不再收回调")
 print(f"checks failed={fail}")
 sys.exit(1 if fail else 0)

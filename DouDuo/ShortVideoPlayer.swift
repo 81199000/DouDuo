@@ -963,6 +963,8 @@ struct PlayerPage: View {
         }
         .onChange(of: isActive) { _, active in
             playbackIsActive = active
+            // 上一条自动连播交过来的画中画小窗：接住（小窗只认 AVPlayer 原生声音）
+            if active, pictureInPicture.adoptHandedOffWindow() { seamAudio.returnToNativeAudio(reason: "pip-handoff") }
             if active { syncTouchpad() } else { releaseTouchpad() }
             if !active { DDNowPlaying.release(playbackID, whilePlaying: false); handoffPosition = nil }
             if active { DYStreamStore.shared.activate(id, at: initialResumePosition ?? 0) }
@@ -1429,8 +1431,13 @@ struct PlayerPage: View {
             guard let p, player === p, canControlPlayback, isPlaying else { return }
             noteSavedPlayback(completed: true)
             if completeOfflinePlayback() { return }
-            if let onEnded = pageLife.onEnded, DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: pictureInPicture.windowOpen) { onEnded() }
-            else {
+            if let onEnded = pageLife.onEnded {
+                // 自动连播开着：小窗开着就先把窗口交给下一条，画面跟着切
+                if DYAutoPiP.handsOffWindowOnEnd(autoNext: true, pictureInPictureWindowOpen: pictureInPicture.windowOpen) {
+                    _ = pictureInPicture.handOffWindow()
+                }
+                onEnded()
+            } else {
                 p.seek(to: .zero)
                 seamAudio.loopToZero(rate: playRate, muted: outMuted)
             }
@@ -2334,8 +2341,11 @@ struct PlayerPage: View {
                 if offlineContext?.localOnly != true, continueFromRemote(p) { return }
                 noteSavedPlayback(completed: true)
                 if completeOfflinePlayback() { return }
-                // 画中画小窗开着：小窗只认本页画面，留在本条循环，不切下一条
-                if let onEnded = pageLife.onEnded, DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: pictureInPicture.windowOpen) {
+                // 跟正常刷视频同一个设置：自动连播开 → 切下一条（小窗开着就把窗口交给下一条）；关 → 本条循环
+                if let onEnded = pageLife.onEnded {
+                    if DYAutoPiP.handsOffWindowOnEnd(autoNext: true, pictureInPictureWindowOpen: pictureInPicture.windowOpen) {
+                        _ = pictureInPicture.handOffWindow()
+                    }
                     onEnded()
                 } else {
                     // 抖音同款：单条循环
@@ -2645,6 +2655,13 @@ final class PlayerUIView: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { bgObs.forEach(NotificationCenter.default.removeObserver) }
+
+    /// 接过画中画小窗时：后台播放摘掉的 player 挂回画面层（小窗要的是画面）
+    func reattachForPictureInPicture() {
+        guard let p = detached else { return }
+        playerLayer.player = p
+        detached = nil
+    }
 
     /// 自适应（仅同向时）：竖屏看竖屏铺满宽度；横屏看横屏铺满高度。竖屏看横屏保持原样。
     /// presentationSize 要等 readyToPlay 才有值，所以 layoutSubviews + KVO 都刷一次。

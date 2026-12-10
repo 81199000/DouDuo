@@ -2,6 +2,34 @@ import AVKit
 import Combine
 import UIKit
 
+/// 自动连播时把开着的画中画窗口交给下一条：上一条播完先把系统控制器「停放」在这里（不关窗），
+/// 下一条成为当前条、画面层就绪后接过来，把内容源换成自己的画面层——小窗画面跟着切，不断窗。
+/// 几秒内没人接（下一条是图文 / 走 VLC / 列表到底还在加载）就关掉小窗，免得停在上一条的静止画面上。
+@MainActor
+enum DYPiPHandoff {
+    private(set) static var pending: AVPictureInPictureController?
+    private static var token = UUID()
+    static let timeout: Duration = .seconds(4)
+
+    static func park(_ controller: AVPictureInPictureController) {
+        pending = controller
+        let t = UUID()
+        token = t
+        Task { @MainActor in
+            try? await Task.sleep(for: timeout)
+            guard token == t, let c = pending else { return }
+            pending = nil
+            DYLiveModel.log("DDPIP handoff timeout → stop")
+            c.stopPictureInPicture()
+        }
+    }
+
+    static func take() -> AVPictureInPictureController? {
+        defer { pending = nil; token = UUID() }
+        return pending
+    }
+}
+
 @MainActor
 final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPictureInPictureControllerDelegate {
     @Published private(set) var active = false
@@ -34,7 +62,10 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
             invalidate()
             self.layer = layer
         }
-        if enabled, controller == nil, supported {
+        // 上一条自动连播交过来的小窗：本页是当前条（enabled）时接住，不另建控制器。
+        // 成为当前条那一刻 PlayerPage onChange(isActive) 也会接；哪边先到都行，接一次就清掉
+        if enabled, DYPiPHandoff.pending != nil, controller == nil { self.enabled = enabled; _ = adoptHandedOffWindow() }
+        if enabled, controller == nil, supported, DYPiPHandoff.pending == nil {
             controller = AVPictureInPictureController(playerLayer: layer)
             controller?.delegate = self
             let currentGeneration = generation
@@ -61,6 +92,52 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         if !DYAutoPiP.keepsPiPController(enabled: enabled, active: active, starting: starting) {
             releaseController()
         }
+    }
+
+    /// 播完要自动连播且小窗开着：把控制器停放给下一条（不关小窗）。返回是否交出去了。
+    func handOffWindow() -> Bool {
+        guard let c = controller, active || starting else { return false }
+        fallbackTask?.cancel()
+        possibleObservation?.invalidate()
+        possibleObservation = nil
+        generation = UUID()
+        controller = nil
+        c.delegate = nil
+        starting = false
+        restoring = false
+        if active { active = false }
+        if canStart { canStart = false }
+        DYPiPHandoff.park(c)
+        DYLiveModel.log("DDPIP handoff park")
+        return true
+    }
+
+    /// 成为当前条时接住上一条交过来的小窗：内容源换成本页画面层。返回是否接到了。
+    @discardableResult
+    func adoptHandedOffWindow() -> Bool {
+        guard DYPiPHandoff.pending != nil, let layer else { return false }
+        guard let c = DYPiPHandoff.take() else { return false }
+        if let own = controller, own !== c { releaseController() }
+        // 后台播放时本页画面层可能已摘掉 player（只留声音），小窗要画面：挂回去
+        (layer.delegate as? PlayerUIView)?.reattachForPictureInPicture()
+        c.contentSource = AVPictureInPictureController.ContentSource(playerLayer: layer)
+        c.delegate = self
+        controller = c
+        let currentGeneration = generation
+        possibleObservation = c.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] _, change in
+            let possible = change.newValue ?? false
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == currentGeneration else { return }
+                self.canStart = possible
+            }
+        }
+        c.canStartPictureInPictureAutomaticallyFromInline = enabled
+        starting = false
+        restoring = false
+        active = c.isPictureInPictureActive
+        DYLiveModel.log("DDPIP handoff adopt active=\(active)")
+        if !active, !enabled { releaseController() }
+        return true
     }
 
     func didEnterBackground() {

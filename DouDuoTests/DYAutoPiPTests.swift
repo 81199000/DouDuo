@@ -53,8 +53,13 @@ struct DYAutoPiPTests {
         #expect(!DYAutoPiP.requiresNativeAudio(preference: false, cleanScreen: false))
     }
 
-    @Test func openWindowKeepsThePlaybackOnTheCurrentVideo() {
-        #expect(DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: false))
-        #expect(!DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: true))
+    @Test func pipFollowsTheAutoNextSetting() {
+        // 自动连播开 + 小窗开着：把窗口交给下一条
+        #expect(DYAutoPiP.handsOffWindowOnEnd(autoNext: true, pictureInPictureWindowOpen: true))
+        // 自动连播开、没开小窗：照常切，不用交窗口
+        #expect(!DYAutoPiP.handsOffWindowOnEnd(autoNext: true, pictureInPictureWindowOpen: false))
+        // 自动连播关：本条循环，小窗开不开都不交
+        #expect(!DYAutoPiP.handsOffWindowOnEnd(autoNext: false, pictureInPictureWindowOpen: true))
+        #expect(!DYAutoPiP.handsOffWindowOnEnd(autoNext: false, pictureInPictureWindowOpen: false))
     }
 }
