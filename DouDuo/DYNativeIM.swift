@@ -227,6 +227,18 @@ struct DYIMMessage: Equatable, Identifiable {
             return .unsupported(awe)
         }
     }
+    /// 分享卡片里带的作者标识：作品被作者隐藏、详情拿不到时，仍可用它打开作者主页
+    var sharedAuthorIDs: (sec: String, uid: String) {
+        let o = json
+        func str(_ keys: [String]) -> String {
+            for k in keys {
+                if let v = o[k] as? String, !v.isEmpty { return v }
+                if let v = (o[k] as? NSNumber)?.stringValue, !v.isEmpty, v != "0" { return v }
+            }
+            return ""
+        }
+        return (str(["sec_uid", "secUid", "sec_user_id", "author_sec_uid"]), str(["uid", "user_id", "author_id", "author_user_id"]))
+    }
     /// 会话列表里的一行预览
     var preview: String {
         switch body {

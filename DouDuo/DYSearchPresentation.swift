@@ -405,6 +405,14 @@ extension DouyinBridge {
         return (p.items, p.cursor, p.hasMore)
     }
 
+    /// 只有昵称和 uid、没有 sec_uid 的作者（作品被隐藏时的分享卡片）：按昵称搜一次，用 uid 核对后补上 sec_uid
+    func resolveAuthorSec(_ author: DYAweme.Author) async -> DYAweme.Author? {
+        guard let uid = author.uid, !uid.isEmpty, !author.name.isEmpty,
+              let page = try? await searchUsers(author.name, offset: "0"),
+              let hit = page.items.first(where: { $0.uid == uid && !$0.secUid.isEmpty }) else { return nil }
+        return DYAweme.Author(name: author.name, avatar: hit.avatar ?? author.avatar, secUid: hit.secUid, uid: uid)
+    }
+
     func searchLive(_ kw: String, offset: String) async throws -> (items: [DYLiveRoom], cursor: String, hasMore: Bool) {
         let d = try await DYSearchGate.fetch(key: "live|\(kw)|\(offset)") { [self] in try await self.call(Self.searchLiveJS, args: ["kw": kw, "cursor": offset]) }
         let p = try JSONDecoder().decode(DYSearchLivePage.self, from: d)

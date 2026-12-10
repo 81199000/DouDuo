@@ -469,7 +469,9 @@ extension DYNativeChatModel {
                   !itemID.isEmpty, seen.insert(itemID).inserted else { continue }
             cards.append(DYAweme(id: itemID, desc: title, width: Double(w), height: Double(h), duration: 0, play: nil,
                                  cover: cover?.absoluteString, images: [],
-                                 author: .init(name: author, avatar: nil, secUid: nil),
+                                 author: .init(name: author, avatar: nil,
+                                               secUid: message.sharedAuthorIDs.sec.isEmpty ? nil : message.sharedAuthorIDs.sec,
+                                               uid: message.sharedAuthorIDs.uid.isEmpty ? nil : message.sharedAuthorIDs.uid),
                                  stats: .init(digg: 0, comment: 0, collect: 0, share: 0),
                                  music: "", userDigged: nil, isCollect: nil))
         }

@@ -68,3 +68,12 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["swift", str(source)], check=True)
 
 print("PASS: chat work swipe wiring and playback paging behavior")
+
+# 作品被隐藏时头像仍可进作者主页：卡片带出作者标识，点头像时补 sec_uid
+im = (root / "DouDuo" / "DYNativeIM.swift").read_text(encoding="utf-8")
+extras = (root / "DouDuo" / "DouyinExtras.swift").read_text(encoding="utf-8")
+search = (root / "DouDuo" / "DYSearchPresentation.swift").read_text(encoding="utf-8")
+assert "var sharedAuthorIDs" in im, "消息要能取出分享卡片里的作者标识"
+assert "message.sharedAuthorIDs" in chat.split("sharedWorkCards")[1], "占位卡片要带上作者标识"
+assert "func resolveAuthorSec" in search and "$0.uid == uid" in search, "补 sec_uid 要用 uid 核对"
+assert "openAuthor(item.author)" in extras, "点头像走 openAuthor，缺 sec_uid 时先补全"
