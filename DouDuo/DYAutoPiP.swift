@@ -28,11 +28,12 @@ enum DYAutoPiP {
         enabled || active || starting
     }
 
-    /// 播完后小窗怎么走：跟正常刷视频同一个设置。
-    /// - 「自动连播」关：本条从头循环（小窗开不开都一样）。
-    /// - 「自动连播」开：切下一条；小窗开着时先把系统画中画窗口交给下一条的画面层
-    ///   （DYPiPHandoff），否则小窗还挂在上一条的画面上，画面、声音、当前条对不上（B256）。
-    static func handsOffWindowOnEnd(autoNext: Bool, pictureInPictureWindowOpen: Bool) -> Bool {
+    /// 播完后小窗怎么走：跟正常刷视频同一个「自动连播」设置。
+    /// - 自动连播关：本条从头循环（小窗开不开都一样）。
+    /// - 自动连播开 + 小窗开着：同一个播放器换片放下一条（DYPiPChain，跳过直播间 / 图文），
+    ///   不切列表——列表每条一个播放器，小窗跟不过去（换内容源黑屏、换挂播放器卡帧，B256 真机复测）。
+    /// - 自动连播开、小窗没开：照常切列表下一条。
+    static func chainsInPiP(autoNext: Bool, pictureInPictureWindowOpen: Bool) -> Bool {
         autoNext && pictureInPictureWindowOpen
     }
 }

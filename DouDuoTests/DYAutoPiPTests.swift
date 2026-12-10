@@ -54,12 +54,9 @@ struct DYAutoPiPTests {
     }
 
     @Test func pipFollowsTheAutoNextSetting() {
-        // 自动连播开 + 小窗开着：把窗口交给下一条
-        #expect(DYAutoPiP.handsOffWindowOnEnd(autoNext: true, pictureInPictureWindowOpen: true))
-        // 自动连播开、没开小窗：照常切，不用交窗口
-        #expect(!DYAutoPiP.handsOffWindowOnEnd(autoNext: true, pictureInPictureWindowOpen: false))
-        // 自动连播关：本条循环，小窗开不开都不交
-        #expect(!DYAutoPiP.handsOffWindowOnEnd(autoNext: false, pictureInPictureWindowOpen: true))
-        #expect(!DYAutoPiP.handsOffWindowOnEnd(autoNext: false, pictureInPictureWindowOpen: false))
+        #expect(DYAutoPiP.chainsInPiP(autoNext: true, pictureInPictureWindowOpen: true))
+        #expect(!DYAutoPiP.chainsInPiP(autoNext: true, pictureInPictureWindowOpen: false))
+        #expect(!DYAutoPiP.chainsInPiP(autoNext: false, pictureInPictureWindowOpen: true))
+        #expect(!DYAutoPiP.chainsInPiP(autoNext: false, pictureInPictureWindowOpen: false))
     }
 }
