@@ -32,6 +32,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DYVideoQuality.cellularKey) private var cellularQuality = DYVideoQuality.auto.rawValue
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
+    @ObservedObject private var notices = ODNoticeStore.shared
     /// 诊断日志：生成后就地变成分享入口，不用再找文件。
     @State private var diagnosticsURL: URL?
     @State private var diagnosticsBusy = false
@@ -263,7 +264,17 @@ struct DYSettingsScreen: View {
                         }
                     }
                     .accessibilityIdentifier("settings.myFeedback")
-                } header: { Text("反馈") }
+                    NavigationLink { ODNoticesScreen(accent: accent) } label: {
+                        DDSettingRow(icon: "bell.badge.fill", tint: DDSettingTint.blue, title: "通知",
+                                     subtitle: notices.unread > 0 ? "有 \(notices.unread) 条新通知" : "新功能、使用教程") {
+                            if notices.unread > 0 {
+                                Text("\(notices.unread)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.white)
+                                    .frame(minWidth: 20, minHeight: 20).background(Color.red, in: Capsule())
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("settings.notices")
+                } header: { Text("反馈与通知") }
 
                 Section {
                     NavigationLink {
