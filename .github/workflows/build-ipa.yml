@@ -1,6 +1,6 @@
 name: Build unsigned IPA (autostreak v16)
 
-# 云端编未签名 IPA，产物名固定带版本号：DouDuo-2.2.0-build148-unsigned-v16.ipa
+# 云端编未签名 IPA，产物名固定带版本号：DouDuo-2.2.0-build149-unsigned-v16.ipa
 # 本地是 Windows、没有 Xcode，所以只能走 macOS runner；工程 deployment target 是 iOS 26，
 # 代码里用了 iOS 27 的 API，必须 xcode-27 镜像。
 #
