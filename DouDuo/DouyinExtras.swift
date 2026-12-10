@@ -1617,7 +1617,7 @@ struct DYListPlayer: View {
                 DYSearchSession.transition { showComments = false; searchSession = DYSearchSession() }
             } },
             onAuthor: { if requireConnection() {
-                if presentsAuthor { authorSheet = item.author } else { onAuthor(item) }
+                if presentsAuthor { openAuthor(item.author) } else { onAuthor(item) }
             } },
             onSavePosition: {
                 guard $0.isFinite, $0 >= 0 else { return }
@@ -1692,6 +1692,20 @@ struct DYListPlayer: View {
             playback.loadingMore = false
             if let j = playback.items.firstIndex(where: { $0.id == id }), j + 1 < playback.items.count {
                 advance(from: id, to: playback.items[j + 1].id)
+            }
+        }
+    }
+
+    /// 作品被作者隐藏时没有完整作者资料：有 sec_uid 直接开，只有 uid 的先补 sec_uid，补不到才提示
+    private func openAuthor(_ author: DYAweme.Author) {
+        if author.secUid?.isEmpty == false { authorSheet = author; return }
+        Task { @MainActor in
+            if let resolved = await bridge.resolveAuthorSec(author) {
+                DYLiveModel.log("DDAUTHOR resolved sec by uid")
+                authorSheet = resolved
+            } else {
+                DYLiveModel.log("DDAUTHOR resolve sec failed uid=\(author.uid?.isEmpty == false) name=\(!author.name.isEmpty)")
+                show("暂时无法获取作者信息")
             }
         }
     }
