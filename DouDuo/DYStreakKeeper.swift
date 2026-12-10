@@ -31,6 +31,7 @@ final class DYStreakKeeper: ObservableObject {
     private enum Keys {
         static let enabled = "douduo_streak_auto_v2"
         static let text = "douduo_streak_text_v2"
+        static let targets = "douduo_streak_targets_v2"
         static let target = "douduo_streak_target_v2"
         static let done = "douduo_streak_done_v2"
         // 2.2.0 的键：只读一次做迁移，之后不再写
@@ -44,7 +45,8 @@ final class DYStreakKeeper: ObservableObject {
 
     @Published private(set) var enabled: Bool
     @Published var text: String { didSet { defaults.set(text, forKey: Keys.text) } }
-    @Published private(set) var target: DYStreakTarget?
+    /// 多选：设置页里选中的会话（可多个），逐个 tick 发送
+    @Published private(set) var targets: [DYStreakTarget] = []
     /// 设置页里可选的会话（读接口现拉，缓存只用来兜名字）
     @Published private(set) var choices: [DYStreakTarget] = []
     @Published private(set) var running = false
@@ -67,18 +69,17 @@ final class DYStreakKeeper: ObservableObject {
         text = defaults.string(forKey: Keys.text)
             ?? defaults.string(forKey: Keys.legacyText)
             ?? Self.defaultText
-        if let data = defaults.data(forKey: Keys.target),
-           let stored = try? JSONDecoder().decode(DYStreakTarget.self, from: data) {
-            target = stored
+        if let data = defaults.data(forKey: Keys.targets),
+           let stored = try? JSONDecoder().decode([DYStreakTarget].self, from: data) {
+            targets = stored
         } else {
-            target = nil
+            targets = []
         }
-        // 2.2.0 是多选，迁移第一个，保证开关状态与目标不断档
-        if target == nil, let data = defaults.data(forKey: Keys.legacyTargets),
-           let list = try? JSONDecoder().decode([DYStreakTarget].self, from: data),
-           let first = list.first {
-            target = first
-            if let encoded = try? JSONEncoder().encode(first) { defaults.set(encoded, forKey: Keys.target) }
+        // 2.2.0 是单目标，迁移到多选数组，保证开关状态与目标不断档
+        if targets.isEmpty, let data = defaults.data(forKey: Keys.target),
+           let single = try? JSONDecoder().decode(DYStreakTarget.self, from: data) {
+            targets = [single]
+            if let encoded = try? JSONEncoder().encode(targets) { defaults.set(encoded, forKey: Keys.targets) }
         }
     }
 
@@ -91,20 +92,20 @@ final class DYStreakKeeper: ObservableObject {
     // MARK: - 选中的会话（只一个）
 
     func isSelected(_ conversationID: String) -> Bool {
-        target?.id == conversationID
+        targets.contains { $0.id == conversationID }
     }
 
-    /// 点同一个＝取消，点别的＝替换。自动续火花只对一个人有意义，多选反而会一次发一堆。
+    /// 点同一个＝取消，点别的＝加入。多选：对选中的多个会话都自动续火花。
     func select(_ choice: DYStreakTarget) {
-        if target?.id == choice.id {
-            target = nil
+        if let idx = targets.firstIndex(where: { $0.id == choice.id }) {
+            targets.remove(at: idx)
         } else {
-            target = choice
+            targets.append(choice)
         }
-        if let t = target, let encoded = try? JSONEncoder().encode(t) {
-            defaults.set(encoded, forKey: Keys.target)
+        if let data = try? JSONEncoder().encode(targets) {
+            defaults.set(data, forKey: Keys.targets)
         } else {
-            defaults.removeObject(forKey: Keys.target)
+            defaults.removeObject(forKey: Keys.targets)
         }
         scheduleNextRun()
     }
@@ -113,7 +114,7 @@ final class DYStreakKeeper: ObservableObject {
     func loadChoices() async {
         var cached: [DYStreakTarget] = []
         var names: [String: String] = [:]
-        for row in DYMessageCache.shared.snapshot.conversations where row.kind == 1 {
+        for row in DYMessageCache.shared.snapshot.conversations where row.kind == 1 || row.kind == 2 {
             let id = Self.rawID(row.id)
             names[id] = row.name
             cached.append(DYStreakTarget(id: id, name: row.name))
@@ -121,7 +122,7 @@ final class DYStreakKeeper: ObservableObject {
         do {
             let list = try await DYNativeIM.shared.loadConversations(maxPages: 3)
             var seen = Set<String>()
-            let live = list.filter { $0.type == 1 && seen.insert($0.id).inserted }.map { c in
+            let live = list.filter { ($0.type == 1 || $0.type == 2) && seen.insert($0.id).inserted }.map { c in
                 DYStreakTarget(id: c.id, name: c.name.isEmpty ? (names[c.id] ?? "会话 \(c.id.suffix(6))") : c.name)
             }
             choices = live.isEmpty ? cached : live
@@ -130,11 +131,13 @@ final class DYStreakKeeper: ObservableObject {
             choices = cached
             DYLiveModel.log("DDSTREAK reason=fail stage=choices cached=\(cached.count) err=\(error.localizedDescription)")
         }
-        // 名字刷新回来以后，把已选目标的名字也跟一遍
-        if let t = target, let hit = choices.first(where: { $0.id == t.id }), hit.name != t.name {
-            target = hit
-            if let encoded = try? JSONEncoder().encode(hit) { defaults.set(encoded, forKey: Keys.target) }
+        // 名字刷新回来以后，把已选目标的古字也跟一遍
+        for i in targets.indices {
+            if let hit = choices.first(where: { $0.id == targets[i].id }), hit.name != targets[i].name {
+                targets[i] = hit
+            }
         }
+        if let data = try? JSONEncoder().encode(targets) { defaults.set(data, forKey: Keys.targets) }
     }
 
     /// 缓存里的行 id 带 `conversation:` 前缀，imapi 的会话 id 不带
@@ -177,6 +180,15 @@ final class DYStreakKeeper: ObservableObject {
         await tick(reason: "launch")
     }
 
+    /// 能发消息的凭证：原生票据（App 自己绑定密钥的账号）或有网页登录会话（sessionid）。
+    /// 网页登录没有原生票据，但 sendViaPage 会现取身份令牌，不该被挡在门外。
+    private func hasSendCredential() async -> Bool {
+        if DYNativeTicket.hasTicket { return true }
+        // 网页登录的 sessionid 在 WKWebView 的共享 cookie 里，不在 DYCookieJar（那是原生请求的 jar）。
+        // 以前查错地方，明明登录了也判「需要先登录」。
+        return await DYLoginState.hasSession()
+    }
+
     /// 启动 / 回前台 / 零点 / 退避到点 都走这里。
     /// 顺序：开关 → 有目标 → 前台 → 原生私信开 → 今天没成功过 → 不在退避中 → 真发。
     func tick(reason: String = "auto") async {
@@ -186,7 +198,7 @@ final class DYStreakKeeper: ObservableObject {
             DYLiveModel.log("DDSTREAK reason=skip-off why=\(reason)")
             return
         }
-        guard let t = target else {
+        guard !targets.isEmpty else {
             DYLiveModel.log("DDSTREAK reason=skip-no-target why=\(reason)")
             return
         }
@@ -195,31 +207,55 @@ final class DYStreakKeeper: ObservableObject {
             DYLiveModel.log("DDSTREAK reason=skip-background why=\(reason)")
             return
         }
+        // 发送能力检查：客户端本身发送信息的能力（原生私信 / 网页票据）
         guard DYNative.enabled else {
             lastResult = "需要打开原生私信"
-            DYLiveModel.log("DDSTREAK reason=skip-native-off")
+            DYLiveModel.log("DDSTREAK reason=skip-native-off why=\(reason)")
+            return
+        }
+        // 发送能力检查[2]：没有登录态（selfUID=0）时，sendTextReceipt 里拿不到会话票据，直发会被当异常会话。
+        guard DYNativeIM.shared.selfUID > 0 else {
+            lastResult = "需要先登录"
+            DYLiveModel.log("DDSTREAK reason=skip-uid-0 why=\(reason)")
+            return
+        }
+        // 发送能力检查[3]：网页登录的账号没有「原生票据」，但私信本来就走
+        // sendViaPage（隐藏签名页现取 identity token，日志 DDNATIVEIM identity via=page）。
+        // 以前这里硬卡 DYNativeTicket.hasTicket，网页登录用户永远「网页票据未就绪」，一条也发不出去。
+        // 只要求有登录会话；票据由发送时现取，取不到再按失败退避。
+        guard await hasSendCredential() else {
+            lastResult = "需要先登录"
+            DYLiveModel.log("DDSTREAK reason=skip-no-session why=\(reason)")
             return
         }
         rollover()
-        if hasSucceeded(t.id) {
-            DYLiveModel.log("DDSTREAK reason=skip-done conv=\(t.id.suffix(6)) \(idKey(t.id))")
-            return
+        // 多选：逐个会话发送，每个独立幂等
+        for t in targets {
+            if hasSucceeded(t.id) {
+                DYLiveModel.log("DDSTREAK reason=skip-done conv=\(t.id.suffix(6)) \(idKey(t.id))")
+                continue
+            }
+            if let at = retryAt, Date() < at {
+                DYLiveModel.log("DDSTREAK reason=skip-backoff conv=\(t.id.suffix(6)) wait=\(Int(at.timeIntervalSinceNow))")
+                continue
+            }
+            await attempt(t, reason: reason)
         }
-        if let at = retryAt, Date() < at {
-            DYLiveModel.log("DDSTREAK reason=skip-backoff conv=\(t.id.suffix(6)) wait=\(Int(at.timeIntervalSinceNow))")
-            return
-        }
-        await attempt(t, reason: reason)
     }
 
     /// 设置页「立即续一次」。跳过零点时刻判断，但仍遵守「今天已确认送达就跳过」。
     func runNow() async {
         guard !running else { return }
-        guard let t = target else { lastResult = "还没有选择会话"; return }
+        guard !targets.isEmpty else { lastResult = "还没有选择会话"; return }
         guard DYNative.enabled else { lastResult = "需要打开原生私信"; return }
+        guard DYNativeIM.shared.selfUID > 0 else { lastResult = "需要先登录"; return }
+        guard await hasSendCredential() else { lastResult = "需要先登录"; return }
         rollover()
         retryAt = nil
-        await attempt(t, reason: "manual")
+        // 多选：逐个发送
+        for t in targets {
+            await attempt(t, reason: "manual")
+        }
     }
 
     private func attempt(_ t: DYStreakTarget, reason: String) async {
@@ -239,13 +275,13 @@ final class DYStreakKeeper: ObservableObject {
             return
         }
         let byID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        guard let c = byID[t.id], c.type == 1 else {
+        guard let c = byID[t.id], c.type == 1 || c.type == 2 else {
             // 会话列表里没有（被删/被折叠到后面的页）：不是成功，等下一轮
             backoff(t, why: "not-in-list")
             return
         }
         // 陌生人「待回复」会话：对方回复或关注前只允许一条，再发会落进消息请求箱，主列表收不到。
-        if c.mode != 0, c.onlySystem {
+        if c.type == 1, c.mode != 0, c.onlySystem {
             DYLiveModel.log("DDSTREAK reason=skip-pending-stranger conv=\(conv) mode=\(c.mode)")
             lastResult = "对方还没回过消息，今天先不发（避免落进消息请求箱）"
             retryAt = Calendar.current.startOfDay(for: Date()).addingTimeInterval(24 * 3600)
@@ -257,9 +293,9 @@ final class DYStreakKeeper: ObservableObject {
             backoff(t, why: "self-uid-0")
             return
         }
-        // 对方 uid 必须能解析出来，否则「对方可见」无从判定：不许兜底报成功。
-        let peer = c.peerUID > 0 ? c.peerUID : DYNativeIM.shared.peer(of: c.id)
-        guard peer > 0 else {
+        // 群聊没有「对方 uid」，送达按「服务端 status=0」算；单聊必须解析出对方，否则无从判定可见。
+        let peer = c.type == 2 ? 0 : (c.peerUID > 0 ? c.peerUID : DYNativeIM.shared.peer(of: c.id))
+        if c.type == 1, peer == 0 {
             backoff(t, why: "peer-unknown")
             return
         }
