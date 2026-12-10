@@ -20,7 +20,7 @@ struct DYStreakSettingsScreen: View {
                     .textFieldStyle(.plain)
                     .accessibilityIdentifier("settings.streak.text")
             } header: { Text("自动续火花") } footer: {
-                Text("只对下面选中的一个会话生效。成功以「服务端回执 + 对方可见」为准，没确认就不算成功；"
+                Text("选中的多个会话都生效。成功以「服务端回执 + 对方可见」为准，没确认就不算成功；"
                      + "失败按 30 秒 / 2 分钟 / 10 分钟退避重试。自动发消息属于平台不鼓励的行为，请自己把握频率。")
             }
 
@@ -29,7 +29,7 @@ struct DYStreakSettingsScreen: View {
                     DYStreakTargetsScreen()
                 } label: {
                     DDSettingRow(icon: "person.fill", tint: DDSettingTint.green, title: "目标会话",
-                                 subtitle: keeper.target?.name ?? "还没有选") {
+                                 subtitle: "已选 \(keeper.targets.count) 个") {
                         EmptyView()
                     }
                 }
@@ -51,7 +51,7 @@ struct DYStreakSettingsScreen: View {
                         if busy { ProgressView() }
                     }
                 }
-                .disabled(busy || keeper.target == nil)
+                .disabled(busy || keeper.targets.isEmpty)
                 .accessibilityIdentifier("settings.streak.run")
             } footer: {
                 if let r = keeper.lastResult { Text(r) }
@@ -62,7 +62,7 @@ struct DYStreakSettingsScreen: View {
     }
 }
 
-/// 选一个要续火花的会话。列表直接读私信接口（不用先打开「信息」页），读不到再退本地缓存。
+/// 选多个要续火花的会话。列表直接读私信接口（不用先打开「信息」页），读不到再退本地缓存。
 struct DYStreakTargetsScreen: View {
     @StateObject private var keeper = DYStreakKeeper.shared
     @State private var loading = false
@@ -107,7 +107,7 @@ struct DYStreakTargetsScreen: View {
                     .accessibilityIdentifier("settings.streak.row.\(row.id.suffix(6))")
                 }
             } footer: {
-                Text("只支持单聊；群聊和「对方还没回过消息」的陌生人会话不续火花。选中一个就替换原来的，再点一次取消。")
+                Text("多选：点同一个取消，点别的加入。支持单聊和群聊；对方还没回过消息的陌生人单聊不发。")
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索会话")
