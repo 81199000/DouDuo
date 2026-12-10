@@ -1426,7 +1426,7 @@ struct PlayerPage: View {
             guard let p, player === p, canControlPlayback, isPlaying else { return }
             noteSavedPlayback(completed: true)
             if completeOfflinePlayback() { return }
-            if let onEnded = pageLife.onEnded { onEnded() }
+            if let onEnded = pageLife.onEnded, DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: pictureInPicture.windowOpen) { onEnded() }
             else {
                 p.seek(to: .zero)
                 seamAudio.loopToZero(rate: playRate, muted: outMuted)
@@ -2327,11 +2327,12 @@ struct PlayerPage: View {
                                                              object: p.currentItem, queue: .main) { _ in
             MainActor.assumeIsolated {
                 guard canControlPlayback, isPlaying, player === p else { return }
-                DYLiveModel.log("DDEND id=\(id.suffix(4)) autoNext=\(pageLife.onEnded != nil) active=\(playbackIsActive)")
+                DYLiveModel.log("DDEND id=\(id.suffix(4)) autoNext=\(pageLife.onEnded != nil) active=\(playbackIsActive) pip=\(pictureInPicture.windowOpen)")
                 if offlineContext?.localOnly != true, continueFromRemote(p) { return }
                 noteSavedPlayback(completed: true)
                 if completeOfflinePlayback() { return }
-                if let onEnded = pageLife.onEnded {
+                // 画中画小窗开着：小窗只认本页画面，留在本条循环，不切下一条
+                if let onEnded = pageLife.onEnded, DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: pictureInPicture.windowOpen) {
                     onEnded()
                 } else {
                     // 抖音同款：单条循环
