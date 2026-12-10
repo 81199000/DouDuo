@@ -2616,7 +2616,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     }
 
     private func handleTwoFinger(_ dir: DYTwoFingerSwipe.Direction) {
-        let act = DYTwoFingerSwipe.action(dir, authorOpen: authorTarget != nil, current: tab, order: DYTab.allCases)
+        let act = DYTwoFingerSwipe.action(dir, authorOpen: authorTarget != nil, current: tab, order: DYTab.allCases,
+                                       choice: DYTwoFingerSwipe.choice(for: dir))
         DYLiveModel.log("DDTWO dir=\(dir) tab=\(tab) act=\(act) screen=upstream")
         switch act {
         case .openAuthor:
@@ -2628,6 +2629,12 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         case .toggleImmersive:
             guard tab != .live else { return }
             withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on.toggle() }
+        case .toggleComments:
+            guard tab != .live else { return }
+            if !showComments, tab == .follow { followCommentItem = DYTwoFingerCurrentVideo.video }
+            guard commentItem != nil else { return }
+            authorTarget = nil
+            withAnimation(.snappy) { showComments.toggle() }
         case .switchTab(let t):
             showComments = false
             tapChannel(t, switchTab: selectTab)
@@ -3433,8 +3440,8 @@ struct DYVideoPage: View {
             }
         }
         .modifier(DYForwardFeedbackPresentation(bottomInset: insets.bottom, isCurrent: isCurrent))
-        .onAppear { if isCurrent { DYTwoFingerCurrentVideo.author = item.author } }
-        .onChange(of: isCurrent) { _, on in if on { DYTwoFingerCurrentVideo.author = item.author } }
+        .onAppear { if isCurrent { DYTwoFingerCurrentVideo.author = item.author; DYTwoFingerCurrentVideo.video = item } }
+        .onChange(of: isCurrent) { _, on in if on { DYTwoFingerCurrentVideo.author = item.author; DYTwoFingerCurrentVideo.video = item } }
     }
 }
 
@@ -4072,7 +4079,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     }
 
     private func handleTwoFinger(_ dir: DYTwoFingerSwipe.Direction) {
-        let act = DYTwoFingerSwipe.action(dir, authorOpen: authorTarget != nil, current: tab, order: DYClassicChannelDrag.order)
+        let act = DYTwoFingerSwipe.action(dir, authorOpen: authorTarget != nil, current: tab, order: DYClassicChannelDrag.order,
+                                       choice: DYTwoFingerSwipe.choice(for: dir))
         DYLiveModel.log("DDTWO dir=\(dir) tab=\(tab) act=\(act) screen=classic")
         switch act {
         case .openAuthor:
@@ -4084,6 +4092,10 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         case .toggleImmersive:
             guard tab != .live else { return }
             withAnimation(.easeOut(duration: 0.2)) { cleanScreen.toggle() }
+        case .toggleComments:
+            guard tab != .live, commentAweme != nil else { return }
+            authorTarget = nil
+            withAnimation(.snappy) { showComments.toggle() }
         case .switchTab(let t):
             selectTab(t)
         case .none: break
