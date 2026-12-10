@@ -2603,7 +2603,10 @@ struct VideoSurface: UIViewRepresentable {
         return v
     }
     func updateUIView(_ uiView: PlayerUIView, context: Context) {
-        if uiView.detached == nil, uiView.playerLayer.player !== player { uiView.playerLayer.player = player; uiView.watchSize() }
+        // 小窗借用着这块层显示后面几条时不抢回来（DYPiPHandoff）
+        if uiView.detached == nil, uiView.playerLayer.player !== player, uiView !== DYPiPHandoff.host {
+            uiView.playerLayer.player = player; uiView.watchSize()
+        }
         uiView.fillWidth = fillWidth
         uiView.onReady = onReady
         uiView.applyGravity()
@@ -2656,12 +2659,6 @@ final class PlayerUIView: UIView {
     required init?(coder: NSCoder) { fatalError() }
     deinit { bgObs.forEach(NotificationCenter.default.removeObserver) }
 
-    /// 接过画中画小窗时：后台播放摘掉的 player 挂回画面层（小窗要的是画面）
-    func reattachForPictureInPicture() {
-        guard let p = detached else { return }
-        playerLayer.player = p
-        detached = nil
-    }
 
     /// 自适应（仅同向时）：竖屏看竖屏铺满宽度；横屏看横屏铺满高度。竖屏看横屏保持原样。
     /// presentationSize 要等 readyToPlay 才有值，所以 layoutSubviews + KVO 都刷一次。

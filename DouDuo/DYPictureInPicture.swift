@@ -2,17 +2,24 @@ import AVKit
 import Combine
 import UIKit
 
-/// 自动连播时把开着的画中画窗口交给下一条：上一条播完先把系统控制器「停放」在这里（不关窗），
-/// 下一条成为当前条、画面层就绪后接过来，把内容源换成自己的画面层——小窗画面跟着切，不断窗。
-/// 几秒内没人接（下一条是图文 / 走 VLC / 列表到底还在加载）就关掉小窗，免得停在上一条的静止画面上。
+/// 自动连播时把开着的画中画窗口交给下一条。
+/// 小窗始终留在「开小窗那一刻」的画面层上（host，那块层一直可见、系统已经接管它的显示），
+/// 只把这块层挂的播放器换成下一条的——不换内容源：换到下一条自己的画面层会黑屏
+/// （列表里非当前条是透明的，App 在后台也不重绘，B256 真机复测）。
+/// 上一条播完先把控制器「停放」在这里，下一条成为当前条时接过去；几秒没人接（图文 / VLC / 还在加载）就关小窗。
 @MainActor
 enum DYPiPHandoff {
     private(set) static var pending: AVPictureInPictureController?
+    /// 小窗实际显示的画面层所在视图（强引用：原来那页被列表回收后小窗也不能丢）
+    private(set) static var host: PlayerUIView?
+    /// host 原来自己的播放器：小窗结束后挂回去，那页还在列表里时画面不会是别人的
+    private static var hostOwnPlayer: AVPlayer?
     private static var token = UUID()
     static let timeout: Duration = .seconds(4)
 
-    static func park(_ controller: AVPictureInPictureController) {
+    static func park(_ controller: AVPictureInPictureController, hostIfNew: PlayerUIView?) {
         pending = controller
+        if host == nil, let h = hostIfNew { host = h; hostOwnPlayer = h.playerLayer.player ?? h.detached }
         let t = UUID()
         token = t
         Task { @MainActor in
@@ -21,12 +28,21 @@ enum DYPiPHandoff {
             pending = nil
             DYLiveModel.log("DDPIP handoff timeout → stop")
             c.stopPictureInPicture()
+            release()
         }
     }
 
     static func take() -> AVPictureInPictureController? {
         defer { pending = nil; token = UUID() }
         return pending
+    }
+
+    /// 小窗关了 / 回到 App：host 还给它原来那页（下次刷新时按自己的播放器挂回）
+    static func release() {
+        // 那页还在界面上才挂回它自己的播放器；已被列表回收的不动（它的播放器可能已回池给别的页用）
+        if let h = host, h.window != nil, let own = hostOwnPlayer, h.detached == nil { h.playerLayer.player = own }
+        host = nil
+        hostOwnPlayer = nil
     }
 }
 
@@ -46,6 +62,8 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
     private var onBackgroundClose: (() -> Void)?
     private var onUnavailable: (() -> Void)?
 
+    /// 这个控制器是上一条交过来的（小窗画面在别人的 host 层上）
+    private var adopted = false
     var keepsVideoLayer: Bool { enabled || active || starting }
     /// 系统画中画窗口正开着（或正在打开）
     var windowOpen: Bool { active || starting }
@@ -98,6 +116,8 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
     func handOffWindow() -> Bool {
         guard let c = controller, active || starting else { return false }
         fallbackTask?.cancel()
+        let host = adopted ? nil : (layer?.delegate as? PlayerUIView)
+        adopted = false
         possibleObservation?.invalidate()
         possibleObservation = nil
         generation = UUID()
@@ -107,8 +127,8 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         restoring = false
         if active { active = false }
         if canStart { canStart = false }
-        DYPiPHandoff.park(c)
-        DYLiveModel.log("DDPIP handoff park")
+        DYPiPHandoff.park(c, hostIfNew: host)
+        DYLiveModel.log("DDPIP handoff park host=\(DYPiPHandoff.host != nil)")
         return true
     }
 
@@ -118,9 +138,20 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         guard DYPiPHandoff.pending != nil, let layer else { return false }
         guard let c = DYPiPHandoff.take() else { return false }
         if let own = controller, own !== c { releaseController() }
-        // 后台播放时本页画面层可能已摘掉 player（只留声音），小窗要画面：挂回去
-        (layer.delegate as? PlayerUIView)?.reattachForPictureInPicture()
-        c.contentSource = AVPictureInPictureController.ContentSource(playerLayer: layer)
+        // 小窗留在 host 层上，只把 host 挂的播放器换成本页的（后台播放时本页层上的 player 可能被摘到 detached）
+        let mine = (layer.delegate as? PlayerUIView)?.detached ?? layer.player
+        if let host = DYPiPHandoff.host, let mine {
+            host.playerLayer.player = mine
+        } else {
+            // 没有 host（不该发生）：退回换内容源
+            c.contentSource = AVPictureInPictureController.ContentSource(playerLayer: layer)
+        }
+        let hostLayer = DYPiPHandoff.host?.playerLayer
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            DYLiveModel.log("DDPIP handoff +1s ready=\(hostLayer?.isReadyForDisplay ?? false) rate=\(mine?.rate ?? -1) pipActive=\(c.isPictureInPictureActive)")
+        }
+        adopted = true
         c.delegate = self
         controller = c
         let currentGeneration = generation
@@ -135,7 +166,7 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         starting = false
         restoring = false
         active = c.isPictureInPictureActive
-        DYLiveModel.log("DDPIP handoff adopt active=\(active)")
+        DYLiveModel.log("DDPIP handoff adopt active=\(active) host=\(DYPiPHandoff.host != nil) inWindow=\(DYPiPHandoff.host?.window != nil) player=\(mine != nil)")
         if !active, !enabled { releaseController() }
         return true
     }
@@ -163,12 +194,14 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
     }
 
     func invalidate() {
+        if active || adopted { DYLiveModel.log("DDPIP invalidate active=\(active) adopted=\(adopted)") }
         fallbackTask?.cancel()
         let previous = controller
         releaseController()
         if previous?.isPictureInPictureActive == true { previous?.stopPictureInPicture() }
         layer = nil
         enabled = false
+        adopted = false
         starting = false
         restoring = false
         if active { active = false }
@@ -215,6 +248,7 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         guard self.controller === controller else { return }
+        DYLiveModel.log("DDPIP stopped restoring=\(restoring) adopted=\(adopted) bg=\(UIApplication.shared.applicationState == .background)")
         starting = false
         active = false
         #if DEBUG
@@ -222,6 +256,13 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         #endif
         if !restoring, UIApplication.shared.applicationState == .background { onBackgroundClose?() }
         restoring = false
+        // 接过来的控制器绑在别人的 host 层上：小窗一关就放掉，下次由本页按自己的画面层重建
+        if adopted {
+            adopted = false
+            DYPiPHandoff.release()
+            releaseController()
+            return
+        }
         if !DYAutoPiP.keepsPiPController(enabled: enabled, active: active, starting: starting) {
             releaseController()
         }

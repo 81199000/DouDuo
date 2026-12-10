@@ -30,8 +30,13 @@ check("seamAudio.loopToZero" in bg, "自动连播关：后台仍本条循环")
 
 check("pictureInPicture.adoptHandedOffWindow()" in src.split(".onChange(of: isActive) { _, active in\n            playbackIsActive = active", 1)[1][:400],
       "下一条成为当前条时接住小窗")
-check("c.contentSource = AVPictureInPictureController.ContentSource(playerLayer: layer)" in ctl, "接窗 = 把小窗内容换成本页画面层")
-check("reattachForPictureInPicture()" in ctl and "func reattachForPictureInPicture()" in src, "后台摘掉的画面挂回去再接窗")
+adopt = ctl.split("func adoptHandedOffWindow() -> Bool {", 1)[1].split("\n    }\n", 1)[0]
+# 真机复测（B256）：换内容源到下一条自己的画面层 = 黑屏（非当前条透明、后台不重绘）→ 小窗留在原来那块层上，只换播放器
+check("host.playerLayer.player = mine" in adopt and adopt.index("host.playerLayer.player = mine") < adopt.index("contentSource"),
+      "接窗 = 小窗留在原画面层，只把播放器换成下一条的（换内容源只作兜底）")
+check("?.detached ?? layer.player" in adopt, "后台摘掉的播放器也能接上")
+check("uiView !== DYPiPHandoff.host" in src, "小窗借用的画面层不被原来那页抢回去")
+check("static func release()" in ctl and "h.window != nil" in ctl, "小窗结束后原画面层挂回自己的播放器（还在界面上才挂）")
 check(re.search(r"static let timeout: Duration = \.seconds\(\d\)", ctl) is not None and "c.stopPictureInPicture()" in ctl,
       "没人接（图文 / VLC / 还在加载）就关小窗，不停在旧画面")
 park = ctl.split("func handOffWindow() -> Bool {", 1)[1].split("\n    }\n", 1)[0]
