@@ -46,5 +46,11 @@ check(feed.count(".environment(\\.dyPiPChain, DYPiPChain.Hooks(") == 2, "推荐�
 check("func pipNext(after id: String) async -> DYAweme?" in host and "await feed.loadMore(bridge)" in host.split("func pipNext", 1)[1][:600],
       "下一条到尾时先补一页")
 check("func pipSettle(" in host, "交回时列表跳过去并记住进度")
+take_over = chain.split("func takeOver(", 1)[1].split("\n    }\n", 1)[0]
+check("p.actionAtItemEnd = .none" in take_over and "if p.rate == 0" in take_over,
+      "接管时片尾不暂停（暂停会让小窗弹出播放键）")
+check("player?.actionAtItemEnd = .pause" in chain.split("private func reset()", 1)[1], "交回时恢复片尾暂停")
+check("layer?.player?.actionAtItemEnd = .none" in ctl and "actionAtItemEnd = .pause" in ctl.split("DidStopPictureInPicture", 1)[1][:400],
+      "小窗一打开就设片尾不暂停（第一次切换也不弹），关小窗恢复")
 print(f"checks failed={fail}")
 sys.exit(1 if fail else 0)

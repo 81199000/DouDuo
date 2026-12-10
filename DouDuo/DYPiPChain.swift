@@ -45,6 +45,10 @@ final class DYPiPChain {
                   next: @escaping NextProvider, settle: @escaping Settle) {
         if player !== p { detachObserver() }
         player = p
+        // 小窗切片不弹播放键（B256）：AVPlayer 默认播到片尾就「暂停」，系统小窗看到暂停就亮出大播放键，
+        // 我们随后换片再起播，那一下已经露出来了。改成片尾不暂停，换片全程保持在播
+        p.actionAtItemEnd = .none
+        if p.rate == 0 { p.rate = max(0.25, rate) }
         currentID = finishedID
         self.next = next
         self.settle = settle
@@ -87,6 +91,7 @@ final class DYPiPChain {
         let item = AVPlayerItem(asset: asset)
         detachObserver()
         p.replaceCurrentItem(with: item)
+        p.rate = rate
         // 小窗只认 AVPlayer 原生声音：独立音频引擎那边可能把音轨关了，新片子全开
         DDAudioStream.enableAudioTracks(on: item)
         p.isMuted = false
@@ -122,6 +127,7 @@ final class DYPiPChain {
 
     private func reset() {
         detachObserver()
+        player?.actionAtItemEnd = .pause   // 列表页用的都是普通 AVPlayer，默认就是 .pause
         player = nil
         currentID = nil
         next = nil
