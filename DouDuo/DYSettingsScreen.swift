@@ -137,6 +137,15 @@ struct DYSettingsScreen: View {
                 }
 
                 Section {
+                    DYTwoFingerSettingRow(dir: .up, symbol: "arrow.up", title: "双指上滑")
+                    DYTwoFingerSettingRow(dir: .down, symbol: "arrow.down", title: "双指下滑")
+                    DYTwoFingerSettingRow(dir: .left, symbol: "arrow.left", title: "双指左滑")
+                    DYTwoFingerSettingRow(dir: .right, symbol: "arrow.right", title: "双指右滑")
+                } header: { Text("双指手势") } footer: {
+                    Text("在首页用两根手指滑动时触发。默认：上滑作者主页，下滑进出沉浸，左右滑切换分类。")
+                }
+
+                Section {
                     NavigationLink {
                         DYHashtagFilterScreen(currentTags: [], embedded: true)
                     } label: {
@@ -395,3 +404,30 @@ extension EnvironmentValues {
     @Entry var dyOpenSettings: (() -> Void)? = nil
 }
 
+
+/// 双指手势设置行：一个方向一行，选这个方向触发的动作（存 UserDefaults，首页下次手势起生效）。
+private struct DYTwoFingerSettingRow: View {
+    let dir: DYTwoFingerSwipe.Direction
+    let symbol: String
+    let title: String
+    @AppStorage private var choice: String
+
+    init(dir: DYTwoFingerSwipe.Direction, symbol: String, title: String) {
+        self.dir = dir
+        self.symbol = symbol
+        self.title = title
+        _choice = AppStorage(wrappedValue: DYTwoFingerSwipe.Choice.standard.rawValue, DYTwoFingerSwipe.storageKey(dir))
+    }
+
+    var body: some View {
+        DDSettingRow(icon: symbol, tint: DDSettingTint.orange, title: title) {
+            Picker(title, selection: $choice) {
+                ForEach(DYTwoFingerSwipe.Choice.allCases) { c in
+                    Text(c.title).tag(c.rawValue)
+                }
+            }
+            .labelsHidden()
+            .accessibilityIdentifier("settings.twoFinger.\(dir)")
+        }
+    }
+}
