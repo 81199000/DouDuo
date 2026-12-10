@@ -464,6 +464,22 @@ extension DYRecommendFeedHost {
         }
     }
 
+    /// 画中画小窗连播（DYPiPChain）：某条之后的下一条；到尾就先补一页。离线播放不走小窗连播
+    func pipNext(after id: String) async -> DYAweme? {
+        guard !feed.offlinePlayback, let i = feed.items.firstIndex(where: { $0.id == id }) else { return nil }
+        if i + 1 < feed.items.count { return feed.items[i + 1] }
+        await feed.loadMore(bridge)
+        guard let j = feed.items.firstIndex(where: { $0.id == id }), j + 1 < feed.items.count else { return nil }
+        return feed.items[j + 1]
+    }
+
+    /// 小窗连播交回：列表跳到小窗里最后那条（直接切，不放动画），从那个进度接着播
+    func pipSettle(_ id: String, _ seconds: Double) {
+        guard feed.items.contains(where: { $0.id == id }) else { return }
+        if seconds > 1 { resume[id] = seconds }
+        if currentID != id { currentID = id; scrollID = id }
+    }
+
     func refreshNoticeUnread() async {
         guard let groups = try? await bridge.noticeCounts() else { return }
         noticeUnread = DYMessageCache.shared.maskedBadge(groups)

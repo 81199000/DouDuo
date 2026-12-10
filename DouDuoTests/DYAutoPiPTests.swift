@@ -53,8 +53,10 @@ struct DYAutoPiPTests {
         #expect(!DYAutoPiP.requiresNativeAudio(preference: false, cleanScreen: false))
     }
 
-    @Test func openWindowKeepsThePlaybackOnTheCurrentVideo() {
-        #expect(DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: false))
-        #expect(!DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: true))
+    @Test func pipFollowsTheAutoNextSetting() {
+        #expect(DYAutoPiP.chainsInPiP(autoNext: true, pictureInPictureWindowOpen: true))
+        #expect(!DYAutoPiP.chainsInPiP(autoNext: true, pictureInPictureWindowOpen: false))
+        #expect(!DYAutoPiP.chainsInPiP(autoNext: false, pictureInPictureWindowOpen: true))
+        #expect(!DYAutoPiP.chainsInPiP(autoNext: false, pictureInPictureWindowOpen: false))
     }
 }
