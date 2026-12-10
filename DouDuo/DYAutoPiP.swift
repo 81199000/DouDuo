@@ -27,4 +27,11 @@ enum DYAutoPiP {
     static func keepsPiPController(enabled: Bool, active: Bool, starting: Bool) -> Bool {
         enabled || active || starting
     }
+
+    /// 播完后是否交给自动连播切下一条。
+    /// 画中画窗口绑定的是本页的 AVPlayerLayer，切到下一条会换成另一页的播放器出声，
+    /// 小窗却仍停在这一条的画面上（画面、声音、当前条三者对不上）→ 小窗开着时留在本条从头播。
+    static func advancesOnEnd(pictureInPictureWindowOpen: Bool) -> Bool {
+        !pictureInPictureWindowOpen
+    }
 }

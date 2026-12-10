@@ -19,6 +19,8 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
     private var onUnavailable: (() -> Void)?
 
     var keepsVideoLayer: Bool { enabled || active || starting }
+    /// 系统画中画窗口正开着（或正在打开）
+    var windowOpen: Bool { active || starting }
     var keepsPlaybackOnExit: Bool {
         active || starting || (enabled && controller?.isPictureInPicturePossible == true && (layer?.player?.rate ?? 0) > 0)
     }

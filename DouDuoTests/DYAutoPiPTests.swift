@@ -52,4 +52,9 @@ struct DYAutoPiPTests {
         #expect(DYAutoPiP.requiresNativeAudio(preference: true, cleanScreen: true))
         #expect(!DYAutoPiP.requiresNativeAudio(preference: false, cleanScreen: false))
     }
+
+    @Test func openWindowKeepsThePlaybackOnTheCurrentVideo() {
+        #expect(DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: false))
+        #expect(!DYAutoPiP.advancesOnEnd(pictureInPictureWindowOpen: true))
+    }
 }
