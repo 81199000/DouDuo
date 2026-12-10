@@ -348,12 +348,8 @@ struct DDAboutScreen: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                 .listRowBackground(Color.clear)
             }
-            Section {
-                ODDouyinAccountRow()
-            } header: { Text("关注我们") } footer: { Text("使用教程、新功能都先在抖音发，长按可复制抖音号") }
-            Section {
-                ODFamilyAppsRows(exclude: .douduo)
-            } header: { Text("我们的其他 App") }
+            // 关注我们 / 我们的其他 App 等：内容从官网 oneduo.app/about/about.json 拉
+            ODAboutSections(app: "douduo")
             Section {
                 Button { showNotes = true } label: {
                     DDSettingRow(icon: "sparkles", tint: DDSettingTint.blue, title: "本版更新内容") { link }
