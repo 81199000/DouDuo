@@ -158,6 +158,9 @@ struct DYCommentStage<Feed: View, Author: View>: View {
         .animation(!showSearch && layout.sideBySide ? .snappy : nil, value: showComments)
         .animation(showSearch ? nil : .snappy, value: authorPane?.id)
         .modifier(DYInlineCommentOverlay(placement: placement, bridge: bridge, aweme: aweme,
+                                         sheetVideoFrame: DYInlineCommentPlacement.sheetVideoFrame(
+                                            geo, aweme: aweme,
+                                            sheetShown: !showSearch && showComments && placement == nil && !layout.sideBySide && !layout.resident),
                                          onClose: { showComments = false }))
         .dyBottomSheet(isPresented: Binding(
             get: { !showSearch && showComments && placement == nil && !layout.sideBySide && !layout.resident },
