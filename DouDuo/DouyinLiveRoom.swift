@@ -1772,9 +1772,12 @@ struct DYLiveFeed: View {
                     .opacity(currentRoom?.isAudioOnly == true ? 0 : 1)
                 if model.rooms.isEmpty { emptyState }
                 else {
+                    let previewFillChrome = previewChrome(in: geo, pane: shown.interaction)
                     pages(video: shown.video, interaction: shown.interaction,
                           ambientAxis: DYLiveAmbientTreatment.axis(for: shown.layout),
                           paneWidth: geo.size.width,
+                          previewFillTop: previewFillChrome.top,
+                          previewFillTrailing: previewFillChrome.trailing,
                           splitRole: menuSplitRole(placement.role),
                           splitAction: {
                               if canManualSplit { withAnimation(.easeInOut(duration: 0.2)) { manualSplit.toggle() } }
@@ -2435,7 +2438,7 @@ struct DYLiveFeed: View {
     }
 
     private func pages(video: CGRect, interaction: CGRect, ambientAxis: DYLiveAmbientAxis?,
-                       paneWidth: CGFloat, splitRole: DYLiveLayoutToggleRole, splitAction: @escaping () -> Void) -> some View {
+                       paneWidth: CGFloat, previewFillTop: CGFloat, previewFillTrailing: CGFloat, splitRole: DYLiveLayoutToggleRole, splitAction: @escaping () -> Void) -> some View {
         ScrollView(.vertical) {
             LazyVStack(spacing: 0) {
                 ForEach(model.rooms) { room in
@@ -2453,6 +2456,8 @@ struct DYLiveFeed: View {
                                    bridge: bridge, onAuthor: { liveAuthor = $0 },
                                    onLike: { await chat.like() },
                                    showsPreviewFill: classicPreviewChrome,
+                                   previewFillTop: previewFillTop,
+                                   previewFillTrailing: previewFillTrailing,
                                    avoidsRail: !classicPreviewChrome)
                         .containerRelativeFrame([.horizontal, .vertical])
                         .contentShape(Rectangle())
@@ -2704,6 +2709,9 @@ private struct DYLiveRoomPage: View {
     /// 双击屏幕点赞：返回给用户看的提示（nil = 点上了或静默忽略）
     var onLike: () async -> String? = { nil }
     var showsPreviewFill = true
+    /// 预览态铺满钮的位置：和「发现更多」同一行（在顶栏下沿之下），右边距跟外层预览头一致，不压住顶栏的「信息 / 我的」
+    var previewFillTop: CGFloat = 12
+    var previewFillTrailing: CGFloat = 18
     /// 简洁 / 极简模式的预览态右缘由功能栏占着：横屏钮要往画面里让一格，不压在模块圆钮上
     var avoidsRail = false
     /// 横屏观看的状态镜像：系统的旋转回调不会通知 SwiftUI，靠这个单例的 @Published 驱动按钮
@@ -2858,6 +2866,7 @@ private struct DYLiveRoomPage: View {
                         regularWidth: hSize == .regular,
                         foldActive: DYDuoMetrics.foldIsActive(geo))
                     VStack {
+                        // 顶部一排贴到右边缘：缩放 / 退出按钮在最右；右侧预留的那一列只让给底部一排
                         header(showsClose: !closeOnBottom)
                         Spacer(minLength: 12)
                         HStack(alignment: .bottom, spacing: 12) {
@@ -2930,9 +2939,10 @@ private struct DYLiveRoomPage: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, hSize == .compact ? 64 : 0)
                     }
                     .padding(.leading, 18 + (geo.size.width > geo.size.height ? geo.safeAreaInsets.leading : 0))
-                    .padding(.trailing, (hSize == .compact ? 82 : 18) + (geo.size.width > geo.size.height ? geo.safeAreaInsets.trailing : 0))
+                    .padding(.trailing, 18 + (geo.size.width > geo.size.height ? geo.safeAreaInsets.trailing : 0))
                     .padding(.top, topInset)
                     .padding(.bottom, DYLiveKeyboardLayout.bottomPadding(
                         safeBottom: geo.safeAreaInsets.bottom,
@@ -2976,9 +2986,8 @@ private struct DYLiveRoomPage: View {
                         // 横屏时刘海/灵动岛这一侧的安全区非零，补上才不会被切掉。
                         if isCurrent, showsPreviewFill {
                             fillButton
-                                .padding(.top, topInset)
-                                .padding(.trailing, (hSize == .compact ? 82 : 18)
-                                    + (geo.size.width > geo.size.height ? geo.safeAreaInsets.trailing : 0))
+                                .padding(.top, previewFillTop)
+                                .padding(.trailing, previewFillTrailing)
                         }
                     }
                 }
@@ -3085,7 +3094,7 @@ private struct DYLiveRoomPage: View {
             headerRow(showsClose: showsClose, viewers: hasViewers ? .avatars : .none)
             if hasViewers { headerRow(showsClose: showsClose, viewers: .countOnly) }
             // 竖屏窄屏：主播名较长时一行放不下，在线人数 / 观众头像换到第二行，不再整个消失
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
                 headerRow(showsClose: showsClose, viewers: .none)
                 if hasViewers { viewerStrip(avatars: true) }
             }
