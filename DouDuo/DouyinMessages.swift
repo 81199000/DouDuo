@@ -404,7 +404,7 @@ final class DYMessageCache: ObservableObject {
     /// 私信会话未读合计：隐藏的会话不算，陌生人面板有实数时用实数
     var conversationUnread: Int {
         func n(_ r: DYConversationRow) -> Int { Int(r.badge) ?? (r.badge.isEmpty ? 0 : 1) }
-        let rows = snapshot.conversations.filter { hiddenConversations[$0.id] == nil }
+        let rows = snapshot.conversations.filter { hiddenConversations[$0.id] == nil && $0.muted != true }
         let chats = rows.filter { !$0.stranger }.reduce(0) { $0 + n($1) }
         let strangers = strangerUnread ?? rows.filter(\.stranger).reduce(0) { $0 + n($1) }
         return chats + strangers
@@ -488,6 +488,8 @@ struct DYConversationRow: Identifiable, Codable, Equatable {
     /// Server message time (seconds since 1970), independent of relative labels.
     var lastMessageTime: Double?
     var lastMessageID: String?
+    /// 免打扰：列表照样显示未读数，但不计入「信息」入口红点（同官方）
+    var muted: Bool?
 }
 
 extension DYConversationRow {

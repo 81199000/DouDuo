@@ -15,6 +15,7 @@ class NoticeEntryBadge(unittest.TestCase):
         self.assertIn("cache.conversationUnread", body)
         self.assertIn("lastNoticeBadge", body)
         self.assertIn("var conversationUnread: Int", MSG)
+        self.assertIn("$0.muted != true", MSG)
 
     def test_both_feed_screens_poll(self):
         self.assertEqual(FEED.count(".task { await pollNoticeUnread() }"), 2)
