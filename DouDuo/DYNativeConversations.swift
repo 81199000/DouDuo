@@ -82,6 +82,7 @@ enum DYNativeConversationSync {
             row.isPinned = c.pinned
             row.lastMessageTime = lastSec
             row.lastMessageID = c.last.map(\.id)
+            row.muted = c.muted
             return row
         }
         // 网页才有的陌生人聚合项保留（原生只同步好友 / 普通会话收件箱）
@@ -104,6 +105,10 @@ enum DYNativeConversationSync {
         cache.applyFollow(pairs)
         let unresolved = merged.compactMap { $0.kind == 1 ? $0.sec : nil }.filter { pairs[$0] == nil }
         if !unresolved.isEmpty { await cache.resolveFollow(unresolved) }
+        let unreadRows = rows.filter { !$0.badge.isEmpty }
+        if !unreadRows.isEmpty {
+            DYLiveModel.log("DDNATIVECHAT unread " + unreadRows.prefix(8).map { "kind=\($0.kind ?? 0) n=\($0.badge) muted=\($0.muted == true) last=\(Int($0.lastMessageTime ?? 0))" }.joined(separator: "; "))
+        }
         DYLiveModel.log("DDNATIVECHAT list n=\(rows.count) users=\(users.count) ms=\(Int(tUsers.timeIntervalSince(t0) * 1000)) changed=\(out.changed)")
         return out
     }
