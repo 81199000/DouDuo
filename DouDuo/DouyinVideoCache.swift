@@ -530,8 +530,9 @@ actor DYVideoCache {
         let heads = Self.headFiles()
         let headBytes = heads.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         let bytes = entries.reduce(headBytes) { $0 + $1.bytes }
-        DYStreamStore.shared.clearAll()
         let removed = DYStorageFiles.removeIfPresent(Self.dir)
+        // stream 在 dd-videos 里面：先删外层再清边下边播，clearAll 会把 stream 目录重新建好
+        DYStreamStore.shared.clearAll()
         entries.removeAll { Self.automaticURL($0.aweme.id) == nil }
         let removedTemporary = DYStorageFiles.removeVideoWork()
         return (removed ? bytes : 0, removed && removedTemporary)

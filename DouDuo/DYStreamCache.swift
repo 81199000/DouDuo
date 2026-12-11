@@ -229,7 +229,13 @@ final class DYStreamEntry: @unchecked Sendable {
 
     func write(_ data: Data, at offset: Int64) {
         let fm = FileManager.default
-        if !fm.fileExists(atPath: dataURL.path) { fm.createFile(atPath: dataURL.path, contents: nil) }
+        if !fm.fileExists(atPath: dataURL.path) {
+            // 储存空间页「清理缓存」会把整个 dd-videos（含 stream 子目录）删掉，而 dir 只在启动时建一次：
+            // 不补建的话之后每次写都静默失败，后台补货反复重下同一段、一直占着「正在下」，
+            // 画中画连播换上的新片子等不到数据，小窗一直转圈
+            try? fm.createDirectory(at: DYStreamStore.dir, withIntermediateDirectories: true)
+            fm.createFile(atPath: dataURL.path, contents: nil)
+        }
         guard let h = try? FileHandle(forWritingTo: dataURL) else { return }
         defer { try? h.close() }
         try? h.seek(toOffset: UInt64(offset))
