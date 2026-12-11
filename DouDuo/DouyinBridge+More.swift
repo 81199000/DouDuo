@@ -120,9 +120,10 @@ extension DouyinBridge {
     /// 私信头像昵称：同官方私信页的 im/user/info（POST 表单 sec_user_ids=JSON 数组）
     func imUserInfo(secs: [String]) async throws -> [DYIMUser] {
         let d = try await call(Self.imUserInfoJS, args: ["secs": secs.joined(separator: ",")], attempts: 1)
-        struct Page: Decodable { let status: Int; let users: [DYIMUser]?; let msg: String? }
+        struct Page: Decodable { let status: Int; let users: [DYIMUser]?; let remarks: Int?; let msg: String? }
         let p = try JSONDecoder().decode(Page.self, from: d)
         guard p.status == 200 else { throw DYError.blocked(p.msg ?? "HTTP \(p.status)") }
+        DYLiveModel.log("DDNATIVEIM remark want=\(secs.count) got=\(p.users?.count ?? 0) remarked=\(p.remarks ?? 0)")
         return p.users ?? []
     }
 
@@ -135,12 +136,13 @@ extension DouyinBridge {
     const list = Array.isArray(d.data) ? d.data : [];
     const users = list.map(u => ({
       uid: String(u.uid || u.user_id || ''), sec: u.sec_uid || '',
-      name: u.nickname || u.remark_name || '',
+      name: u.remark_name || u.nickname || '',
+      remark: !!u.remark_name,
       avatar: ((u.avatar_thumb || u.avatar_small || u.avatar_medium || {}).url_list || [])[0] || '',
       follow: typeof u.follow_status === 'number' ? u.follow_status : null,
       follower: typeof u.follower_status === 'number' ? u.follower_status : null
     })).filter(u => u.uid);
-    return JSON.stringify({ status: r.s, users, msg: d.status_msg || (list.length ? null : ('keys=' + Object.keys(d).join('|'))) });
+    return JSON.stringify({ status: r.s, users: users.map(({ remark, ...rest }) => rest), remarks: users.filter(u => u.remark).length, msg: d.status_msg || (list.length ? null : ('keys=' + Object.keys(d).join('|'))) });
     """#
 
     func noticeCounts() async throws -> [DYNoticeCount] {
