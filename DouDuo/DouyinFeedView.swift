@@ -2511,7 +2511,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             // 信息页盖着时外层视频必须停，切后台再回来也不许自己恢复
             .onAppear { DDPlayback.shared.pauseAll(reason: .cover) }
         }
-        .task { await refreshNoticeUnread() }
+        .task { await pollNoticeUnread() }
         .task {
             #if DEBUG
             // 模拟器无触摸输入：DOUDUO_MSGTEST=1 → 起播后自动打开消息页
@@ -3889,7 +3889,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             followList.resetModel()
             followCurrentID = nil
         }
-        .task { await refreshNoticeUnread() }
+        .task { await pollNoticeUnread() }
         .task {
             #if DEBUG
             // 模拟器无触摸输入：DOUDUO_MSGTEST=1 → 起播后自动打开消息页

@@ -300,7 +300,7 @@ final class DYMessageCache: ObservableObject {
             }
             if repaired > 0 { lastSavedData = nil; save(); DYLiveModel.log("DDMSGCACHE repaired ddimg avatars=\(repaired)") }
         }
-        selectedChat = nil; strangerRows = []; strangerUnread = nil; unfollowedRows = []
+        selectedChat = nil; strangerRows = []; strangerUnread = nil; lastNoticeBadge = nil; unfollowedRows = []
         follow = snapshot.follow ?? [:]; follower = snapshot.follower ?? [:]; followChecked = []
         hiddenConversations = snapshot.hiddenConversations ?? [:]
         deletedConversations = snapshot.deletedConversations ?? [:]
@@ -398,6 +398,16 @@ final class DYMessageCache: ObservableObject {
         var out = server
         for g in justRead.keys { out[g] = 0 }
         return out
+    }
+    /// 上一次成功拉到的通知未读数（入口红点用；接口失败时沿用）
+    var lastNoticeBadge: Int?
+    /// 私信会话未读合计：隐藏的会话不算，陌生人面板有实数时用实数
+    var conversationUnread: Int {
+        func n(_ r: DYConversationRow) -> Int { Int(r.badge) ?? (r.badge.isEmpty ? 0 : 1) }
+        let rows = snapshot.conversations.filter { hiddenConversations[$0.id] == nil }
+        let chats = rows.filter { !$0.stranger }.reduce(0) { $0 + n($1) }
+        let strangers = strangerUnread ?? rows.filter(\.stranger).reduce(0) { $0 + n($1) }
+        return chats + strangers
     }
     /// 底栏「信息」总角标：刚读过的分组从总数里扣掉（总数 700 是服务端合计，同样滞后）
     func maskedBadge(_ groups: [DYNoticeCount]) -> Int {

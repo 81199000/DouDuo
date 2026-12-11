@@ -480,9 +480,34 @@ extension DYRecommendFeedHost {
         if currentID != id { currentID = id; scrollID = id }
     }
 
+    /// 「信息」入口红点 = 互动通知未读 + 私信会话未读（与信息页列表同口径）。
+    /// 通知数接口失败时沿用上次的通知数，私信部分照样按缓存更新。
     func refreshNoticeUnread() async {
-        guard let groups = try? await bridge.noticeCounts() else { return }
-        noticeUnread = DYMessageCache.shared.maskedBadge(groups)
+        let cache = DYMessageCache.shared
+        if let groups = try? await bridge.noticeCounts() { cache.lastNoticeBadge = cache.maskedBadge(groups) }
+        let total = (cache.lastNoticeBadge ?? 0) + cache.conversationUnread
+        if noticeUnread != total {
+            DYLiveModel.log("DDNOTICE entry badge \(noticeUnread)->\(total) notice=\(cache.lastNoticeBadge ?? -1) chat=\(cache.conversationUnread)")
+            noticeUnread = total
+        }
+    }
+
+    /// 停在视频页时定时刷新入口红点：私信列表由后台预热约 20 秒同步一次，这里 30 秒合计一次。
+    /// 切后台、信息页打开时跳过；回到前台立即刷一次。
+    func pollNoticeUnread() async {
+        await refreshNoticeUnread()
+        var last = Date()
+        var wasActive = true
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(2))
+            if Task.isCancelled { return }
+            let active = UIApplication.shared.applicationState == .active
+            defer { wasActive = active }
+            guard active, !DYChatWebSession.shared.messagesAreVisible else { continue }
+            guard !wasActive || Date().timeIntervalSince(last) >= 30 else { continue }
+            last = Date()
+            await refreshNoticeUnread()
+        }
     }
 
     /// 空推荐页的「重试」，以及授权回到前台后的自动恢复。
