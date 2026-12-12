@@ -11,6 +11,8 @@ struct DYPhotoViewerTarget: Identifiable {
     let start: Int
     /// 网页里已显示的图片像素（base64 解出来的），原图取不到时兜底
     var fallbacks: [Data?] = []
+    /// 单击画面直接关闭（默认单击只切换工具栏）
+    var tapToClose = false
 }
 
 struct DYPhotoViewer: UIViewControllerRepresentable {
@@ -18,7 +20,7 @@ struct DYPhotoViewer: UIViewControllerRepresentable {
     let onClose: () -> Void
 
     func makeUIViewController(context: Context) -> DYPhotoPagerController {
-        DYPhotoPagerController(urls: target.urls, fallbacks: target.fallbacks, start: target.start, onClose: onClose)
+        DYPhotoPagerController(urls: target.urls, fallbacks: target.fallbacks, start: target.start, tapToClose: target.tapToClose, onClose: onClose)
     }
     func updateUIViewController(_ vc: DYPhotoPagerController, context: Context) {}
 }
@@ -40,6 +42,7 @@ final class DYPhotoPagerController: UIViewController, UIPageViewControllerDataSo
     private let fallbacks: [Data?]
     private var index: Int
     private let onClose: () -> Void
+    private let tapToClose: Bool
     private let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal,
                                             options: [.interPageSpacing: 20])
     private let backdrop = UIView()
@@ -47,7 +50,8 @@ final class DYPhotoPagerController: UIViewController, UIPageViewControllerDataSo
     private let counter = UILabel()
     private var chromeHidden = false
 
-    init(urls: [URL], fallbacks: [Data?] = [], start: Int, onClose: @escaping () -> Void) {
+    init(urls: [URL], fallbacks: [Data?] = [], start: Int, tapToClose: Bool = false, onClose: @escaping () -> Void) {
+        self.tapToClose = tapToClose
         self.urls = urls
         self.fallbacks = fallbacks
         self.index = min(max(start, 0), max(urls.count - 1, 0))
@@ -111,7 +115,10 @@ final class DYPhotoPagerController: UIViewController, UIPageViewControllerDataSo
         guard urls.indices.contains(i) else { return nil }
         let p = DYPhotoPage(url: urls[i], index: i)
         p.fallback = fallbacks.indices.contains(i) ? fallbacks[i] : nil
-        p.onSingleTap = { [weak self] in self?.toggleChrome() }
+        p.onSingleTap = { [weak self] in
+            guard let self else { return }
+            if self.tapToClose { self.close() } else { self.toggleChrome() }
+        }
         p.onDismissProgress = { [weak self] f in self?.setDismissProgress(f) }
         p.onDismiss = { [weak self] in self?.close(animatedFromPage: true) }
         return p
