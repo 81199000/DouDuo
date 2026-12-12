@@ -6702,7 +6702,7 @@ struct DYCommentMedia: View {
     var body: some View {
         // 评论图片也走原生看大图（照片 App 同款：缩放 / 双击 / 下滑关闭）
         content.dyPhotoViewer(Binding(
-            get: { viewer.map { t in DYPhotoViewerTarget(urls: t.images.compactMap { URL(string: $0.full) }, start: t.start) } },
+            get: { viewer.map { t in DYPhotoViewerTarget(urls: t.images.compactMap { URL(string: $0.full) }, start: t.start, tapToClose: true) } },
             set: { if $0 == nil { viewer = nil } }))
     }
 
