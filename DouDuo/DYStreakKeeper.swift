@@ -328,6 +328,9 @@ final class DYStreakKeeper: ObservableObject {
         var receipt: DYIMSendResult
         do {
             receipt = try await DYNativeIM.shared.sendTextReceipt(body, to: c.id, baseline: baseline)
+        } catch DYIMError.sessionKicked {
+            stopAfterKick(conv)
+            return
         } catch {
             backoff(t, why: "send \(error.localizedDescription)")
             return
@@ -342,6 +345,9 @@ final class DYStreakKeeper: ObservableObject {
             try? await Task.sleep(for: .seconds(3))
             do {
                 receipt = try await DYNativeIM.shared.sendTextReceipt(body, to: c.id, baseline: baseline)
+            } catch DYIMError.sessionKicked {
+                stopAfterKick(conv)
+                return
             } catch {
                 backoff(t, why: "resend \(error.localizedDescription)")
                 return
@@ -362,6 +368,19 @@ final class DYStreakKeeper: ObservableObject {
             lastResult = state == .held ? "对方暂时看不到这条（审核/仅自己可见）" : "发送结果未确认"
             backoff(t, why: why)
         }
+    }
+
+    /// 抖音对这次发送回了 KICK：这份登录随后就被服务端作废（所有请求回 unexepcted session length）。
+    /// 每次启动 / 回前台 / 零点都会再发一次，等于每天甚至每次打开都把登录弄掉一次，
+    /// 所以这里直接关掉自动续火花、取消所有待执行的重试，由用户重新登录后自己决定是否再开。
+    private func stopAfterKick(_ conv: Substring) {
+        DYLiveModel.log("DDSTREAK reason=kicked conv=\(conv) auto-off")
+        setEnabled(false)
+        retryTask?.cancel()
+        retryTask = nil
+        retryAt = nil
+        failures = 0
+        lastResult = "抖音把这次发送判为异常并让登录失效，已自动关闭续火花。重新登录后可再手动打开"
     }
 
     // MARK: - 幂等与退避

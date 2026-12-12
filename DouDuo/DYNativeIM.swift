@@ -292,12 +292,15 @@ struct DYIMMessageBaseline {
 
 enum DYIMError: LocalizedError {
     case noLogin, badResponse(String), rejected(String), unconfirmed
+    /// 服务端对这次发送回了 `{"decision":"KICK"}`：之后这份登录会被作废（所有请求回 unexepcted session length）
+    case sessionKicked
     var errorDescription: String? {
         switch self {
         case .noLogin: "未登录抖音"
         case .badResponse(let s): "私信接口返回异常（\(s)）"
         case .rejected(let s): "抖音没有接受这条消息（\(s)）"
         case .unconfirmed: "发送结果未确认，请先查看聊天记录"
+        case .sessionKicked: "抖音把这次发送判为异常，登录已被作废"
         }
     }
 }
@@ -510,6 +513,14 @@ final class DYNativeIM {
         return (token, did)
     }
 
+    /// 回包是一小段 JSON 且 decision 为 KICK（不是 protobuf）：服务端已把这份登录判为异常
+    nonisolated static func isKickDecision(_ data: Data) -> Bool {
+        guard data.count <= 128,
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let d = o["decision"] as? String else { return false }
+        return d.uppercased() == "KICK"
+    }
+
     /// 发命令（经网页 SDK 签名）。返回解出的顶层字段；网络/页面失败原样抛出。
     /// 发送消息要带身份令牌；删除会话等其它写命令 identity 传 nil。
     private func sendViaPage(_ cmd: Cmd = .send, _ payload: Data, identity: (token: String, deviceID: String)?) async throws -> DYPB.Fields {
@@ -520,6 +531,7 @@ final class DYNativeIM {
         let (http, data, names) = try await pageXHR(url, method: "POST", body: body, accept: "application/x-protobuf", extra: Self.officialGuardHeaders)
         DYLiveModel.log("DDNATIVEIM cmd=\(cmd.rawValue) via=page http=\(http) bytes=\(data.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000)) sdkHeaders=\(names.filter { $0.hasPrefix("bd-") || $0.hasPrefix("x-") }.joined(separator: ","))")
         if data.count <= 64 { DYLiveModel.log("DDNATIVEIM cmd=\(cmd.rawValue) resp hex=\(data.map { String(format: "%02x", $0) }.joined()) shape=\(DYPB.shape(data))") }
+        if http == 200, Self.isKickDecision(data) { throw DYIMError.sessionKicked }
         guard http == 200, let top = DYPB.decode(data) else { throw DYIMError.badResponse("HTTP \(http)") }
         let status = top.int(3) ?? 0
         let msg = String((top.string(4) ?? "").prefix(60)).filter { $0.isASCII }
