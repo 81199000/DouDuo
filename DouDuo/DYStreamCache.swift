@@ -559,20 +559,16 @@ actor DYStreamGate {
     static let shared = DYStreamGate()
     private let preloadLimit = 2
     private var active = 0
-    private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    func acquirePreload() async {
-        if active < preloadLimit { active += 1; return }
-        await withCheckedContinuation { waiters.append($0) }
+    /// 有空位就占一个。排队方自己轮询：排队期间这条可能变成当前条，那时要立刻插队，不能继续等。
+    func tryAcquirePreload() -> Bool {
+        guard active < preloadLimit else { return false }
         active += 1
+        return true
     }
 
     func releasePreload() {
         active = max(0, active - 1)
-        if active < preloadLimit, !waiters.isEmpty {
-            let next = waiters.removeFirst()
-            next.resume()
-        }
     }
 }
 
@@ -826,9 +822,6 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
             var revives = 0
             var waitInflightSince: Date?
             var parks = 0
-            // 在拿 e.lock 之前问一次：isCurrent 自己也带锁，锁里再调有反向等待的风险。
-            let servingCurrent = DYStreamStore.shared.isCurrent(e.id)
-            let servingPriority = DYStreamStore.shared.priority(e.id)
             #if DEBUG
             let reqT0 = Date(), reqStart = cursor
             if DYStreamStore.shared.isCurrent(e.id) {
@@ -882,6 +875,10 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                 // 先在锁外算好：horizon() 自己要拿 e.lock，NSLock 不可重入，锁里再调会死锁
                 let horizon = DYStreamStore.shared.horizon(e) ?? total
                 let starving = DYStreamStore.shared.isStarving(e.id)
+                // 是不是当前条每轮现查（同样要在拿 e.lock 之前）：播放器预热时开的长请求划到后还在用，
+                // 只在开头问一次会一直按预热处理——不放开按需那一段，下载也排在预热闸外。
+                let servingCurrent = DYStreamStore.shared.isCurrent(e.id)
+                let servingPriority = DYStreamStore.shared.priority(e.id)
                 e.lock.lock()
                 if e.inflight.contains(where: { $0.contains(cursor) }) {
                     e.lock.unlock()
@@ -1008,8 +1005,17 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
     /// 拉一段网络数据：写进稀疏文件，同时按块喂给播放器（sink）
     private func download(_ e: DYStreamEntry, _ range: Range<Int64>, sink: ((Data) -> Void)?, priority: Float = 0.15) async throws {
         // 非当前条先过闸：最多 2 路同时下，其余排队，保证当前条始终有连接可用。
-        let gated = priority < 0.5
-        if gated { await DYStreamGate.shared.acquirePreload() }
+        // 是不是当前条每次现查：补货、取文件信息、预热时开的播放器请求都不带优先级，
+        // 划到这条之后还按预热排在闸外，这段又已标成「正在下」，播放器只能干等它。
+        var level = DYStreamStore.shared.isCurrent(e.id) ? 1 : priority
+        var gated = false
+        if level < 0.5 {
+            while !(await DYStreamGate.shared.tryAcquirePreload()) {
+                if DYStreamStore.shared.isCurrent(e.id) { level = 1; break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            gated = level < 0.5
+        }
         defer { if gated { Task { await DYStreamGate.shared.releasePreload() } } }
         var lastError: Error = URLError(.badServerResponse)
         e.lock.lock()
@@ -1027,7 +1033,7 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
             do {
                 // 按块收（URLSession 每次给几十 KB），不再逐字节 `for try await b in bytes`：
                 // 逐字节一条 10MB 视频就是一千万次异步迭代，真机分析里是后台 CPU 第一大户（发烫原因之一）
-                let chunks = DYChunkStream(session: session, request: r, priority: priority)
+                let chunks = DYChunkStream(session: session, request: r, priority: level)
                 // 握手占比：每段网络请求是否复用连接、DNS/建连/TLS 各花多少（只记当前条）
                 chunks.onMetrics = { m in
                     guard DYStreamStore.shared.isCurrent(e.id), let t = m.transactionMetrics.last else { return }
@@ -1074,6 +1080,8 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                 var buf = Data(); buf.reserveCapacity(64 * 1024)
                 func flush() throws {
                     try Task.checkCancellation()
+                    // 下到一半变成当前条：把这条连接的优先级提上去，别再被预热的连接压着
+                    if level < 1, DYStreamStore.shared.isCurrent(e.id) { level = 1; chunks.raisePriority(1) }
                     e.lock.lock(); e.write(buf, at: offset); e.lock.unlock()
                     feed?(buf)
                     DYStreamStore.shared.noteFetched(Int64(buf.count))
@@ -1179,6 +1187,8 @@ final class DYChunkStream: NSObject, URLSessionDataDelegate, @unchecked Sendable
     }
 
     func cancel() { task?.cancel() }
+
+    func raisePriority(_ p: Float) { task?.priority = p }
 
     private var revived = false
     var onMetrics: ((URLSessionTaskMetrics) -> Void)?
