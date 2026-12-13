@@ -30,6 +30,16 @@ enum DYConceptMetrics {
     static func navHeight(items: Int) -> CGFloat { navItemHeight * CGFloat(items) + navPadding * 2 }
     /// 按钮列底边离屏幕底缘：坐在导航胶囊正上方
     static func railBottom(items: Int) -> CGFloat { bottom + navHeight(items: items) + gap }
+    /// 概念模式按钮列高度：头像 36 + 缝 8 + 4 格 × 40 + 行距 + 上下边距（改 conceptRail 时同步）
+    static var conceptRailHeight: CGFloat { 6 + avatarDiameter + 8 + 50 * railGlyphScale * 4 + railSpacing * 4 + 6 }
+    /// 概念模式：按钮列 + 导航胶囊（5 格）整体在屏幕竖直居中，导航胶囊底边离屏幕底缘多少
+    static func centeredNavBottom(screenHeight h: CGFloat) -> CGFloat {
+        max(bottom, (h - (conceptRailHeight + gap + navHeight(items: 5))) / 2)
+    }
+    /// 概念模式按钮列底边离屏幕底缘
+    static func centeredRailBottom(screenHeight h: CGFloat) -> CGFloat {
+        centeredNavBottom(screenHeight: h) + navHeight(items: 5) + gap
+    }
     /// 导航胶囊的黑色玻璃着色（调浅一点，背后画面能透出来）
     static let navTint: Double = 0.45
     /// 简介文字、进度条给右侧这一列让出的宽度
@@ -71,6 +81,12 @@ struct DYConceptNavCapsule: View {
     /// 概念：推荐/直播回到顶栏，胶囊里只剩 信息 / 我的 / 更多（不在首页时顶上多一格「首页」）
     var showsChannels = true
     var onHome: (() -> Void)? = nil
+    /// 概念：沉浸、设置直接放在胶囊上（没有拍同款，空出来的位置给它们）
+    var onSettings: (() -> Void)? = nil
+    /// 概念：和上面的按钮列一起在屏幕竖直居中（不贴底）
+    var centered = false
+    /// 自己在窗口里的底边 y（= 屏幕高），居中时用
+    @State private var screenHeight: CGFloat = 0
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
@@ -101,6 +117,10 @@ struct DYConceptNavCapsule: View {
                   selected: messagesSelected, action: onMessages),
             Entry(id: "mine", title: "我的", icon: mineSelected ? "person.crop.circle.fill" : "person.crop.circle",
                   selected: mineSelected, action: onMine),
+        ] + (showsChannels ? [] : [
+            Entry(id: "immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right", selected: false, action: onImmersive),
+            Entry(id: "settings", title: "设置", icon: "gearshape", selected: false, action: { onSettings?() }),
+        ]) + [
             // 再点一下「更多」收回去
             Entry(id: "more", title: "更多", icon: "ellipsis", selected: moreOpen, action: { setMore(!moreOpen) }),
         ]
@@ -139,8 +159,11 @@ struct DYConceptNavCapsule: View {
                 }
             }
             .padding(.trailing, DYConceptMetrics.edge)
-            .padding(.bottom, DYConceptMetrics.bottom)
+            .padding(.bottom, centered && screenHeight > 0
+                     ? DYConceptMetrics.centeredNavBottom(screenHeight: screenHeight) : DYConceptMetrics.bottom)
         }
+        .frame(maxWidth: centered ? .infinity : nil, maxHeight: centered ? .infinity : nil, alignment: .bottomTrailing)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { if centered { screenHeight = $0 } }
         .onChange(of: immersive) { _, on in if on { moreOpen = false } }
         .sensoryFeedback(trigger: moreOpen) { _, open in open ? .impact(weight: .medium, intensity: 0.8) : .impact(weight: .light, intensity: 0.5) }
         .accessibilityElement(children: .contain)

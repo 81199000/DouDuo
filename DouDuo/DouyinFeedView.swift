@@ -4073,7 +4073,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                                             if mainTab != .home { mainTab = .home }
                                             cleanScreen.toggle()
                                         }, moreItems: conceptMoreItems,
-                                        showsChannels: false, onHome: { mainTab = .home })
+                                        showsChannels: false, onHome: { mainTab = .home },
+                                        onSettings: { showSettings = true }, centered: true)
                         .ignoresSafeArea(.container, edges: [.bottom, .trailing])
                 }
             } else if !DYClassicBarState.shared.hidden.contains(mainTab) {
@@ -4589,15 +4590,10 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     }
 
     /// 经典顶栏「更多」：铺满宽度 / 静音 / 听书 / 自动连播在表层，其余全在设置页（刷新推荐 / 弹幕 / 界面不在这里重复）。
-    /// 概念模式「更多」面板：沉浸，再接经典「更多」原有的开关和设置（关注 / 搜索在顶栏）。
+    /// 概念模式「更多」面板：经典「更多」原有的开关（关注 / 搜索在顶栏，沉浸 / 设置在胶囊上）。
     private var conceptMoreItems: [DYConceptMoreItem] {
-        func home() { if mainTab != .home { mainTab = .home } }
-        // 关注 / 搜索已回到顶栏，这里只留沉浸和各开关
-        var out = [
-            DYConceptMoreItem(id: "douyin.concept.immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right") {
-                home(); cleanScreen.toggle()
-            },
-        ]
+        // 关注 / 搜索在顶栏，沉浸 / 设置在胶囊上，这里只留各开关
+        var out: [DYConceptMoreItem] = []
         if DYVideoFit.showsLabeledControl(on: .classicMore) {
             out.append(DYConceptMoreItem(id: DYVideoFit.moreIdentifier, title: "铺满", icon: "rectangle.expand.vertical",
                                          isOn: autoFit, closes: false) { autoFit.toggle() })
@@ -4609,7 +4605,6 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                               isOn: bgPlay, closes: false) { bgPlay.toggle() },
             DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
                               isOn: autoNext, closes: false) { autoNext.toggle() },
-            DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") { showSettings = true },
         ]
         return out
     }
@@ -5341,7 +5336,7 @@ struct DYClassicVideoPage: View {
                         conceptRail(fg)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.trailing, max(0, DYConceptMetrics.edge + frame.maxX - window.maxX))
-                            .padding(.bottom, max(0, DYConceptMetrics.railBottom(items: 3) + frame.maxY - window.maxY))
+                            .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height) + frame.maxY - window.maxY))
                     }
                 }
             } else if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
@@ -5541,9 +5536,11 @@ struct DYClassicVideoPage: View {
         .accessibilityIdentifier("douyin.video.actions")
     }
 
-    /// 概念模式按钮列：只有实心图标（无底板、无头像），尺寸为简洁模式的 80%，行距收紧。
+    /// 概念模式按钮列：博主头像 + 实心图标（无底板），尺寸为简洁模式的 80%，行距收紧。
     private func conceptRail(_ fg: Color) -> some View {
         VStack(spacing: DYConceptMetrics.railSpacing) {
+            conceptAvatar
+                .padding(.bottom, 8)   // 关注加号压在头像下沿，给它留位
             conceptRailItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
                             tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", onLike)
             conceptRailItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", onComments)
@@ -5580,6 +5577,32 @@ struct DYClassicVideoPage: View {
         .buttonStyle(.plain)
         .accessibilityLabel(name + "，" + text)
         .accessibilityIdentifier(id)
+    }
+
+    /// 概念模式头像：按钮列顶端，和胶囊同宽居中；关注加号压在下沿正中。
+    private var conceptAvatar: some View {
+        let d = DYConceptMetrics.avatarDiameter
+        return Button(action: guardedAuthor) {
+            Group {
+                if let authorImage {
+                    // authorImage 是 36pt 画布里画好的 34pt 圆（带 1pt 白边），按画布缩放后圆正好贴住 d
+                    Image(uiImage: authorImage).resizable().scaledToFit()
+                        .frame(width: d * 36 / 34, height: d * 36 / 34)
+                } else {
+                    Image(systemName: "person.crop.circle.fill").resizable().scaledToFit()
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+            }
+            .frame(width: d, height: d)
+            .clipShape(Circle())
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("作者，" + item.author.name)
+        .accessibilityIdentifier("douyin.author.avatar")
+        .overlay(alignment: .bottom) {
+            if let followBadge { followBadge.offset(y: 12) }
+        }
     }
 
     /// 长按加速后松手不进作者页。
