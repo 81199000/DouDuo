@@ -157,11 +157,19 @@ enum DYChatWebBridge {
     const classSet = () => new Set([...document.querySelectorAll('[class]')].flatMap(e => typeof e.className === 'string' ? e.className.split(/\s+/) : []));
     const before = classSet();
     if (!isOpen()) {
-      for (const c of candidates) {
-        tried++;
-        invoke(c);
-        for (let i=0; i<10 && !isOpen(); i++) await sleep(100);
-        if (isOpen() || window.__ddNativeChatID !== id) break;
+      // 先走 React 的 onClick，再补一遍真实指针事件序列（有的入口只认 mousedown/pointerup）
+      const realClick = e => {
+        const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        for (const t of ['pointerover','pointerenter','mouseover','pointerdown','mousedown','pointerup','mouseup','click'])
+          e.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, {bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,pointerType:'mouse'}));
+      };
+      outer: for (const how of ['react','real']) {
+        for (const c of candidates) {
+          tried++;
+          how === 'react' ? invoke(c) : realClick(c);
+          for (let i=0; i<10 && !isOpen(); i++) await sleep(100);
+          if (isOpen() || window.__ddNativeChatID !== id) break outer;
+        }
       }
     }
     for (let i=0; i<40 && !optionRows().length; i++) await sleep(100);
@@ -174,7 +182,13 @@ enum DYChatWebBridge {
         + (d > 0 ? [...e.children].slice(0, 6).map(c => shape(c, d - 1)).join('') : '');
       const panel = document.querySelector('[class*="conversationConversationInfo"]');
       const added = [...classSet()].filter(c => !before.has(c)).slice(0, 40).join(',');
-      return JSON.stringify({diag: 'tried=' + tried + ' open=' + isOpen() + ' added=' + added + ' header=' + shape(header, 6).slice(0, 1200)
+      const html = (header?.outerHTML || '').replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').replace(/<img[^>]*>/g, '<img/>')
+        .replace(/ (style|data-[\w-]+)="[^"]*"/g, '').slice(0, 2500);
+      const clicks = candidates.map(e => (typeof e.className === 'string' ? e.className.split(/\s+/)[0] : e.tagName) + '='
+        + String(props(e)?.onClick || '').replace(/\s+/g, ' ').slice(0, 160)).join(' || ');
+      const words = [...document.querySelectorAll('div,span')].filter(e => e.children.length === 0 && /(设置|免打扰|置顶|群聊|成员|退出)/.test(e.textContent))
+        .slice(0, 15).map(e => e.textContent.trim().slice(0, 20)).join('|');
+      return JSON.stringify({diag: 'tried=' + tried + ' open=' + isOpen() + ' added=' + added + ' words=' + words + ' clicks=' + clicks.slice(0, 900) + ' html=' + html
         + ' panel=' + shape(panel, 3).slice(0, 600)});
     }
     const map = new Map();
