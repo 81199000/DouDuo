@@ -1,17 +1,22 @@
 import SwiftUI
 
 /// 概念模式：交互沿用经典（系统 Tab、左右滑切频道、经典评论/分享面板），只换首页外壳——
-/// 互动按钮像官方抖音一样无底板、贴屏幕右缘；导航收进右下角贴底的竖向玻璃胶囊（关注 / 推荐 / 直播 / 我的 / 更多）。
+/// 右缘两根胶囊：上面是互动按钮（透明玻璃，图标同简洁模式），下面贴底是导航（浅黑玻璃，图标：关注 / 推荐 / 直播 / 我的 / 更多）。
+/// 手指按住导航胶囊：胶囊放大，指下那一格弹出放大镜 + 文字，滑动跟手，松手落在哪格就去哪格。
 enum DYConceptMetrics {
-    /// 胶囊离屏幕右缘、底缘的距离（再小会被 iPhone 圆角切掉）
+    /// 两根胶囊同宽，与简洁模式的按钮胶囊一致
+    static let width: CGFloat = DYRailCapsule.width
+    /// 离屏幕右缘、底缘（再小会被 iPhone 圆角切掉）
     static let edge: CGFloat = 6
-    static let bottom: CGFloat = 14
-    static let width: CGFloat = 52
-    static let itemHeight: CGFloat = 42
-    static let verticalPadding: CGFloat = 6
-    static var capsuleHeight: CGFloat { itemHeight * 5 + verticalPadding * 2 }
-    /// 视频页右侧按钮列的底边离屏幕底缘的距离：坐在胶囊正上方
-    static var railBottom: CGFloat { bottom + capsuleHeight + 14 }
+    static let bottom: CGFloat = 12
+    static let navItemHeight: CGFloat = 36
+    static let navPadding: CGFloat = 4
+    static let railSpacing: CGFloat = 2
+    /// 两根胶囊之间的缝
+    static let gap: CGFloat = 8
+    static var navHeight: CGFloat { navItemHeight * 5 + navPadding * 2 }
+    /// 按钮胶囊底边离屏幕底缘：坐在导航胶囊正上方
+    static var railBottom: CGFloat { bottom + navHeight + gap }
     /// 简介文字、进度条给右侧这一列让出的宽度
     static var trailingReserve: CGFloat { width + edge + 8 }
 }
@@ -34,32 +39,34 @@ struct DYConceptNavCapsule<More: View>: View {
     @ViewBuilder let more: () -> More
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
+    /// 手指按住时：(按下的格, 当前指下的格)；松手/被系统取消自动归零
+    @GestureState private var touch: Touch?
+
+    private struct Touch: Equatable { var start: Int; var current: Int }
+    private struct Entry { let id: String; let title: String; let icon: String; let selected: Bool; let action: (() -> Void)? }
+
+    private var entries: [Entry] {
+        [
+            Entry(id: "follow", title: "关注", icon: channel == .follow ? "person.2.fill" : "person.2",
+                  selected: channel == .follow, action: { onChannel(.follow) }),
+            Entry(id: "recommend", title: "推荐", icon: channel == .recommend ? "house.fill" : "house",
+                  selected: channel == .recommend, action: { onChannel(.recommend) }),
+            Entry(id: "live", title: "直播", icon: "dot.radiowaves.left.and.right",
+                  selected: channel == .live, action: { onChannel(.live) }),
+            Entry(id: "mine", title: "我的", icon: mineSelected ? "person.crop.circle.fill" : "person.crop.circle",
+                  selected: mineSelected, action: onMine),
+            // 更多是系统菜单，只能点开；滑过去松手不触发
+            Entry(id: "more", title: unread > 0 ? "更多 · \(unread > 99 ? "99+" : String(unread)) 条消息" : "更多",
+                  icon: "ellipsis", selected: false, action: nil),
+        ]
+    }
 
     var body: some View {
         Group {
             if immersive {
                 DYImmersiveExitButton(tint: theme.media.onMedia.color(for: scheme), action: onImmersive)
             } else {
-                VStack(spacing: 0) {
-                    ForEach([DYTab.follow, .recommend, .live], id: \.self) { c in
-                        Button { onChannel(c) } label: { label(c.title, selected: channel == c) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("douyin.concept.\(c)")
-                            .accessibilityValue(channel == c ? "已选择" : "")
-                    }
-                    Button(action: onMine) { label("我的", selected: mineSelected) }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("douyin.concept.mine")
-                        .accessibilityValue(mineSelected ? "已选择" : "")
-                    Menu { more() } label: { label("更多", selected: false, dot: unread > 0) }
-                        .menuStyle(.button)
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("douyin.more")
-                        .accessibilityValue(unread > 0 ? "\(unread) 条未读" : "")
-                }
-                .padding(.vertical, DYConceptMetrics.verticalPadding)
-                .frame(width: DYConceptMetrics.width)
-                .ddMediaGlassCapsule()
+                capsule
             }
         }
         .padding(.trailing, DYConceptMetrics.edge)
@@ -68,18 +75,93 @@ struct DYConceptNavCapsule<More: View>: View {
         .accessibilityIdentifier("douyin.conceptDock")
     }
 
-    private func label(_ title: String, selected: Bool, dot: Bool = false) -> some View {
-        Text(title)
-            .font(.subheadline.weight(selected ? .bold : .medium))
-            .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.62))
+    private var capsule: some View {
+        let list = entries
+        return VStack(spacing: 0) {
+            ForEach(list.indices, id: \.self) { i in cell(list[i], index: i) }
+        }
+        .padding(.vertical, DYConceptMetrics.navPadding)
+        .frame(width: DYConceptMetrics.width)
+        // 浅黑玻璃：和上面透明的按钮胶囊区分开
+        .glassEffect(.regular.tint(Color.black.opacity(0.38)), in: .capsule)
+        .environment(\.colorScheme, .dark)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .updating($touch) { v, state, _ in
+                    state = Touch(start: index(v.startLocation.y), current: index(v.location.y))
+                }
+                .onEnded { v in
+                    // 原地点按交给格子自己的按钮；滑到别的格再松手才由这里触发
+                    let from = index(v.startLocation.y), to = index(v.location.y)
+                    guard from != to, abs(v.location.x - DYConceptMetrics.width / 2) < 70 else { return }
+                    list[to].action?()
+                }
+        )
+        .overlay(alignment: .topTrailing) { lens(list) }
+        .scaleEffect(touch == nil ? 1 : 1.1, anchor: .bottomTrailing)
+        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: touch)
+        .sensoryFeedback(.selection, trigger: touch?.current)
+    }
+
+    private func index(_ y: CGFloat) -> Int {
+        min(4, max(0, Int((y - DYConceptMetrics.navPadding) / DYConceptMetrics.navItemHeight)))
+    }
+
+    @ViewBuilder
+    private func cell(_ e: Entry, index i: Int) -> some View {
+        let glyph = Image(systemName: e.icon)
+            .font(.system(size: 19, weight: e.selected ? .semibold : .regular, design: .rounded))
+            .foregroundStyle(Color.white.opacity(e.selected ? 1 : 0.62))
             .overlay(alignment: .topTrailing) {
-                if dot {
-                    Circle().fill(theme.status.danger.color(for: scheme))
-                        .frame(width: 7, height: 7)
-                        .offset(x: 6, y: -3)
+                if e.id == "more" && unread > 0 {
+                    Circle().fill(theme.status.danger.color(for: scheme)).frame(width: 7, height: 7).offset(x: 5, y: -2)
                 }
             }
-            .frame(width: DYConceptMetrics.width, height: DYConceptMetrics.itemHeight)
+            .opacity(touch?.current == i ? 0 : 1)
+            .frame(width: DYConceptMetrics.width, height: DYConceptMetrics.navItemHeight)
             .contentShape(Rectangle())
+        if let action = e.action {
+            Button(action: action) { glyph }
+                .buttonStyle(.plain)
+                .accessibilityLabel(e.title)
+                .accessibilityIdentifier("douyin.concept.\(e.id)")
+                .accessibilityValue(e.selected ? "已选择" : "")
+        } else {
+            Menu { more() } label: { glyph }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .accessibilityLabel("更多")
+                .accessibilityIdentifier("douyin.more")
+                .accessibilityValue(unread > 0 ? "\(unread) 条未读" : "")
+        }
+    }
+
+    /// 放大镜：指下那一格的图标放大显示在一颗玻璃圆里，左边跟一块文字
+    @ViewBuilder
+    private func lens(_ list: [Entry]) -> some View {
+        if let t = touch {
+            let e = list[t.current]
+            let d: CGFloat = 54
+            HStack(spacing: 6) {
+                Text(e.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .glassEffect(.regular.tint(Color.black.opacity(0.38)), in: .capsule)
+                Image(systemName: e.icon)
+                    .font(.system(size: 30, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: d, height: d)
+                    .glassEffect(.clear, in: .circle)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+            }
+            .environment(\.colorScheme, .dark)
+            .offset(x: (d - DYConceptMetrics.width) / 2 - 2,
+                    y: DYConceptMetrics.navPadding + DYConceptMetrics.navItemHeight * (CGFloat(t.current) + 0.5) - d / 2)
+            .allowsHitTesting(false)
+            .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
+            .accessibilityHidden(true)
+        }
     }
 }

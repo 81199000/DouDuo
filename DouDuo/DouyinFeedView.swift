@@ -5423,43 +5423,25 @@ struct DYClassicVideoPage: View {
         .accessibilityIdentifier("douyin.video.actions")
     }
 
-    /// 概念模式按钮列：同官方抖音——无底板、实心白图标、数字在下，靠阴影压在视频上。
+    /// 概念模式按钮列：玻璃胶囊（与下方导航胶囊区分：这根是透明玻璃），图标尺寸同简洁模式，行距收紧。
     private func conceptRail(_ fg: Color) -> some View {
-        VStack(spacing: theme.media.actionItemSpacing + 6) {
+        VStack(spacing: DYConceptMetrics.railSpacing) {
             authorButton
-            conceptItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
-                        tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", onLike)
-            conceptItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", onComments)
-            conceptItem("star.fill", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
-                        tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", "收藏", onCollect)
-            conceptItem("arrowshape.turn.up.right.fill", DYFormat.count(item.stats.share), tint: fg, "douyin.share", "分享") { showShare = true }
+            railItem(liked ? "heart.fill" : "heart", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
+                     tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", onLike)
+            railItem("ellipsis.bubble", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", onComments)
+            railItem(collected ? "star.fill" : "star", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
+                     tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", onCollect)
+            railItem("arrowshape.turn.up.right", DYFormat.count(item.stats.share), tint: fg, "douyin.share") { showShare = true }
         }
         .foregroundStyle(fg)
-        .themeShadow(.mediaLabel)
+        .padding(.vertical, 6)
         .frame(width: DYConceptMetrics.width)
+        .ddMediaGlassCapsule()
+        .themeShadow(.mediaLabel)
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.video.actions")
-    }
-
-    private func conceptItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ name: String,
-                             _ act: @escaping () -> Void) -> some View {
-        Button(action: { if !boost.blocksTap { act() } }) {
-            VStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.system(size: theme.media.actionGlyphSize * 1.2, weight: .regular, design: .rounded))
-                    .foregroundStyle(tint)
-                    .frame(width: 40, height: 38)
-                Text(text).font(.caption.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(theme.media.onMedia.color(for: scheme))
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .frame(width: DYConceptMetrics.width)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name + "，" + text)
-        .accessibilityIdentifier(id)
     }
 
     /// 长按加速后松手不进作者页。
