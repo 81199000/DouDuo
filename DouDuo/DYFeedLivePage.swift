@@ -55,6 +55,10 @@ struct DYFeedLivePage: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dyRootRailTab) private var rootRailTab
+    @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
+    /// 概念简洁：转发键位置（全局坐标）和对话框开关
+    @State private var shareAnchor: CGRect = .zero
+    @State private var shareOpen = false
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     @AppStorage(DYVideoFit.preferenceKey) private var fillWidth = true
@@ -205,6 +209,8 @@ struct DYFeedLivePage: View {
             if let c = await DYLiveEnterClient.stats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers; liveTotal = c.total }
             else if isCurrent, DYLiveEnterClient.isEnded(webRid: live.webRid) { markEnded() }
         }
+        .modifier(DYConceptLiveShareOverlay(open: $shareOpen, isCurrent: isCurrent, anchor: shareAnchor,
+                                            url: room.webURL, text: shareText))
         .accessibilityIdentifier("douyin.feed.live")
     }
 
@@ -214,7 +220,23 @@ struct DYFeedLivePage: View {
         if menuImmersive {
             return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(immersiveColumn))]
         }
+        if chromeModeRaw == DDChromeMode.conceptRail.rawValue {
+            return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(conceptActions))]
+        }
         return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(railActions))]
+    }
+
+    /// 概念简洁：和视频页同一套按钮列（玻璃胶囊、实心图标），第四格就是转发，位置和视频的转发键一致；不放「更多」
+    private var conceptActions: some View {
+        DYConceptLiveColumn(likes: liveLikes.map(DYFormat.count) ?? "", viewers: liveViewers ?? live.viewers,
+                            total: liveTotal ?? "", tint: fg, enter: enter, share: {
+            DYLiveModel.log("DDFORWARD live share tap open=\(shareOpen)")
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { shareOpen.toggle() }
+        }, anchor: { shareAnchor = $0 })
+    }
+
+    private var shareText: String {
+        live.title.isEmpty ? "\(live.owner) 正在直播" : "\(live.owner) 正在直播：\(live.title)"
     }
 
     /// 沉浸时的按钮列：照视频页按钮列的结构（同样的按钮个数和间距）占位但不显示，
@@ -517,4 +539,58 @@ final class DYFeedLivePlayerHolder: ObservableObject {
         return p
     }
     func detach() { current = nil }
+}
+
+
+/// 概念简洁：推荐流直播的按钮列。和视频页 conceptColumn 同一套按钮（图标大小、行距、玻璃胶囊都一样），
+/// 本场点赞 / 在看 / 看过 / 转发，转发在第四格，和视频的转发键同一位置；不放「更多」
+// 人数 / 看过两个图标比心形宽（SF Symbols 同字号实测：心 122、两个人 159、眼睛 153），按心形宽度等比收
+struct DYConceptLiveColumn: View {
+    let likes: String
+    let viewers: String
+    let total: String
+    let tint: Color
+    let enter: () -> Void
+    let share: () -> Void
+    let anchor: (CGRect) -> Void
+    @Environment(\.dyConceptRailLayout) private var l
+    var body: some View {
+        VStack(spacing: l.spacing) {
+            DYConceptRailButton(icon: "heart.fill", text: likes, tint: tint, id: "douyin.like", name: "本场点赞",
+                                scale: l.glyph, number: l.number, action: enter)
+            DYConceptRailButton(icon: "person.2.fill", text: viewers, tint: tint, id: "douyin.comments", name: "在看人数",
+                                scale: l.glyph, number: l.number, iconScale: 122.0 / 159.0, action: enter)
+            DYConceptRailButton(icon: "eye.fill", text: total, tint: tint, id: "douyin.collect", name: "本场看过",
+                                scale: l.glyph, number: l.number, iconScale: 122.0 / 153.0, action: enter)
+            DYConceptRailButton(icon: "arrowshape.turn.up.right.fill", text: "转发", tint: tint, id: "douyin.feed.live.share",
+                                name: "转发直播间", scale: l.glyph, number: l.number, action: share)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor($0) }
+        }
+        .padding(.vertical, DYConceptRailLayout.verticalPadding)
+        .frame(width: DYConceptMetrics.width)
+        .ddMediaGlassCapsule()
+        .frame(width: DYRailCapsule.columnWidth)
+        .themeShadow(.mediaLabel)
+    }
+}
+
+/// 概念简洁直播的转发对话框叠层（拆出来：body 太长时编译器推不动类型）
+private struct DYConceptLiveShareOverlay: ViewModifier {
+    @Binding var open: Bool
+    let isCurrent: Bool
+    let anchor: CGRect
+    let url: URL
+    let text: String
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if open, isCurrent {
+                    DYConceptShareBubble(anchor: anchor, title: "分享直播间", url: url, text: text) {
+                        withAnimation(.easeOut(duration: 0.2)) { open = false }
+                    }
+                    .transition(.scale(scale: 0.1, anchor: .trailing).combined(with: .opacity))
+                }
+            }
+            .onChange(of: isCurrent) { _, c in if !c { open = false } }
+    }
 }

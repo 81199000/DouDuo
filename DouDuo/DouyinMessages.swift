@@ -693,6 +693,8 @@ struct DYMessagesScreen: View {
     var mineContent: AnyView? = nil
     /// 打开时先显示哪一页：点「我的」进来就是「我的」，点「信息」进来就是信息
     var startsOnMine = false
+    /// 概念简洁：右下角换成首页那根导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），参数 = 当前是否在「我的」、切信息/我的
+    var conceptNav: ((Bool, @escaping (Bool) -> Void) -> AnyView)? = nil
     @State private var showingMine = false
     /// 「我的」第一次切过去后就常驻（隐藏而不销毁），之后信息 ⇄ 我的来回切不再重建、不重拉资料和作品
     @State private var mineMounted = false
@@ -764,7 +766,7 @@ struct DYMessagesScreen: View {
     @State private var shareOpenFailed = false
     @State private var shareOpenAttempt = 0
     @State private var handledShareRequest = ""
-    private var keepsSharedChatDock: Bool { openedFromShare && chromeModeRaw == DDChromeMode.duoClassic.rawValue }
+    private var keepsSharedChatDock: Bool { openedFromShare && DDChromeMode.isClassic(chromeModeRaw) }
     private var compactSidebar: Bool { sidebarVisible && sidebarWidth < 250 }
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
@@ -853,7 +855,7 @@ struct DYMessagesScreen: View {
                                 .visibilityPriority(.high)
                         }
                         if #unavailable(iOS 27.1) {
-                            if !navigation.hasDetail && (chromeModeRaw != DDChromeMode.duoClassic.rawValue || onClose != nil) {
+                            if !navigation.hasDetail && (!DDChromeMode.isClassic(chromeModeRaw) || onClose != nil) {
                                 ToolbarItem(placement: .cancellationAction) { rootBackButton }
                             }
                             if navigation.hasDetail {
@@ -1210,10 +1212,115 @@ struct DYMessagesScreen: View {
 
     private static let railWidth: CGFloat = 54
 
-    private var messageRail: some View {
+    @ViewBuilder private var messageRail: some View {
+        if conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue {
+            conceptMessageRail
+        } else {
+            classicMessageRail
+        }
+    }
+
+    /// 概念简洁：上面一根分类胶囊（跟视频页互动胶囊同尺寸、同位置：列中心对齐屏幕中心），下面是首页导航胶囊。
+    /// 信息首页不要返回（点导航胶囊的推荐就回去）；进了聊天 / 分类详情才在分类胶囊上面放一颗返回，退回信息列表
+    private var conceptMessageRail: some View {
+        GeometryReader { screen in
+            let h = screen.size.height
+            let l = DYConceptRailLayout.forScreen(height: h, avatar: false)
+            let rows = showingMine ? 1 : (navigation.isChat ? 5 : 4)
+            let railHeight = DYConceptRailLayout.verticalPadding * 2 + l.rowHeight * CGFloat(rows) + l.spacing * CGFloat(rows - 1)
+            ZStack(alignment: .bottomTrailing) {
+                VStack(spacing: theme.media.actionGroupSpacing) {
+                    if !showingMine && navigation.hasDetail {
+                        Button { backFromMessage() } label: {
+                            Image(systemName: "chevron.backward")
+                                .font(.title2.weight(.medium))
+                                .foregroundStyle(Color.primary)
+                                .frame(width: DYConceptMetrics.width, height: DYConceptMetrics.width)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .disabled(openingChat != nil)
+                        .accessibilityLabel("返回")
+                        .accessibilityIdentifier("douyin.messages.back")
+                    }
+                    VStack(spacing: l.spacing) {
+                        if showingMine {
+                            conceptRailItem("person.2.circle", "账号", false, 0, id: "douyin.mine.accounts", l) {
+                                NotificationCenter.default.post(name: .dyOpenAccounts, object: nil)
+                            }
+                        } else {
+                            conceptCategory(.interactive, "heart", "互动",
+                                            (counts[DYNoticeGroup.comment.rawValue] ?? 0) + (counts[DYNoticeGroup.digg.rawValue] ?? 0), l)
+                            conceptCategory(.fans, "person", "粉丝", counts[DYNoticeGroup.fans.rawValue] ?? 0, l)
+                            conceptCategory(.system, "bell", "系统", counts[DYNoticeGroup.system.rawValue] ?? 0, l)
+                            conceptCategory(.stranger, "person.crop.circle.badge.questionmark", "陌生人", strangerBadge, l)
+                            if navigation.isChat {
+                                conceptRailItem("ellipsis", "更多", showChatOptions, 0, id: "douyin.messages.more", l) { showChatOptions = true }
+                                    .popover(isPresented: $showChatOptions) {
+                                        if let web = chatModel.web, let id = navigation.chatID {
+                                            DYChatOptionsPopover(web: web, conversationID: id) { Task { await readConversations() } }
+                                                .presentationCompactAdaptation(.popover)
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                    .padding(.vertical, DYConceptRailLayout.verticalPadding)
+                    .frame(width: DYConceptMetrics.width)
+                    .ddMediaGlassCapsule()
+                    .frame(width: DYRailCapsule.columnWidth)
+                }
+                .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
+                .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: railHeight))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .themeShadow(.mediaLabel)
+                if keyboardFrame == nil, let conceptNav {
+                    conceptNav(showingMine) { mine in
+                        withAnimation(.easeOut(duration: 0.18)) { showingMine = mine }
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.messages.rail")
+    }
+
+    private func conceptCategory(_ route: DYMsgRoute, _ icon: String, _ title: String, _ badge: Int, _ l: DYConceptRailLayout) -> some View {
+        conceptRailItem(icon, title, navigation.category == route, badge, id: "douyin.messages.rail.\(route)", l) {
+            selectCategory(route)
+        }
+    }
+
+    /// 和视频页 DYConceptRailButton 同一套：实心图标、跟屏高缩放；选中用主题强调色，未读数角标
+    private func conceptRailItem(_ icon: String, _ title: String, _ selected: Bool, _ badge: Int, id: String,
+                                 _ l: DYConceptRailLayout, action: @escaping () -> Void) -> some View {
+        let tint = selected ? theme.accent.color(for: scheme) : theme.media.onMedia.color(for: scheme)
+        return Button(action: action) {
+            DYConceptRailLabel(icon: icon.hasSuffix(".fill") || icon == "ellipsis" ? icon : icon + ".fill", text: title, tint: tint,
+                               scale: l.glyph, number: l.number)
+                .overlay(alignment: .topTrailing) {
+                    if badge > 0 {
+                        Text(badge > 99 ? "99+" : String(badge))
+                            .font(.system(size: 9, weight: .bold)).monospacedDigit()
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4).padding(.vertical, 1.5)
+                            .background(theme.status.danger.color(for: scheme), in: .capsule)
+                            .offset(x: -2, y: -2)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(badge > 0 ? "\(badge) 条未读" : "")
+        .accessibilityIdentifier(id)
+    }
+
+    private var classicMessageRail: some View {
         VStack(spacing: theme.media.actionGroupSpacing) {
             // 返回：单独一颗圆（跟视频页从搜索进入时的返回圆钮一致）
-            if (!showingMine && navigation.hasDetail) || chromeModeRaw != DDChromeMode.duoClassic.rawValue || onClose != nil {
+            if (!showingMine && navigation.hasDetail) || !DDChromeMode.isClassic(chromeModeRaw) || onClose != nil {
                 Button {
                     // 信息、我的是并列两页：返回只退当前页里的上一层，到顶就关掉整页回视频（不再「我的 → 返回 → 信息」）
                     if !showingMine && navigation.hasDetail { backFromMessage() }
@@ -1258,7 +1365,7 @@ struct DYMessagesScreen: View {
                 .frame(width: Self.railWidth, height: 48 * 4 + theme.media.actionItemSpacing * 3 + 16)
             }
             // 我的：直接进「我的」
-            if mineContent != nil || (onMine != nil && chromeModeRaw != DDChromeMode.duoClassic.rawValue) {
+            if mineContent != nil || (onMine != nil && !DDChromeMode.isClassic(chromeModeRaw)) {
                 VStack(spacing: theme.media.actionItemSpacing) {
                     railButton(icon: "bubble.left.and.bubble.right", title: "信息", selected: !showingMine, badge: 0,
                                dot: showingMine && unreadTotal > 0,
@@ -2195,7 +2302,7 @@ struct DYMessagesScreen: View {
         .buttonStyle(.plain)
     }
 
-    private var isClassicChrome: Bool { chromeModeRaw == DDChromeMode.duoClassic.rawValue }
+    private var isClassicChrome: Bool { DDChromeMode.isClassic(chromeModeRaw) }
 
     /// 经典模式：系统竖栏里的分类胶囊（图标+文字，同视频页玻璃胶囊），聊天时多一个「更多」
     private var classicCategoryCapsule: some View {
@@ -3647,12 +3754,18 @@ struct DYEdgeSwipeBack: ViewModifier {
 struct DYForwardScreen: View {
     @AppStorage(DDChromeMode.key) private var mode = DDChromeMode.classic.rawValue
     private var usesClassicLayout: Bool {
-        if #available(iOS 27.1, *) { return mode == DDChromeMode.duoClassic.rawValue }
+        if #available(iOS 27.1, *) { return DDChromeMode.isClassic(mode) }
         return false
     }
     let item: DYAweme
     var fromOfflineLibrary = false
     var onlineActionsAllowed = true
+    /// 概念简洁：分享键在屏幕上的位置（全局坐标）。有值时转发做成从分享键弹出的漫画对话框
+    var bubbleAnchor: CGRect? = nil
+    /// 对话框形态的关闭（不带系统转场，由对话框自己缩回去）
+    var onBubbleClose: (() -> Void)? = nil
+    @State private var bubbleShown = false
+    @State private var bubbleHeight: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
@@ -3678,7 +3791,7 @@ struct DYForwardScreen: View {
         var result: [DYForwardPanelAction] = []
         if !onlineActionsAllowed {
             result.append(.init(id: "copy", title: "复制链接", symbol: "link"))
-            if usesClassicLayout {
+            if usesClassicLayout || bubbleAnchor != nil {
                 result.append(.init(id: "download", title: saving ? "保存中…" : "下载", symbol: "arrow.down.to.line"))
             }
             result.append(.init(id: "other", title: "其他分享", symbol: "square.and.arrow.up"))
@@ -3686,7 +3799,7 @@ struct DYForwardScreen: View {
         }
         result.append(.init(id: "copy", title: "复制链接", symbol: "link"))
         if DouyinBridge.primary != nil { result.append(.init(id: "shortlink", title: shortLinking ? "生成中…" : "复制短链", symbol: "link.badge.plus")) }
-        if usesClassicLayout { result.append(.init(id: "download", title: saving ? "保存中…" : "下载", symbol: "arrow.down.to.line")) }
+        if usesClassicLayout || bubbleAnchor != nil { result.append(.init(id: "download", title: saving ? "保存中…" : "下载", symbol: "arrow.down.to.line")) }
         result.append(.init(id: "other", title: "其他分享", symbol: "square.and.arrow.up"))
         if model.loginRequired { result.append(.init(id: "login", title: "登录抖音", symbol: "person.crop.circle")) }
         else if !model.loading && model.contacts.isEmpty { result.append(.init(id: "retry", title: "重新加载", symbol: "arrow.clockwise")) }
@@ -3703,7 +3816,7 @@ struct DYForwardScreen: View {
                                  : (saveMessage ?? (copiedLink ? "链接已复制" : "联网后可私信分享")),
                              actions: actions,
                              onContact: selectRecipient,
-                             onAction: perform, onClose: { dismiss() },
+                             onAction: perform, onClose: { close() },
                              selectedID: nil, composer: nil, onMore: nil,
                              contactOverride: webPicker ? pickerRow(avatar: 54) : nil)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -3712,11 +3825,11 @@ struct DYForwardScreen: View {
         GeometryReader { geo in
             ZStack {
                 theme.media.strongScrim.color(for: scheme).opacity(0.24).ignoresSafeArea()
-                    .onTapGesture { dismiss() }
+                    .onTapGesture { close() }
                 DYNativeForwardPanel(contacts: accountPrepared ? model.contacts : [], loading: !accountPrepared || model.loading || model.sending,
                                      status: accountPrepared ? (model.sendIssue ?? (selected != nil && !model.sending ? "" : model.message)) : "正在恢复朋友缓存…", actions: accountPrepared ? actions : [],
                                      onContact: selectRecipient,
-                                     onAction: perform, onClose: { dismiss() },
+                                     onAction: perform, onClose: { close() },
                                      selectedID: nil, composer: nil, onMore: nil,
                                      contactOverride: webPicker ? pickerRow(avatar: 60) : nil)
                     .frame(width: max(0, min(560, geo.size.width - 32)))
@@ -3724,9 +3837,73 @@ struct DYForwardScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+    /// 概念简洁：转发做成和「更多」一样的玻璃漫画对话框——从分享键左边「咚」地弹出来，尖角指着分享键；点外面收起
+    private func bubblePanel(_ anchor: CGRect) -> some View {
+        GeometryReader { geo in
+            let g = geo.frame(in: .global)
+            let a = anchor.offsetBy(dx: -g.minX, dy: -g.minY)
+            let tail = DYConceptMetrics.bubbleTail
+            let width = min(440, max(260, a.minX - 6))
+            let h = bubbleHeight
+            // 整个对话框按 0.9 显示（排版照原尺寸，以尖角为中心等比缩，里面的网页朋友行也跟着缩，点按坐标不乱）
+            let k = DYConceptMetrics.forwardBubbleScale
+            // 尖角对着分享键；对话框放不下时整体往上/下挪，尖角在框边上滑（DYSpeechBubble 自己夹住）。按缩后的高度算
+            let visualBottom = min(geo.size.height - 8, max(a.midY + DYConceptMetrics.bubbleTailBottom, h * k + 8))
+            let tailBottom = (visualBottom - a.midY) / k
+            let bottom = a.midY + tailBottom
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(bubbleShown ? 0.18 : 0)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { DYLiveModel.log("DDFORWARD bubble close src=outside"); close() }
+                    .accessibilityHidden(true)
+                // 分享键原位：对话框盖住了下面的分享键，再点一下这里就是「再点分享键收回」
+                Color.clear
+                    .frame(width: max(44, a.width), height: max(44, a.height))
+                    .contentShape(Rectangle())
+                    .onTapGesture { DYLiveModel.log("DDFORWARD bubble close src=share"); close() }
+                    .position(x: a.midX, y: a.midY)
+                    .accessibilityLabel("收起转发")
+                    .accessibilityAddTraits(.isButton)
+                DYNativeForwardPanel(contacts: accountPrepared && onlineActionsAllowed ? model.contacts : [],
+                                     loading: onlineActionsAllowed && (!accountPrepared || model.loading || model.sending),
+                                     status: onlineActionsAllowed
+                                         ? (accountPrepared ? (model.sendIssue ?? (selected != nil && !model.sending ? "" : saveMessage ?? model.message)) : "正在恢复朋友缓存…")
+                                         : (saveMessage ?? "联网后可私信分享"),
+                                     actions: actions,
+                                     onContact: selectRecipient,
+                                     onAction: perform, onClose: { close() },
+                                     selectedID: nil, composer: nil, onMore: nil,
+                                     contactOverride: webPicker ? pickerRow(avatar: 60) : nil,
+                                     bare: true)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, tail)
+                    .frame(width: width)
+                    .background {
+                        GeometryReader { p in Color.clear.preference(key: DYForwardBubbleHeightKey.self, value: p.size.height) }
+                    }
+                    .glassEffect(.regular.tint(Color.black.opacity(0.6)),
+                                 in: DYSpeechBubble(radius: 26, tail: tail, tailBottom: tailBottom))
+                    // 弹出：从分享键那里过冲回弹；收回：快速缩回分享键
+                    .scaleEffect((bubbleShown ? 1 : 0.1) * k, anchor: UnitPoint(x: 1, y: h > 0 ? min(1, max(0, 1 - tailBottom / h)) : 1))
+                    .opacity(bubbleShown ? 1 : 0)
+                    .position(x: a.minX - 4 - width / 2, y: bottom - h / 2)
+                    .accessibilityIdentifier("douyin.forward.bubble")
+            }
+            .onPreferenceChange(DYForwardBubbleHeightKey.self) { bubbleHeight = $0 }
+        }
+        .onAppear { withAnimation(.spring(response: 0.34, dampingFraction: 0.55)) { bubbleShown = true } }
+        .sensoryFeedback(.impact(weight: .medium, intensity: 0.8), trigger: bubbleShown) { _, open in open }
+    }
+    private func close() {
+        guard let onBubbleClose else { dismiss(); return }
+        withAnimation(.easeIn(duration: 0.16)) { bubbleShown = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.17) { onBubbleClose() }
+    }
     var body: some View {
         Group {
-            if usesClassicLayout { classicPanel } else { upstreamPanel }
+            if let bubbleAnchor { bubblePanel(bubbleAnchor) }
+            else if usesClassicLayout { classicPanel } else { upstreamPanel }
         }
         .task(id: copiedLink) {
             guard copiedLink else { return }
@@ -3802,20 +3979,24 @@ struct DYForwardScreen: View {
         .task(id: onlineActionsAllowed) { if onlineActionsAllowed { await restorePeople() } }
         .onAppear {
             panelVisible = true
+            model.presented = true
+            model.resetRevive()
             model.pickStatus = ""
             let work = item.webURL.lastPathComponent
             model.onPickSent = { [model] contact in
                 guard let receipt = DYForwardReceipt(state: "sent", source: "callback", contact: contact,
                                                      workID: work, accountScope: model.accountScope) else { return }
                 shareCompleted?(receipt)
-                if panelVisible { dismiss() }
+                if panelVisible { close() }
             }
-            if !usesClassicLayout && !fromOfflineLibrary { DDPlayback.shared.pauseAll(reason: .cover) }
+            // 对话框形态和「更多」一样不打断播放
+            if !usesClassicLayout && bubbleAnchor == nil && !fromOfflineLibrary { DDPlayback.shared.pauseAll(reason: .cover) }
         }
         .onDisappear {
             panelVisible = false
+            model.presented = false
             if onlineActionsAllowed { model.cancelPreparation() }
-            if !usesClassicLayout && !fromOfflineLibrary { DDPlayback.shared.releaseCover() }
+            if !usesClassicLayout && bubbleAnchor == nil && !fromOfflineLibrary { DDPlayback.shared.releaseCover() }
         }
     }
     private var webPicker: Bool { onlineActionsAllowed && (!model.layoutFixture || DYForwardWebModel.pickerFixture) }
@@ -3907,7 +4088,7 @@ struct DYForwardScreen: View {
                 if let receipt = await model.send(to: selected, itemURL: item.webURL, note: shareNote) {
                     shareCompleted?(receipt)
                     shareNote = ""
-                    if panelVisible { dismiss() }
+                    if panelVisible { close() }
                 }
             }
         })
@@ -3928,7 +4109,10 @@ struct DYForwardScreen: View {
         guard !onlineActionsAllowed || !model.sending else { return }
         switch action {
         case "private", "groups": groupsOnly = action == "groups"; query = ""; showContacts = true
-        case "copy": DYCopyVideoLink.copy(item); saveMessage = nil; copiedLink = true; if !usesClassicLayout { model.message = "链接已复制" }
+        case "copy":
+            DYCopyVideoLink.copy(item); saveMessage = nil; copiedLink = true
+            if !usesClassicLayout { model.message = "链接已复制" }
+            DYActionHUD.show("链接已复制", icon: "link")
         case "shortlink":
             // 抖音短链（v.douyin.com/xxx/）：接口要页面签名，走主签名页；生成失败就退回长链接
             guard !shortLinking, let bridge = DouyinBridge.primary else { return }
@@ -3939,9 +4123,11 @@ struct DYForwardScreen: View {
                     UIPasteboard.general.string = DYShareLink.shareText(for: item).replacingOccurrences(of: item.webURL.absoluteString, with: s)
                     saveMessage = nil; copiedLink = true
                     if !usesClassicLayout { model.message = "短链已复制" }
+                    DYActionHUD.show("短链已复制", icon: "link")
                 } else {
                     saveMessage = "短链生成失败，已改为复制长链接"
                     DYCopyVideoLink.copy(item)
+                    DYActionHUD.show("已复制长链接", icon: "link")
                 }
             }
         case "download":
@@ -3954,7 +4140,11 @@ struct DYForwardScreen: View {
                     try await DYSaver.save(item, fromOfflineLibrary: fromOfflineLibrary)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     saveMessage = item.images.isEmpty ? "视频已保存到相册" : "图集已保存到相册"
-                } catch { saveMessage = "保存失败：\(error.localizedDescription)" }
+                    DYActionHUD.show(saveMessage ?? "已保存", icon: "arrow.down.circle.fill", haptic: false)
+                } catch {
+                    saveMessage = "保存失败：\(error.localizedDescription)"
+                    DYActionHUD.show("保存失败", icon: "exclamationmark.circle.fill")
+                }
             }
         case "other": showOtherApps = true
         case "login": showLogin = true
@@ -4043,6 +4233,78 @@ struct DYForwardOfficialScreen: View {
     private var navigationGeneration = UUID()
     private var lastRemoteRefresh: Date?
     private var opening: Task<Void, Never>?
+    /// 转发面板正开着：后台预热不许换页（会把正在用的朋友列表换掉）
+    var presented = false
+    private var preloadTask: Task<Void, Never>?
+    /// 预热时网页挂在这里（主窗口里一个看不见的 1×1 小格子）：不在窗口里的 WKWebView 脚本会被限速
+    private static let preloadHolder: UIView = {
+        let v = UIView(frame: CGRect(x: -4, y: -4, width: 1, height: 1))
+        v.isUserInteractionEnabled = false
+        v.clipsToBounds = true
+        v.alpha = 0.01
+        return v
+    }()
+
+    /// 后台预热：当前视频停稳 3 秒后，把这条视频的官网分享页和朋友名单提前准备好——点转发时朋友直接就在。
+    /// 只预热共享的 cachedNative；转发面板开着、正在发送、没登录、App 不在前台时都不动。
+    func preload(_ url: URL) {
+        preloadTask?.cancel()
+        guard nativeOnly, !layoutFixture, !Self.pickerFixture else { return }
+        preloadID = url.lastPathComponent
+        DYLiveModel.log("DDFORWARD preload queue work=\(url.lastPathComponent.suffix(6))")
+        preloadTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, !Task.isCancelled else { return }
+            guard !self.presented, !self.sending, UIApplication.shared.applicationState == .active else {
+                DYLiveModel.log("DDFORWARD preload skip presented=\(self.presented) sending=\(self.sending) state=\(UIApplication.shared.applicationState.rawValue)")
+                return
+            }
+            let cache = DYMessageCache.shared
+            await cache.prepare()
+            guard !Task.isCancelled, !self.presented, !self.sending, cache.hasSession, !cache.accountScope.isEmpty else {
+                DYLiveModel.log("DDFORWARD preload skip session=\(cache.hasSession) scope=\(!cache.accountScope.isEmpty)")
+                return
+            }
+            let t0 = Date()
+            if self.accountScope != cache.accountScope {
+                // 第一次（或换了账号）：恢复朋友缓存 + 原生会话列表
+                self.restorePeople(scope: cache.accountScope)
+            }
+            let id = url.lastPathComponent
+            let web = self.retainedWeb ?? DYForwardWebContainer.makeWeb(model: self)
+            if self.retainedWeb == nil { self.retainedWeb = web }
+            self.web = web
+            web.navigationDelegate = self; web.uiDelegate = self
+            if web.window == nil { Self.park(web) }
+            guard web.url?.lastPathComponent != id, self.expectedID != id || web.url == nil else {
+                DYLiveModel.log("DDFORWARD preload hit work=\(id.suffix(6)) contacts=\(self.contacts.count) ready=\(self.readyForSend)")
+                return
+            }
+            self.expectedID = id
+            web.load(URLRequest(url: url))
+            DYLiveModel.log("DDFORWARD preload work=\(id.suffix(6)) contacts=\(self.contacts.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+        }
+    }
+    /// 划走了：这条还没开始预热就别预热了
+    /// 只取消这条视频自己排的预热：划走时旧页「失焦」可能晚于新页「聚焦」到达，不能把新页刚排的取消掉
+    func cancelPreload(_ url: URL) {
+        guard preloadID == url.lastPathComponent else { return }
+        preloadTask?.cancel(); preloadTask = nil; preloadID = ""
+    }
+    private var preloadID = ""
+    /// 把网页挂回主窗口里看不见的小格子（预热和面板关闭后共用）
+    static func park(_ web: WKWebView) {
+        guard web.superview == nil || web.window == nil, let window = keyWindow() else { return }
+        if preloadHolder.superview !== window { window.addSubview(preloadHolder) }
+        web.removeFromSuperview()
+        web.frame = CGRect(x: 0, y: 0, width: max(320, window.bounds.width), height: 640)
+        preloadHolder.addSubview(web)
+    }
+    private static func keyWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
+    }
     init(nativeOnly: Bool = false) {
         self.nativeOnly = nativeOnly
         #if DEBUG && targetEnvironment(simulator)
@@ -4249,7 +4511,53 @@ struct DYForwardOfficialScreen: View {
         false
         #endif
     }
+    private var pickSearching = false
+    private var reviving: Task<Void, Never>?
+    private var reviveCount = 0
+    func resetRevive() { reviveCount = 0 }
+    /// 网页分享浮层「外壳还在、朋友被清空」时用：先让浮层收起再重新悬停叫出来，等朋友真的回来再排版。
+    /// 每次打开最多 5 次，避免官网一直不给时空转
+    static let reviveJS = #"""
+    (() => {
+      const entry = document.querySelector('[data-e2e="video-share-icon-container"]') || document.querySelector('[data-e2e="video-player-share"]');
+      const panel = document.querySelector('[data-e2e="video-share-container"]');
+      if (panel && panel.querySelector('[data-userid]')) return 'rows';
+      if (!entry) return 'no-entry';
+      for (let node = entry, depth = 0; node && depth < 5; node = node.parentElement, depth++) {
+        const key = Object.keys(node).find(k => k.startsWith('__reactProps'));
+        const props = key && node[key];
+        if (!props || typeof props.onMouseEnter !== 'function') continue;
+        const ev = {currentTarget: node, target: entry, relatedTarget: document.body, preventDefault(){}, stopPropagation(){}};
+        if (typeof props.onMouseLeave === 'function') props.onMouseLeave(ev);
+        setTimeout(() => props.onMouseEnter(ev), 60);
+        return 'rehover';
+      }
+      return 'no-hover';
+    })()
+    """#
+    private func revivePicker() {
+        guard reviving == nil, reviveCount < 5, let web, !fullPage else { return }
+        reviveCount += 1
+        let work = expectedID, attempt = reviveCount
+        reviving = Task { [weak self, weak web] in
+            defer { self?.reviving = nil }
+            for round in 0..<24 {
+                guard let self, let web, !Task.isCancelled, self.presented, self.expectedID == work else { return }
+                let state = (try? await web.evaluateJavaScript(Self.reviveJS) as? String) ?? "nil"
+                if state == "rows" {
+                    DYLiveModel.log("DDPICK revive ok attempt=\(attempt) round=\(round)")
+                    self.applyPicker()
+                    return
+                }
+                if round == 0 || state != "rehover" { DYLiveModel.log("DDPICK revive attempt=\(attempt) round=\(round) state=\(state)") }
+                // 悬停后给官网一点时间把朋友填回来，再看
+                try? await Task.sleep(for: .milliseconds(round % 4 == 0 ? 600 : 250))
+            }
+            DYLiveModel.log("DDPICK revive fail attempt=\(attempt)")
+        }
+    }
     func searchPicker(_ q: String) {
+        pickSearching = !q.isEmpty
         guard let web else { return }
         Task {
             let ok = (try? await web.callAsyncJavaScript("return window.__ddPicker ? window.__ddPicker.search(q) : false;",
@@ -4288,6 +4596,9 @@ struct DYForwardOfficialScreen: View {
             let n = Int(e.text ?? "") ?? -1
             if n != pickerCount { DYLiveModel.log("DDPICK count=\(n) total=\(e.total ?? "-")") }
             pickerCount = n
+            // 网页的分享浮层是「悬停」弹出来的，复用同一个网页再开时过几秒会被官网自己收掉（容器还在、朋友全没了）。
+            // 面板开着、没在搜索时看到这种「空了」就重新悬停一次把朋友叫回来
+            if n == 0, e.total == nil, presented, pickerReady, !pickSearching { revivePicker() }
         case "tap":
             let uid = e.uid ?? "", name = e.name ?? ""
             DYLiveModel.log("DDPICK tap trusted=\(e.trusted ?? false) kind=\(contacts.first { $0.id.hasSuffix("|" + uid) }?.kind ?? 0)")
@@ -4407,6 +4718,12 @@ struct DYForwardOfficialScreen: View {
                     lastState = state
                 }
                 if state != "ready", state != "login", round % 3 == 2, await self.onCaptchaPage() {
+                    guard self.presented else {
+                        // 后台预热撞上安全验证：不弹验证页打扰，等用户真点开转发时再走验证
+                        self.readyForSend = false; self.loading = false; self.expectedID = ""
+                        DYLiveModel.log("DDFORWARD preload captcha-defer")
+                        return
+                    }
                     await self.passCaptcha(generation: generation, account: account, work: work)
                     return
                 }
@@ -4872,7 +5189,7 @@ private final class DYForwardPickProxy: NSObject, WKScriptMessageHandler {
     }
 }
 
-private struct DYForwardWebContainer: UIViewRepresentable {
+struct DYForwardWebContainer: UIViewRepresentable {
     @ObservedObject var model: DYForwardWebModel
     let url: URL
     func makeUIView(context: Context) -> WKWebView {
@@ -4889,6 +5206,22 @@ private struct DYForwardWebContainer: UIViewRepresentable {
             }
             return existing
         }
+        let web = Self.makeWeb(model: model)
+        model.expectedID = url.lastPathComponent
+        #if DEBUG && targetEnvironment(simulator)
+        if DYForwardWebModel.pickerFixture, let path = Bundle.main.path(forResource: "dd-picker-fixture", ofType: "html") ?? ProcessInfo.processInfo.environment["DOUDUO_PICKER_FIXTURE_FILE"],
+           let html = try? String(contentsOfFile: path, encoding: .utf8) {
+            web.loadHTMLString(html, baseURL: url)
+            model.retainedWeb = web
+            return web
+        }
+        #endif
+        web.load(URLRequest(url: url))
+        model.retainedWeb = web
+        return web
+    }
+    /// 建一个转发用的只读官网 WKWebView（面板和后台预热共用同一套脚本）
+    static func makeWeb(model: DYForwardWebModel) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
@@ -4920,21 +5253,14 @@ private struct DYForwardWebContainer: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.customUserAgent = DouyinWeb.userAgent
         web.navigationDelegate = model; web.uiDelegate = model; model.web = web
-        model.expectedID = url.lastPathComponent
         #if DEBUG
         web.isInspectable = true
         #endif
-        #if DEBUG && targetEnvironment(simulator)
-        if DYForwardWebModel.pickerFixture, let path = Bundle.main.path(forResource: "dd-picker-fixture", ofType: "html") ?? ProcessInfo.processInfo.environment["DOUDUO_PICKER_FIXTURE_FILE"],
-           let html = try? String(contentsOfFile: path, encoding: .utf8) {
-            web.loadHTMLString(html, baseURL: url)
-            model.retainedWeb = web
-            return web
-        }
-        #endif
-        web.load(URLRequest(url: url))
-        model.retainedWeb = web
         return web
+    }
+    /// 面板关了网页别脱离窗口：脱离窗口后官网会当成页面失焦，把分享浮层里的朋友清空，下次打开就是一排空白
+    static func dismantleUIView(_ web: WKWebView, coordinator: ()) {
+        DispatchQueue.main.async { DYForwardWebModel.park(web) }
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {
         if !model.sending, uiView.url?.lastPathComponent != url.lastPathComponent, model.expectedID != url.lastPathComponent {
@@ -5041,6 +5367,40 @@ private extension EnvironmentValues {
     var dyForwardAction: (() -> Void)? {
         get { self[DYForwardActionKey.self] }
         set { self[DYForwardActionKey.self] = newValue }
+    }
+}
+
+private struct DYForwardBubbleHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// 概念简洁的转发对话框：透明全屏层里画对话框，不要系统的上滑转场（对话框自己从分享键弹出来）
+struct DYForwardBubblePresentation: ViewModifier {
+    let item: DYAweme
+    @Binding var isPresented: Bool
+    let anchor: CGRect
+    var fromOfflineLibrary = false
+    var onlineActionsAllowed = true
+    /// 不走 fullScreenCover：关掉的转场没走完又被点开时，系统会留下一层看不见的弹窗把所有点按吃掉（「退不出来」）。
+    /// 直接叠在视频页上，开关就是一个状态，没有弹窗栈
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isPresented {
+                DYForwardScreen(item: item, fromOfflineLibrary: fromOfflineLibrary, onlineActionsAllowed: onlineActionsAllowed,
+                                bubbleAnchor: anchor, onBubbleClose: { Self.set($isPresented, false) })
+                    .environment(\.colorScheme, .dark)
+                    .ignoresSafeArea()
+                    .onAppear { DYLiveModel.log("DDFORWARD bubble shown") }
+                    .onDisappear { DYLiveModel.log("DDFORWARD bubble gone") }
+            }
+        }
+    }
+    /// 不带转场地开 / 关
+    static func set(_ binding: Binding<Bool>, _ value: Bool) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { binding.wrappedValue = value }
     }
 }
 

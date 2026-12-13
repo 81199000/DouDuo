@@ -55,6 +55,31 @@ struct DYNoticePage: Decodable {
     let maxTime: Int
     let hasMore: Bool
     let msg: String?
+
+    private enum CodingKeys: String, CodingKey { case status, code, items, maxTime, hasMore, msg }
+    /// 单条解不出来就跳过（记日志），不让一条脏数据把整页弄成「读不出来」
+    private struct Lenient: Decodable {
+        let value: DYNotice?
+        init(from decoder: Decoder) throws {
+            do { value = try DYNotice(from: decoder) } catch {
+                value = nil
+                DYLiveModel.log("DDNOTICE skip-item \(String(describing: error).prefix(240))")
+            }
+        }
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.decode(Int.self, forKey: .status)
+        code = try? c.decodeIfPresent(Int.self, forKey: .code)
+        items = ((try? c.decode([Lenient].self, forKey: .items)) ?? []).compactMap(\.value)
+        // 游标偶尔是字符串 / 小数：都按数字读
+        if let i = try? c.decode(Int.self, forKey: .maxTime) { maxTime = i }
+        else if let dbl = try? c.decode(Double.self, forKey: .maxTime) { maxTime = Int(dbl) }
+        else if let str = try? c.decode(String.self, forKey: .maxTime) { maxTime = Int(str) ?? 0 }
+        else { maxTime = 0 }
+        hasMore = (try? c.decode(Bool.self, forKey: .hasMore)) ?? false
+        msg = try? c.decodeIfPresent(String.self, forKey: .msg)
+    }
 }
 
 struct DYNoticeCount: Decodable {
@@ -159,7 +184,11 @@ extension DouyinBridge {
 
     func notices(group: Int, maxTime: Int, markRead: Bool = false, minTime: Int = 0) async throws -> (items: [DYNotice], maxTime: Int, hasMore: Bool) {
         let d = try await call(Self.noticeListJS, args: ["group": String(group), "maxTime": String(maxTime), "markRead": markRead ? "1" : "0", "minTime": String(minTime)], attempts: 1)
-        let p = try JSONDecoder().decode(DYNoticePage.self, from: d)
+        let p: DYNoticePage
+        do { p = try JSONDecoder().decode(DYNoticePage.self, from: d) } catch {
+            DYLiveModel.log("DDNOTICE decode-fail group=\(group) \(String(describing: error).prefix(300))")
+            throw error
+        }
         if p.code == 8 { throw DYError.bad("抖音未登录") }
         guard p.status == 200 else { throw DYError.blocked(p.msg ?? "HTTP \(p.status)") }
         DYLiveModel.log("DDNOTICE_FETCH group=\(group) markRead=\(markRead) min=\(minTime) n=\(p.items.count)\(p.msg.map { " msg=\($0)" } ?? "")")
@@ -345,10 +374,19 @@ extension DouyinBridge {
         action = gn.title || '通知';
       }
       if (!cover) cover = urlOf(inn.image_url);
+      // 系统通知的字段类型不固定（标题/内容/作者可能是对象、时间可能是字符串）：一律压成 App 要的类型，
+      // 否则一条不合格整页解码失败（「系统」进不去：The data couldn't be read…）
+      const str = v => v === null || v === undefined ? '' : typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v)
+        : (typeof v.text === 'string' ? v.text : typeof v.content === 'string' ? v.content : typeof v.title === 'string' ? v.title : '');
+      const opt = v => { const x = typeof v === 'object' && v && v.url_list ? urlOf(v) : str(v); return x ? x : null; };
+      const au = author && typeof author === 'object' ? {
+        name: str(author.name), avatar: opt(author.avatar), secUid: opt(author.secUid), uid: opt(author.uid),
+        follow: typeof author.follow === 'number' ? author.follow : null, follower: typeof author.follower === 'number' ? author.follower : null } : null;
       return {
         id: String(n.nid_str || n.nid || (t + '-' + (n.create_time || 0))),
-        type: t, time: n.create_time || 0, name, avatar, action, detail, cover, images: (images && images.length) ? images : null, awemeID, author,
-        hasRead: !!(n.has_read || n.read_time), cid, parentCid, quote, diggCount: diggCount || null
+        type: Number.isFinite(t) ? Math.trunc(t) : 0, time: Number(n.create_time) || 0, name: str(name), avatar: opt(avatar), action: str(action) || '通知',
+        detail: str(detail), cover: opt(cover), images: (images && images.length) ? images.map(opt).filter(Boolean) : null, awemeID: opt(awemeID), author: au,
+        hasRead: !!(n.has_read || n.read_time), cid: opt(cid), parentCid: opt(parentCid), quote: opt(quote), diggCount: diggCount ? Math.trunc(Number(diggCount)) || null : null
       };
     };
     const r = await req('GET', '/aweme/v1/web/notice/?' + q({
