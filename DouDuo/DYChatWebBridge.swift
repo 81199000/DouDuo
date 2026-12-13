@@ -164,48 +164,19 @@ enum DYChatWebBridge {
     // 面板开了但设置行还在加载（群聊要先拉成员）就多等一会
     const isOpen = () => !!document.querySelector('[class*="conversationConversationInfoopen"]') || rowsByText().length > 0;
     const header = document.querySelector('[class*="RightPanelHeaderconvHeader"]');
-    const candidates = [infoToggle(),
-      document.getElementById('ei-conversation-header-info'),
-      ...(header ? [...header.querySelectorAll('*')].filter(e => typeof props(e)?.onClick === 'function') : [])]
-      .filter((e, i, a) => e && a.indexOf(e) === i);
-    let tried = 0;
-    const classSet = () => new Set([...document.querySelectorAll('[class]')].flatMap(e => typeof e.className === 'string' ? e.className.split(/\s+/) : []));
-    const before = classSet();
+    // 只试一次官方入口（单聊「更多」/ 小群点群名）：大群网页压根没有设置入口，点群头像只会去群主页，
+    // 别在这里挨个乱点浪费好几秒——直接回头让 Swift 改走会话列表菜单
+    const toggle = infoToggle();
+    const hasMore = !!document.getElementById('ei-conversation-header-title-bar');
     if (!isOpen()) {
-      // 先走 React 的 onClick，再补一遍真实指针事件序列（有的入口只认 mousedown/pointerup）
-      const realClick = e => {
-        const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-        for (const t of ['pointerover','pointerenter','mouseover','pointerdown','mousedown','pointerup','mouseup','click'])
-          e.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, {bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,pointerType:'mouse'}));
-      };
-      outer: for (const how of ['react','real']) {
-        for (const c of candidates) {
-          tried++;
-          how === 'react' ? invoke(c) : realClick(c);
-          for (let i=0; i<10 && !isOpen(); i++) await sleep(100);
-          if (isOpen() || window.__ddNativeChatID !== id) break outer;
-        }
-      }
+      if (!toggle) return JSON.stringify({diag:'no-entry'});
+      invoke(toggle);
+      for (let i=0; i<(hasMore ? 15 : 6) && !isOpen(); i++) await sleep(100);
+      if (!isOpen()) return JSON.stringify({diag:'no-panel more=' + hasMore});
     }
-    for (let i=0; i<40 && !optionRows().length; i++) await sleep(100);
+    for (let i=0; i<30 && !optionRows().length; i++) await sleep(100);
     if (window.__ddNativeChatID !== id) return null;
-    if (!optionRows().length) {
-      // 打不开：把头部和面板的结构带回去写日志，下次直接看是哪一层变了
-      const shape = (e, d) => !e ? '' : '<' + e.tagName.toLowerCase() + (e.id ? '#' + e.id : '')
-        + (typeof e.className === 'string' && e.className ? '.' + e.className.split(/\s+/).slice(0, 2).join('.') : '')
-        + (typeof props(e)?.onClick === 'function' ? '[click]' : '') + '>'
-        + (d > 0 ? [...e.children].slice(0, 6).map(c => shape(c, d - 1)).join('') : '');
-      const panel = document.querySelector('[class*="conversationConversationInfo"]');
-      const added = [...classSet()].filter(c => !before.has(c)).slice(0, 40).join(',');
-      const html = (header?.outerHTML || '').replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').replace(/<img[^>]*>/g, '<img/>')
-        .replace(/ (style|data-[\w-]+)="[^"]*"/g, '').slice(0, 2500);
-      const clicks = candidates.map(e => (typeof e.className === 'string' ? e.className.split(/\s+/)[0] : e.tagName) + '='
-        + String(props(e)?.onClick || '').replace(/\s+/g, ' ').slice(0, 160)).join(' || ');
-      const words = [...document.querySelectorAll('div,span')].filter(e => e.children.length === 0 && /(设置|免打扰|置顶|群聊|成员|退出)/.test(e.textContent))
-        .slice(0, 15).map(e => e.textContent.trim().slice(0, 20)).join('|');
-      return JSON.stringify({diag: 'tried=' + tried + ' open=' + isOpen() + ' added=' + added + ' words=' + words + ' clicks=' + clicks.slice(0, 900) + ' html=' + html
-        + ' panel=' + shape(panel, 3).slice(0, 600)});
-    }
+    if (!optionRows().length) return JSON.stringify({diag:'panel-empty'});
     const map = new Map();
     const rows = optionRows().map((e,index) => {
       const title = optionTitle(e);
