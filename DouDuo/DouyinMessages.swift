@@ -3738,7 +3738,7 @@ struct DYForwardScreen: View {
             let tail = DYConceptMetrics.bubbleTail
             let width = min(440, max(260, a.minX - 6))
             let h = bubbleHeight
-            // 整个对话框按 2/3 显示（排版照原尺寸，以尖角为中心等比缩，里面的网页朋友行也跟着缩，点按坐标不乱）
+            // 整个对话框按 0.9 显示（排版照原尺寸，以尖角为中心等比缩，里面的网页朋友行也跟着缩，点按坐标不乱）
             let k = DYConceptMetrics.forwardBubbleScale
             // 尖角对着分享键；对话框放不下时整体往上/下挪，尖角在框边上滑（DYSpeechBubble 自己夹住）。按缩后的高度算
             let visualBottom = min(geo.size.height - 8, max(a.midY + DYConceptMetrics.bubbleTailBottom, h * k + 8))
