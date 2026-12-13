@@ -2934,7 +2934,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         }
         // 列宽 54、胶囊宽 44 居中：右边距扣掉多出的一半，胶囊和下面那根对齐
         .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
-        .padding(.bottom, DYConceptMetrics.railBottom)
+        // 下面那根外圈多了一道进度光，缝再加宽，光不贴上面这根
+        .padding(.bottom, DYConceptMetrics.railBottom + DYConceptProgressRing.outset + 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .ignoresSafeArea(.container, edges: [.bottom, .trailing])
         .ignoresSafeArea(.keyboard)
