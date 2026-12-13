@@ -3020,9 +3020,17 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         minimalModuleButton(edge: edge, opensUpward: opensUpward)
     }
 
-    private var liveChannelActions: some View {
+    @ViewBuilder private var liveChannelActions: some View {
+        if chromeMode == .conceptRail {
+            // 概念简洁：搜索 / 静音 / 设置都在导航胶囊的「更多」里，这里不再放更多
+            DYRailCapsule(slots: liveChannelSlots).themeShadow(.mediaLabel)
+        } else {
+            liveChannelColumn
+        }
+    }
+    private var liveChannelSlots: [DYRailSlot] {
         let fg = theme.media.onMedia.color(for: scheme)
-        return DYRailColumn(slots: [
+        return [
             DYRailSlot(id: "douyin.live.rail.recommend", icon: DYTab.recommend.symbol, text: "推荐", tint: fg, label: "推荐") {
                 tapChannel(.recommend, switchTab: selectTab)
             },
@@ -3035,7 +3043,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             DYRailSlot.fit(fill: live.fillScreen, tint: fg, id: "douyin.live.rail.fill") {
                 withAnimation(.easeInOut(duration: 0.2)) { live.fillScreen.toggle() }
             },
-        ], tint: fg, moreID: "douyin.live.rail.more") {
+        ]
+    }
+    private var liveChannelColumn: some View {
+        DYRailColumn(slots: liveChannelSlots, tint: theme.media.onMedia.color(for: scheme), moreID: "douyin.live.rail.more") {
             Button("搜索", systemImage: "magnifyingglass") { openSearch() }
             Toggle("静音", systemImage: "speaker.slash", isOn: $live.muted)
             Button("重新连接", systemImage: "arrow.clockwise") { live.retry() }
@@ -5054,7 +5065,7 @@ struct DYUpstreamVideoPage: View {
         }
         .padding(.vertical, DYConceptRailLayout.verticalPadding)
         .frame(width: DYConceptMetrics.width)
-        // 不要玻璃底，只留图标（靠 mediaLabel 阴影在亮画面上压出轮廓）
+        .ddMediaGlassCapsule()
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .opacity(chromeHidden ? 0 : 1)
         .allowsHitTesting(!chromeHidden)
