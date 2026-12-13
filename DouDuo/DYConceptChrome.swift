@@ -49,6 +49,8 @@ enum DYConceptMetrics {
         let room = sideBySide(screen) ? screen.height - 32 : screen.height - railBottom(items: 5) - 24
         return min(1, max(0.6, room / railHeight))
     }
+    /// 导航胶囊的黑色玻璃着色（调浅一点，背后画面能透出来）
+    static let navTint: Double = 0.45
     /// 简介文字、进度条给右侧让出的宽度（并排时是两列）
     static func trailingReserve(_ screen: CGSize) -> CGFloat {
         sideBySide(screen) ? width * 2 + gap + edge + 12 : width + edge + 8
