@@ -5,6 +5,8 @@ import SwiftUI
 /// 下面是导航胶囊（浅黑玻璃：信息 / 我的 / 更多）。概念简洁的导航胶囊仍是 推荐 / 直播 / 信息 / 我的 / 更多。
 /// 手指按住导航胶囊：胶囊放大，指下那一格弹出放大镜 + 文字，滑动跟手，松手落在哪格就去哪格。
 enum DYConceptMetrics {
+    /// 概念简洁转发对话框的显示比例：缩小 1/3
+    static let forwardBubbleScale: CGFloat = 2.0 / 3.0
     /// 两根胶囊同宽，与简洁模式的按钮胶囊一致
     static let width: CGFloat = DYRailCapsule.width
     /// 离屏幕右缘、底缘：底边要高过屏幕右下角圆弧，否则胶囊下端被圆角切掉

@@ -3738,9 +3738,12 @@ struct DYForwardScreen: View {
             let tail = DYConceptMetrics.bubbleTail
             let width = min(440, max(260, a.minX - 6))
             let h = bubbleHeight
-            // 尖角对着分享键；对话框放不下时整体往上/下挪，尖角在框边上滑（DYSpeechBubble 自己夹住）
-            let bottom = min(geo.size.height - 8, max(a.midY + DYConceptMetrics.bubbleTailBottom, h + 8))
-            let tailBottom = bottom - a.midY
+            // 整个对话框按 2/3 显示（排版照原尺寸，以尖角为中心等比缩，里面的网页朋友行也跟着缩，点按坐标不乱）
+            let k = DYConceptMetrics.forwardBubbleScale
+            // 尖角对着分享键；对话框放不下时整体往上/下挪，尖角在框边上滑（DYSpeechBubble 自己夹住）。按缩后的高度算
+            let visualBottom = min(geo.size.height - 8, max(a.midY + DYConceptMetrics.bubbleTailBottom, h * k + 8))
+            let tailBottom = (visualBottom - a.midY) / k
+            let bottom = a.midY + tailBottom
             ZStack(alignment: .topLeading) {
                 Color.black.opacity(bubbleShown ? 0.18 : 0)
                     .ignoresSafeArea()
@@ -3775,7 +3778,7 @@ struct DYForwardScreen: View {
                     .glassEffect(.regular.tint(Color.black.opacity(0.6)),
                                  in: DYSpeechBubble(radius: 26, tail: tail, tailBottom: tailBottom))
                     // 弹出：从分享键那里过冲回弹；收回：快速缩回分享键
-                    .scaleEffect(bubbleShown ? 1 : 0.1, anchor: UnitPoint(x: 1, y: h > 0 ? min(1, max(0, 1 - tailBottom / h)) : 1))
+                    .scaleEffect((bubbleShown ? 1 : 0.1) * k, anchor: UnitPoint(x: 1, y: h > 0 ? min(1, max(0, 1 - tailBottom / h)) : 1))
                     .opacity(bubbleShown ? 1 : 0)
                     .position(x: a.minX - 4 - width / 2, y: bottom - h / 2)
                     .accessibilityIdentifier("douyin.forward.bubble")
