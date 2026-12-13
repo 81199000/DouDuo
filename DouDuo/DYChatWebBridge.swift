@@ -57,8 +57,16 @@ enum DYChatWebBridge {
             throw BridgeError.unavailable
         }
         if let diag = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["diag"] as? String {
-            DYLiveModel.log("DDCHATOPT fail id=\(id.prefix(40)) \(diag)")
-            throw BridgeError.unavailable
+            DYLiveModel.log("DDCHATOPT fail id=\(id.prefix(40)) \(diag.prefix(1500))")
+            // 大群（几百人）网页头部没有设置入口，点群头像只会去群主页：改读会话列表的右键菜单（置顶 / 免打扰等）
+            let menu = try await web.callAsyncJavaScript(helpersJS + listMenuJS, arguments: ["id": id, "pick": ""], contentWorld: .page)
+            guard let menu = menu as? String, let md = menu.data(using: .utf8),
+                  let rows = try? JSONDecoder().decode([DYChatOption].self, from: md), !rows.isEmpty else {
+                DYLiveModel.log("DDCHATOPT menu-fail id=\(id.prefix(40)) raw=\(String(describing: menu).prefix(300))")
+                throw BridgeError.unavailable
+            }
+            DYLiveModel.log("DDCHATOPT menu ok id=\(id.prefix(40)) rows=\(rows.map { "\($0.title)=\($0.checked.map(String.init) ?? "-")" }.joined(separator: "|"))")
+            return rows
         }
         let rows = try JSONDecoder().decode([DYChatOption].self, from: data)
         DYLiveModel.log("DDCHATOPT ok id=\(id.prefix(40)) rows=\(rows.map(\.title).joined(separator: "|"))")
@@ -66,6 +74,13 @@ enum DYChatWebBridge {
     }
 
     static func performOption(_ option: DYChatOption, web: WKWebView, id: String) async throws {
+        if option.id.hasPrefix("menu:") {
+            let r = try await web.callAsyncJavaScript(helpersJS + listMenuJS,
+                arguments: ["id": id, "pick": String(option.id.dropFirst(5))], contentWorld: .page)
+            DYLiveModel.log("DDCHATOPT menu perform \(option.title) -> \(String(describing: r))")
+            guard r as? Bool == true else { throw BridgeError.unavailable }
+            return
+        }
         let result = try await web.callAsyncJavaScript(helpersJS + performOptionJS,
             arguments: ["id": id, "optionID": option.id, "title": option.title], contentWorld: .page)
         guard result as? Bool == true else { throw BridgeError.unavailable }
@@ -225,6 +240,74 @@ enum DYChatWebBridge {
     }
     const target = [row,...row.querySelectorAll('*')].find(e=>typeof props(e)?.onClick === 'function');
     return target ? invoke(target) : false;
+    """#
+
+    /// 会话列表右键菜单当设置用（大群网页没有设置面板）。pick=="" 读出菜单项；否则点中菜单里文字为 pick 的那项
+    static let listMenuJS = #"""
+    const conversationOf = e => {
+      let f=e[Object.keys(e).find(k=>k.startsWith('__reactFiber'))];
+      for(let i=0;f && i<8;i++,f=f.return) if(f.memoizedProps?.conversation) return f.memoizedProps.conversation;
+      return null;
+    };
+    const find = () => [...document.querySelectorAll('[data-e2e="conversation-item"]')]
+      .find(e => { const c = conversationOf(e); return c && 'conversation:' + c.id === id; }) || null;
+    const wrap = document.querySelector('[class*="ConversationListwrapper"]');
+    const scroll = wrap && [wrap,...wrap.querySelectorAll('div')].find(e=>e.scrollHeight>e.clientHeight+5);
+    const oldScroll = scroll?.scrollTop;
+    const items = () => [...document.querySelectorAll('[class*="ConversationItemMenumenuItem"],[role="menuitem"],.semi-dropdown-item')]
+      .filter(e => e.getClientRects().length && e.textContent.trim());
+    const close = () => document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    const openMenu = async row => {
+      close(); await sleep(80);
+      invoke(row,'onContextMenu');
+      for (let i=0;i<12 && !items().length;i++) await sleep(100);
+      return items();
+    };
+    // 「取消置顶 / 取消免打扰」= 开着；「置顶 / 免打扰」= 关着。删除、标为未读这类不放进设置
+    const toggle = t => {
+      const m = t.match(/^(取消)?(置顶聊天|置顶|消息免打扰|免打扰)$/);
+      if (!m) return null;
+      return {title: m[2].includes('置顶') ? '置顶聊天' : '消息免打扰', on: !!m[1]};
+    };
+    document.documentElement.dataset.ddRowAction = 'true';
+    try {
+      let row = find();
+      if (!row && scroll) {
+        scroll.scrollTop=0;scroll.dispatchEvent(new Event('scroll',{bubbles:true}));
+        for(let i=0;i<40 && !row;i++) {
+          await sleep(150); row=find();
+          if(row || scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2) break;
+          scroll.scrollTop+=Math.max(200,scroll.clientHeight*0.8);
+          scroll.dispatchEvent(new Event('scroll',{bubbles:true}));
+        }
+      }
+      if (!row) return pick ? false : JSON.stringify({diag:'row-missing'});
+      const list = await openMenu(row);
+      const texts = list.map(e => e.textContent.trim());
+      if (!pick) {
+        const seen = new Set();
+        const rows = texts.map(toggle).filter(t => t && !seen.has(t.title) && seen.add(t.title))
+          .map(t => ({id:'menu:' + t.title, title:t.title, checked:t.on, disabled:false}));
+        return rows.length ? JSON.stringify(rows) : JSON.stringify({diag:'menu=' + texts.join('|')});
+      }
+      const target = list.find(e => toggle(e.textContent.trim())?.title === pick);
+      if (!target) return false;
+      const was = toggle(target.textContent.trim()).on;
+      invoke(target);
+      // 状态以菜单文字为准：重开菜单看文字有没有翻过来
+      for (let i=0;i<10;i++) {
+        await sleep(200);
+        const again = find(); if (!again) continue;
+        const now = (await openMenu(again)).map(e => toggle(e.textContent.trim())).find(t => t?.title === pick);
+        close();
+        if (now && now.on !== was) return true;
+      }
+      return false;
+    } finally {
+      close();
+      delete document.documentElement.dataset.ddRowAction;
+      if(scroll && oldScroll !== undefined) {scroll.scrollTop=oldScroll;scroll.dispatchEvent(new Event('scroll',{bubbles:true}));}
+    }
     """#
 
     static let conversationActionJS = #"""
