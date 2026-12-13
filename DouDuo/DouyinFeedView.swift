@@ -2935,7 +2935,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         // 列宽 54、胶囊宽 44 居中：右边距扣掉多出的一半，胶囊和下面那根对齐
         .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
         // 下面那根外圈多了一道进度光，缝再加宽，光不贴上面这根
-        .padding(.bottom, DYConceptMetrics.railBottom + DYConceptProgressRing.outset + 4)
+        .padding(.bottom, DYConceptMetrics.railBottom(items: 5) + DYConceptProgressRing.outset + 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .ignoresSafeArea(.container, edges: [.bottom, .trailing])
         .ignoresSafeArea(.keyboard)
@@ -4072,7 +4072,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                                         onImmersive: {
                                             if mainTab != .home { mainTab = .home }
                                             cleanScreen.toggle()
-                                        }, moreItems: conceptMoreItems)
+                                        }, moreItems: conceptMoreItems,
+                                        showsChannels: false, onHome: { mainTab = .home })
                         .ignoresSafeArea(.container, edges: [.bottom, .trailing])
                 }
             } else if !DYClassicBarState.shared.hidden.contains(mainTab) {
@@ -4393,9 +4394,10 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 .offset(y: anchorsHeaderToWindow ? -header.frame(in: .global).minY : 0)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("douyin.feed.header")
-                .opacity(conceptMode || cleanScreen || liveRoomOpen || presentsLandscapeComments ? 0 : 1)
-                .allowsHitTesting(!conceptMode && !cleanScreen && !liveRoomOpen && !(compactDuoHeader && showComments))
-                .accessibilityHidden(conceptMode || cleanScreen || liveRoomOpen || presentsLandscapeComments)
+                // 概念模式顶栏同经典（关注 / 推荐 / 直播 / 搜索）
+                .opacity(cleanScreen || liveRoomOpen || presentsLandscapeComments ? 0 : 1)
+                .allowsHitTesting(!cleanScreen && !liveRoomOpen && !(compactDuoHeader && showComments))
+                .accessibilityHidden(cleanScreen || liveRoomOpen || presentsLandscapeComments)
             }
             .ignoresSafeArea(.container, edges: anchorsHeaderToWindow ? .top : [])
         }
@@ -4587,15 +4589,11 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     }
 
     /// 经典顶栏「更多」：铺满宽度 / 静音 / 听书 / 自动连播在表层，其余全在设置页（刷新推荐 / 弹幕 / 界面不在这里重复）。
-    /// 概念模式「更多」面板：顶栏和底栏都收掉了，关注 / 搜索 / 沉浸放这里，再接经典「更多」原有的开关和设置。
+    /// 概念模式「更多」面板：沉浸，再接经典「更多」原有的开关和设置（关注 / 搜索在顶栏）。
     private var conceptMoreItems: [DYConceptMoreItem] {
         func home() { if mainTab != .home { mainTab = .home } }
+        // 关注 / 搜索已回到顶栏，这里只留沉浸和各开关
         var out = [
-            DYConceptMoreItem(id: "douyin.concept.follow", title: "关注",
-                              icon: tab == .follow && mainTab == .home ? "person.2.fill" : "person.2") {
-                home(); if tab != .follow { tapChannel(.follow) }
-            },
-            DYConceptMoreItem(id: "douyin.concept.search", title: "搜索", icon: "magnifyingglass") { home(); openSearch() },
             DYConceptMoreItem(id: "douyin.concept.immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right") {
                 home(); cleanScreen.toggle()
             },
@@ -5343,7 +5341,7 @@ struct DYClassicVideoPage: View {
                         conceptRail(fg)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.trailing, max(0, DYConceptMetrics.edge + frame.maxX - window.maxX))
-                            .padding(.bottom, max(0, DYConceptMetrics.railBottom + frame.maxY - window.maxY))
+                            .padding(.bottom, max(0, DYConceptMetrics.railBottom(items: 3) + frame.maxY - window.maxY))
                     }
                 }
             } else if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
@@ -5543,11 +5541,9 @@ struct DYClassicVideoPage: View {
         .accessibilityIdentifier("douyin.video.actions")
     }
 
-    /// 概念模式按钮列：玻璃胶囊（与下方导航胶囊区分：这根是透明玻璃），实心图标、尺寸为简洁模式的 80%，行距收紧。
+    /// 概念模式按钮列：只有实心图标（无底板、无头像），尺寸为简洁模式的 80%，行距收紧。
     private func conceptRail(_ fg: Color) -> some View {
         VStack(spacing: DYConceptMetrics.railSpacing) {
-            conceptAvatar
-                .padding(.bottom, 8)   // 关注加号压在头像下沿，给它留位
             conceptRailItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
                             tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", onLike)
             conceptRailItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", onComments)
@@ -5556,10 +5552,9 @@ struct DYClassicVideoPage: View {
             conceptRailItem("arrowshape.turn.up.right.fill", DYFormat.count(item.stats.share), tint: fg, "douyin.share", "分享") { showShare = true }
         }
         .foregroundStyle(fg)
-        .padding(.top, DYConceptMetrics.avatarInset)
-        .padding(.bottom, 6)
+        .padding(.vertical, 6)
+        // 不要玻璃底、不要头像（作者在左下），只留图标；阴影压轮廓，亮画面上也看得清
         .frame(width: DYConceptMetrics.width)
-        .ddMediaGlassCapsule()
         .themeShadow(.mediaLabel)
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .accessibilityElement(children: .contain)
@@ -5585,32 +5580,6 @@ struct DYClassicVideoPage: View {
         .buttonStyle(.plain)
         .accessibilityLabel(name + "，" + text)
         .accessibilityIdentifier(id)
-    }
-
-    /// 概念模式头像：圆心与胶囊顶端半圆同心，四周留一样宽的玻璃边；关注加号压在下沿正中。
-    private var conceptAvatar: some View {
-        let d = DYConceptMetrics.avatarDiameter
-        return Button(action: guardedAuthor) {
-            Group {
-                if let authorImage {
-                    // authorImage 是 36pt 画布里画好的 34pt 圆（带 1pt 白边），按画布缩放后圆正好贴住 d
-                    Image(uiImage: authorImage).resizable().scaledToFit()
-                        .frame(width: d * 36 / 34, height: d * 36 / 34)
-                } else {
-                    Image(systemName: "person.crop.circle.fill").resizable().scaledToFit()
-                        .foregroundStyle(.white.opacity(0.8))
-                }
-            }
-            .frame(width: d, height: d)
-            .clipShape(Circle())
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("作者，" + item.author.name)
-        .accessibilityIdentifier("douyin.author.avatar")
-        .overlay(alignment: .bottom) {
-            if let followBadge { followBadge.offset(y: 12) }
-        }
     }
 
     /// 长按加速后松手不进作者页。

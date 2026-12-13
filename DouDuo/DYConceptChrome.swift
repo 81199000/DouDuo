@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// 概念模式：交互沿用经典（系统 Tab、左右滑切频道、经典评论/分享面板），只换首页外壳——
-/// 右缘两根胶囊：上面是互动按钮（透明玻璃，图标同简洁模式，作者头像套在顶端圆弧里），下面是导航（浅黑玻璃，图标：推荐 / 直播 / 信息 / 我的 / 更多；关注收在更多里）。
+/// 顶栏同经典（关注 / 推荐 / 直播 / 搜索）；右缘：上面一列互动按钮（只有图标，没有底板、没有头像），
+/// 下面是导航胶囊（浅黑玻璃：信息 / 我的 / 更多）。概念简洁的导航胶囊仍是 推荐 / 直播 / 信息 / 我的 / 更多。
 /// 手指按住导航胶囊：胶囊放大，指下那一格弹出放大镜 + 文字，滑动跟手，松手落在哪格就去哪格。
 enum DYConceptMetrics {
     /// 两根胶囊同宽，与简洁模式的按钮胶囊一致
@@ -25,9 +26,12 @@ enum DYConceptMetrics {
     static let conceptRailGlyphScale: CGFloat = 0.9
     /// 两根胶囊之间的缝
     static let gap: CGFloat = 8
-    static var navHeight: CGFloat { navItemHeight * 5 + navPadding * 2 }
-    /// 按钮胶囊底边离屏幕底缘：坐在导航胶囊正上方
-    static var railBottom: CGFloat { bottom + navHeight + gap }
+    /// 导航胶囊高度：概念简洁 5 格（推荐/直播/信息/我的/更多）；概念 3 格（信息/我的/更多，频道回到顶栏）
+    static func navHeight(items: Int) -> CGFloat { navItemHeight * CGFloat(items) + navPadding * 2 }
+    /// 按钮列底边离屏幕底缘：坐在导航胶囊正上方
+    static func railBottom(items: Int) -> CGFloat { bottom + navHeight(items: items) + gap }
+    /// 导航胶囊的黑色玻璃着色（调浅一点，背后画面能透出来）
+    static let navTint: Double = 0.45
     /// 简介文字、进度条给右侧这一列让出的宽度
     static var trailingReserve: CGFloat { width + edge + 8 }
 }
@@ -62,8 +66,11 @@ struct DYConceptNavCapsule: View {
     let onImmersive: () -> Void
     /// 「更多」面板里的格子（由首页提供：关注、搜索、沉浸、各开关、设置）
     let moreItems: [DYConceptMoreItem]
-    /// 概念简洁：视频进度画在胶囊外圈（黑色彩虹炫光）
+    /// 概念简洁：视频进度画在胶囊外圈（淡彩虹反光）
     var progressRing = false
+    /// 概念：推荐/直播回到顶栏，胶囊里只剩 信息 / 我的 / 更多（不在首页时顶上多一格「首页」）
+    var showsChannels = true
+    var onHome: (() -> Void)? = nil
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
@@ -75,17 +82,27 @@ struct DYConceptNavCapsule: View {
     private struct Entry { let id: String; let title: String; let icon: String; let selected: Bool; let action: () -> Void }
 
     private var entries: [Entry] {
-        [
-            Entry(id: "recommend", title: "推荐", icon: channel == .recommend ? "house.fill" : "house",
-                  selected: channel == .recommend, action: { onChannel(.recommend) }),
-            Entry(id: "live", title: "直播", icon: "dot.radiowaves.left.and.right",
-                  selected: channel == .live, action: { onChannel(.live) }),
+        var out: [Entry] = []
+        if showsChannels {
+            out += [
+                Entry(id: "recommend", title: "推荐", icon: channel == .recommend ? "house.fill" : "house",
+                      selected: channel == .recommend, action: { onChannel(.recommend) }),
+                Entry(id: "live", title: "直播", icon: "dot.radiowaves.left.and.right",
+                      selected: channel == .live, action: { onChannel(.live) }),
+            ]
+        } else if channel == nil {
+            // 在「我的 / 信息」页：顶栏不在，给一格回首页
+            out.append(Entry(id: "home", title: "首页", icon: "house", selected: false,
+                             action: { onHome?() ?? onChannel(.recommend) }))
+        }
+        return out + [
             Entry(id: "messages", title: unread > 0 ? "信息 · \(unreadText) 条" : "信息",
                   icon: messagesSelected ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
                   selected: messagesSelected, action: onMessages),
             Entry(id: "mine", title: "我的", icon: mineSelected ? "person.crop.circle.fill" : "person.crop.circle",
                   selected: mineSelected, action: onMine),
-            Entry(id: "more", title: "更多", icon: "ellipsis", selected: moreOpen, action: { setMore(true) }),
+            // 再点一下「更多」收回去
+            Entry(id: "more", title: "更多", icon: "ellipsis", selected: moreOpen, action: { setMore(!moreOpen) }),
         ]
     }
 
@@ -112,7 +129,10 @@ struct DYConceptNavCapsule: View {
                             morePanel
                                 .padding(.bottom, DYConceptMetrics.navPadding + DYConceptMetrics.navItemHeight / 2
                                          - DYConceptMetrics.bubbleTailBottom)
-                                .transition(.scale(scale: 0.2, anchor: .bottomTrailing).combined(with: .opacity))
+                                // 弹出：从「更多」那格「咚」地蹦出来（过冲回弹）；收回：快速缩回那格
+                                .transition(.asymmetric(
+                                    insertion: .scale(scale: 0.1, anchor: .bottomTrailing).combined(with: .opacity),
+                                    removal: .scale(scale: 0.3, anchor: .bottomTrailing).combined(with: .opacity)))
                         }
                         capsule
                     }
@@ -122,12 +142,15 @@ struct DYConceptNavCapsule: View {
             .padding(.bottom, DYConceptMetrics.bottom)
         }
         .onChange(of: immersive) { _, on in if on { moreOpen = false } }
+        .sensoryFeedback(trigger: moreOpen) { _, open in open ? .impact(weight: .medium, intensity: 0.8) : .impact(weight: .light, intensity: 0.5) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.conceptDock")
     }
 
     private func setMore(_ open: Bool) {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { moreOpen = open }
+        guard open != moreOpen else { return }
+        // 弹出用低阻尼弹簧（会冲过头再回来，像「咚」一下）；收回用短促的缓入，不拖泥带水
+        withAnimation(open ? .spring(response: 0.34, dampingFraction: 0.55) : .easeIn(duration: 0.16)) { moreOpen = open }
     }
 
     /// 「更多」玻璃对话框：三列图标格，右缘尖角指向「更多」那格
@@ -196,8 +219,8 @@ struct DYConceptNavCapsule: View {
         }
         .padding(.vertical, DYConceptMetrics.navPadding)
         .frame(width: DYConceptMetrics.width)
-        // 浅黑玻璃：和上面透明的按钮胶囊区分开
-        .glassEffect(.regular.tint(Color.black.opacity(0.6)), in: .capsule)
+        // 浅黑玻璃：和上面的按钮列区分开
+        .glassEffect(.regular.tint(Color.black.opacity(DYConceptMetrics.navTint)), in: .capsule)
         .environment(\.colorScheme, .dark)
         .overlay {
             if progressRing { DYConceptProgressRing().padding(-DYConceptProgressRing.outset) }
@@ -221,7 +244,7 @@ struct DYConceptNavCapsule: View {
     }
 
     private func index(_ y: CGFloat) -> Int {
-        min(4, max(0, Int((y - DYConceptMetrics.navPadding) / DYConceptMetrics.navItemHeight)))
+        min(entries.count - 1, max(0, Int((y - DYConceptMetrics.navPadding) / DYConceptMetrics.navItemHeight)))
     }
 
     @ViewBuilder
@@ -249,6 +272,7 @@ struct DYConceptNavCapsule: View {
             .buttonStyle(.plain)
             .accessibilityLabel(e.title)
             .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : e.id == "more" ? "douyin.more" : "douyin.concept.\(e.id)")
+            .accessibilityValue(e.id == "more" ? (moreOpen ? "已展开" : "") : "")
             .accessibilityValue(e.id == "messages" && unread > 0 ? "\(unread) 条未读" : e.selected ? "已选择" : "")
     }
 
