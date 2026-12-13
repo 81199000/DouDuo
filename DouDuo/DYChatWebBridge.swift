@@ -52,8 +52,17 @@ enum DYChatWebBridge {
 
     static func options(_ web: WKWebView, id: String) async throws -> [DYChatOption] {
         let text = try await web.callAsyncJavaScript(helpersJS + optionsJS, arguments: ["id": id], contentWorld: .page)
-        guard let text = text as? String, let data = text.data(using: .utf8) else { throw BridgeError.unavailable }
-        return try JSONDecoder().decode([DYChatOption].self, from: data)
+        guard let text = text as? String, let data = text.data(using: .utf8) else {
+            DYLiveModel.log("DDCHATOPT none id=\(id.prefix(40))")
+            throw BridgeError.unavailable
+        }
+        if let diag = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["diag"] as? String {
+            DYLiveModel.log("DDCHATOPT fail id=\(id.prefix(40)) \(diag)")
+            throw BridgeError.unavailable
+        }
+        let rows = try JSONDecoder().decode([DYChatOption].self, from: data)
+        DYLiveModel.log("DDCHATOPT ok id=\(id.prefix(40)) rows=\(rows.map(\.title).joined(separator: "|"))")
+        return rows
     }
 
     static func performOption(_ option: DYChatOption, web: WKWebView, id: String) async throws {
@@ -118,11 +127,35 @@ enum DYChatWebBridge {
 
     static let optionsJS = #"""
     if (window.__ddNativeChatID !== id) return null;
-    if (!document.querySelector('[class*="conversationConversationInfoopen"]')) {
-      if (!invoke(infoToggle())) return null;
+    // 群聊头部结构跟单聊不一样，入口不止一个：按顺序挨个试，哪个点开面板就用哪个；
+    // 面板开了但设置行还在加载（群聊要先拉成员）就多等一会
+    const isOpen = () => !!document.querySelector('[class*="conversationConversationInfoopen"]');
+    const header = document.querySelector('[class*="RightPanelHeaderconvHeader"]');
+    const candidates = [infoToggle(),
+      document.getElementById('ei-conversation-header-info'),
+      ...(header ? [...header.querySelectorAll('*')].filter(e => typeof props(e)?.onClick === 'function') : [])]
+      .filter((e, i, a) => e && a.indexOf(e) === i);
+    let tried = 0;
+    if (!isOpen()) {
+      for (const c of candidates) {
+        tried++;
+        invoke(c);
+        for (let i=0; i<10 && !isOpen(); i++) await sleep(100);
+        if (isOpen() || window.__ddNativeChatID !== id) break;
+      }
     }
-    for (let i=0; i<15 && !optionRows().length; i++) await sleep(100);
+    for (let i=0; i<40 && !optionRows().length; i++) await sleep(100);
     if (window.__ddNativeChatID !== id) return null;
+    if (!optionRows().length) {
+      // 打不开：把头部和面板的结构带回去写日志，下次直接看是哪一层变了
+      const shape = (e, d) => !e ? '' : '<' + e.tagName.toLowerCase() + (e.id ? '#' + e.id : '')
+        + (typeof e.className === 'string' && e.className ? '.' + e.className.split(/\s+/).slice(0, 2).join('.') : '')
+        + (typeof props(e)?.onClick === 'function' ? '[click]' : '') + '>'
+        + (d > 0 ? [...e.children].slice(0, 6).map(c => shape(c, d - 1)).join('') : '');
+      const panel = document.querySelector('[class*="conversationConversationInfo"]');
+      return JSON.stringify({diag: 'tried=' + tried + ' open=' + isOpen() + ' header=' + shape(header, 4).slice(0, 900)
+        + ' panel=' + shape(panel, 3).slice(0, 600)});
+    }
     const map = new Map();
     const rows = optionRows().map((e,index) => {
       const title = optionTitle(e);
