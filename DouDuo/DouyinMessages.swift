@@ -3745,8 +3745,16 @@ struct DYForwardScreen: View {
                 Color.black.opacity(bubbleShown ? 0.18 : 0)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
-                    .onTapGesture { close() }
+                    .onTapGesture { DYLiveModel.log("DDFORWARD bubble close src=outside"); close() }
                     .accessibilityHidden(true)
+                // 分享键原位：对话框盖住了下面的分享键，再点一下这里就是「再点分享键收回」
+                Color.clear
+                    .frame(width: max(44, a.width), height: max(44, a.height))
+                    .contentShape(Rectangle())
+                    .onTapGesture { DYLiveModel.log("DDFORWARD bubble close src=share"); close() }
+                    .position(x: a.midX, y: a.midY)
+                    .accessibilityLabel("收起转发")
+                    .accessibilityAddTraits(.isButton)
                 DYNativeForwardPanel(contacts: accountPrepared && onlineActionsAllowed ? model.contacts : [],
                                      loading: onlineActionsAllowed && (!accountPrepared || model.loading || model.sending),
                                      status: onlineActionsAllowed
@@ -4388,7 +4396,31 @@ struct DYForwardOfficialScreen: View {
         false
         #endif
     }
+    private var pickSearching = false
+    private var reviving: Task<Void, Never>?
+    private func revivePicker() {
+        guard reviving == nil, let web, !fullPage else { return }
+        let work = expectedID
+        DYLiveModel.log("DDPICK revive start")
+        reviving = Task { [weak self, weak web] in
+            defer { self?.reviving = nil }
+            for round in 0..<20 {
+                guard let self, let web, !Task.isCancelled, self.presented, self.expectedID == work else { return }
+                let raw = try? await web.evaluateJavaScript(Self.openPanelJS) as? String
+                if raw?.contains("ready") == true {
+                    // 浮层回来了，重新排版朋友行（applyPicker 自己等到有朋友才算好）
+                    DYLiveModel.log("DDPICK revive ready round=\(round)")
+                    self.applyPicker()
+                    try? await Task.sleep(for: .seconds(2))
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            DYLiveModel.log("DDPICK revive fail")
+        }
+    }
     func searchPicker(_ q: String) {
+        pickSearching = !q.isEmpty
         guard let web else { return }
         Task {
             let ok = (try? await web.callAsyncJavaScript("return window.__ddPicker ? window.__ddPicker.search(q) : false;",
@@ -4427,6 +4459,9 @@ struct DYForwardOfficialScreen: View {
             let n = Int(e.text ?? "") ?? -1
             if n != pickerCount { DYLiveModel.log("DDPICK count=\(n) total=\(e.total ?? "-")") }
             pickerCount = n
+            // 网页的分享浮层是「悬停」弹出来的，复用同一个网页再开时过几秒会被官网自己收掉（容器还在、朋友全没了）。
+            // 面板开着、没在搜索时看到这种「空了」就重新悬停一次把朋友叫回来
+            if n == 0, e.total == nil, presented, pickerReady, !pickSearching { revivePicker() }
         case "tap":
             let uid = e.uid ?? "", name = e.name ?? ""
             DYLiveModel.log("DDPICK tap trusted=\(e.trusted ?? false) kind=\(contacts.first { $0.id.hasSuffix("|" + uid) }?.kind ?? 0)")
