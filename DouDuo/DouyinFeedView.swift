@@ -4993,24 +4993,22 @@ struct DYUpstreamVideoPage: View {
         .themeShadow(.mediaLabel)
     }
 
-    /// 概念简洁首页的按钮胶囊（同概念模式：头像套在顶端圆弧里、实心图标 80%）。
+    /// 概念简洁首页的按钮胶囊：不放头像（左下作者区已有），实心图标为简洁模式的 90%。
     /// 分享键就是这条视频的「更多」菜单（转发 / 不感兴趣 / 下载 / 倍速…），胶囊里不再单放「…」。
     private func conceptColumn(_ fg: Color) -> some View {
-        VStack(spacing: DYConceptMetrics.railSpacing) {
-            conceptAvatar
-                .padding(.bottom, 8)   // 关注加号压在头像下沿，给它留位
+        let k = DYConceptMetrics.conceptRailGlyphScale
+        return VStack(spacing: DYConceptMetrics.railSpacing) {
             DYConceptRailButton(icon: "heart.fill", text: DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
                                 tint: liked ? theme.status.danger.color(for: scheme) : fg, id: "douyin.like", name: "点赞",
-                                blocksTap: { boost.blocksTap }, action: onLike)
+                                scale: k, blocksTap: { boost.blocksTap }, action: onLike)
             DYConceptRailButton(icon: "ellipsis.bubble.fill", text: DYFormat.count(item.stats.comment), tint: fg,
-                                id: "douyin.comments", name: "评论", blocksTap: { boost.blocksTap }, action: onComments)
+                                id: "douyin.comments", name: "评论", scale: k, blocksTap: { boost.blocksTap }, action: onComments)
             DYConceptRailButton(icon: "star.fill", text: DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
                                 tint: collected ? theme.status.warning.color(for: scheme) : fg, id: "douyin.collect", name: "收藏",
-                                blocksTap: { boost.blocksTap }, action: onCollect)
+                                scale: k, blocksTap: { boost.blocksTap }, action: onCollect)
             moreMenu(fg, share: true)
         }
-        .padding(.top, DYConceptMetrics.avatarInset)
-        .padding(.bottom, 6)
+        .padding(.vertical, 8)
         .frame(width: DYConceptMetrics.width)
         .ddMediaGlassCapsule()
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
@@ -5021,26 +5019,6 @@ struct DYUpstreamVideoPage: View {
         .themeShadow(.mediaLabel)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.video.actions")
-    }
-
-    /// 头像与胶囊顶端半圆同心；未关注时红色加号压在下沿正中
-    private var conceptAvatar: some View {
-        let d = DYConceptMetrics.avatarDiameter
-        let followed = (item.author.follow ?? 0) > 0
-        return Button(action: { if !boost.blocksTap { onAuthor() } }) {
-            CachedAsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { img in
-                img.resizable().scaledToFill()
-            } placeholder: { theme.media.chromeFill.color(for: scheme) }
-            .frame(width: d, height: d)
-            .clipShape(Circle())
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("作者，" + item.author.name)
-        .accessibilityIdentifier("douyin.author.avatar")
-        .overlay(alignment: .bottom) {
-            if !followed { DYAuthorFollowMark(followed: false).offset(y: 7).allowsHitTesting(false) }
-        }
     }
 
     private func railSlots(_ fg: Color) -> [DYRailSlot] {
@@ -5131,7 +5109,8 @@ struct DYUpstreamVideoPage: View {
             moreExtras
         } label: {
             if share {
-                DYConceptRailLabel(icon: "arrowshape.turn.up.right.fill", text: DYFormat.count(item.stats.share), tint: fg)
+                DYConceptRailLabel(icon: "arrowshape.turn.up.right.fill", text: DYFormat.count(item.stats.share), tint: fg,
+                                   scale: DYConceptMetrics.conceptRailGlyphScale)
                     .accessibilityLabel("分享")
             } else {
                 DYRailMoreLabel(tint: fg)

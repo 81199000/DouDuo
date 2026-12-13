@@ -20,8 +20,9 @@ enum DYConceptMetrics {
     /// 对话框尖角伸出的长度，以及尖角中心离面板底边的距离
     static let bubbleTail: CGFloat = 12
     static let bubbleTailBottom: CGFloat = 34
-    /// 按钮胶囊图标：简洁模式的 80%
+    /// 按钮胶囊图标：概念模式为简洁模式的 80%；概念简洁不放头像，图标放大到 90%
     static let railGlyphScale: CGFloat = 0.8
+    static let conceptRailGlyphScale: CGFloat = 0.9
     /// 两根胶囊之间的缝
     static let gap: CGFloat = 8
     static var navHeight: CGFloat { navItemHeight * 5 + navPadding * 2 }
@@ -321,10 +322,11 @@ struct DYConceptRailLabel: View {
     let icon: String
     let text: String
     let tint: Color
+    var scale: CGFloat = DYConceptMetrics.railGlyphScale
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        let k = DYConceptMetrics.railGlyphScale
+        let k = scale
         VStack(spacing: 1) {
             Image(systemName: icon)
                 .font(.system(size: theme.media.actionGlyphSize * k, weight: .regular, design: .rounded))
@@ -345,11 +347,12 @@ struct DYConceptRailButton: View {
     let tint: Color
     let id: String
     let name: String
+    var scale: CGFloat = DYConceptMetrics.railGlyphScale
     var blocksTap: () -> Bool = { false }
     let action: () -> Void
     var body: some View {
         Button(action: { if !blocksTap() { action() } }) {
-            DYConceptRailLabel(icon: icon, text: text, tint: tint)
+            DYConceptRailLabel(icon: icon, text: text, tint: tint, scale: scale)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name + "，" + text)
@@ -357,10 +360,11 @@ struct DYConceptRailButton: View {
     }
 }
 
-/// 概念简洁：导航胶囊外圈的视频进度。单独订阅 DDRailProgress，进度变化只重画这一圈。
+/// 概念简洁：导航胶囊边缘的视频进度——像玻璃边上的一道淡彩虹反光，不抢眼。
+/// 单独订阅 DDRailProgress，进度变化只重画这一圈。
 struct DYConceptProgressRing: View {
-    /// 外圈伸出胶囊边缘的距离（线宽 + 一点缝）
-    static let outset: CGFloat = 3.5
+    /// 画在胶囊边缘上（不外扩）
+    static let outset: CGFloat = 0
     @ObservedObject private var progress = DDRailProgress.shared
     var body: some View {
         DYRainbowCapsuleStroke(fraction: max(progress.fraction, 0.004), seeking: progress.seeking)
@@ -382,14 +386,14 @@ private struct DYRainbowCapsuleStroke: UIViewRepresentable {
     }
 }
 
-/// 黑底彩虹炫光进度：黑色轨道 + 角向彩虹渐变（缓慢旋转流光）+ 一层更宽的半透明光晕。
-/// 从胶囊顶端正中出发，顺时针绕一圈。
+/// 玻璃边彩虹反光进度：很细、很淡的角向彩虹（低饱和，缓慢流转）+ 一层极淡的柔光；
+/// 底下一圈几乎看不见的白色描边当玻璃边。从胶囊顶端正中出发，顺时针绕一圈。
 final class DYRainbowCapsuleView: UIView {
     private let track = CAShapeLayer()
     private let lineBox = CALayer(), lineGradient = CAGradientLayer(), lineMask = CAShapeLayer()
     private let glowBox = CALayer(), glowGradient = CAGradientLayer(), glowMask = CAShapeLayer()
     private var last: Double = -1
-    private var lineWidth: CGFloat = 2.5
+    private var lineWidth: CGFloat = 1.2
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -398,11 +402,11 @@ final class DYRainbowCapsuleView: UIView {
         accessibilityElementsHidden = true
         backgroundColor = .clear
         track.fillColor = UIColor.clear.cgColor
-        track.strokeColor = UIColor.black.withAlphaComponent(0.55).cgColor
+        track.strokeColor = UIColor.white.withAlphaComponent(0.07).cgColor
         layer.addSublayer(track)
         // 彩虹：饱和但不刺眼，首尾同色让角向渐变接缝看不出来
         let hues: [CGFloat] = [0.0, 0.08, 0.15, 0.33, 0.5, 0.6, 0.75, 0.88, 1.0]
-        let colors = hues.map { UIColor(hue: $0.truncatingRemainder(dividingBy: 1), saturation: 0.85, brightness: 1, alpha: 1).cgColor }
+        let colors = hues.map { UIColor(hue: $0.truncatingRemainder(dividingBy: 1), saturation: 0.45, brightness: 1, alpha: 1).cgColor }
         for (box, gradient, mask) in [(glowBox, glowGradient, glowMask), (lineBox, lineGradient, lineMask)] {
             gradient.type = .conic
             gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -417,9 +421,12 @@ final class DYRainbowCapsuleView: UIView {
             box.mask = mask
             layer.addSublayer(box)
         }
-        glowBox.opacity = 0.45
+        lineBox.opacity = Self.lineOpacity
+        glowBox.opacity = Self.glowOpacity
     }
     required init?(coder: NSCoder) { fatalError() }
+    private static let lineOpacity: Float = 0.42
+    private static let glowOpacity: Float = 0.12
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -448,7 +455,7 @@ final class DYRainbowCapsuleView: UIView {
         let side = hypot(bounds.width, bounds.height) + 24
         let square = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
         track.frame = bounds; track.path = path; track.lineWidth = lineWidth
-        for (box, gradient, mask, width) in [(lineBox, lineGradient, lineMask, lineWidth), (glowBox, glowGradient, glowMask, lineWidth * 3)] {
+        for (box, gradient, mask, width) in [(lineBox, lineGradient, lineMask, lineWidth), (glowBox, glowGradient, glowMask, lineWidth * 3.5)] {
             box.frame = bounds
             gradient.frame = square
             mask.frame = bounds
@@ -475,12 +482,13 @@ final class DYRainbowCapsuleView: UIView {
         return p.cgPath
     }
 
-    /// 拖动进度时变粗、光晕更亮
+    /// 拖动进度时稍粗稍亮，方便看清位置；松手回到淡淡的反光
     func setSeeking(_ on: Bool) {
-        let w: CGFloat = on ? 4 : 2.5
+        let w: CGFloat = on ? 2.5 : 1.2
         guard w != lineWidth else { return }
         lineWidth = w
-        glowBox.opacity = on ? 0.8 : 0.45
+        lineBox.opacity = on ? 0.9 : Self.lineOpacity
+        glowBox.opacity = on ? 0.35 : Self.glowOpacity
         setNeedsLayout()
     }
 
