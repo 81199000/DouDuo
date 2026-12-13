@@ -4865,6 +4865,15 @@ struct DYUpstreamVideoPage: View {
             guard !Task.isCancelled, isCurrent, !showForwardBubble else { return }
             DYLiveModel.log("DDFORWARD probe open anchor=\(Int(shareAnchor.minX)),\(Int(shareAnchor.minY))")
             DYForwardBubblePresentation.set($showForwardBubble, true)
+            // 再关掉、重开一次：复用网页的第二次打开才是朋友会被清空的场景
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            DYLiveModel.log("DDFORWARD probe close")
+            DYForwardBubblePresentation.set($showForwardBubble, false)
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            DYLiveModel.log("DDFORWARD probe reopen")
+            DYForwardBubblePresentation.set($showForwardBubble, true)
         }
         .modifier(DYForwardBubblePresentation(item: item, isPresented: $showForwardBubble, anchor: shareAnchor,
                                               fromOfflineLibrary: usesOfflineFile,
