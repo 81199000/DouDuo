@@ -83,7 +83,7 @@ struct DYConceptNavCapsule<More: View>: View {
         .padding(.vertical, DYConceptMetrics.navPadding)
         .frame(width: DYConceptMetrics.width)
         // 浅黑玻璃：和上面透明的按钮胶囊区分开
-        .glassEffect(.regular.tint(Color.black.opacity(0.38)), in: .capsule)
+        .glassEffect(.regular.tint(Color.black.opacity(0.6)), in: .capsule)
         .environment(\.colorScheme, .dark)
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
@@ -148,7 +148,7 @@ struct DYConceptNavCapsule<More: View>: View {
                     .foregroundStyle(.white)
                     .fixedSize()
                     .padding(.horizontal, 12).frame(height: 32)
-                    .glassEffect(.regular.tint(Color.black.opacity(0.38)), in: .capsule)
+                    .glassEffect(.regular.tint(Color.black.opacity(0.6)), in: .capsule)
                 Image(systemName: e.icon)
                     .font(.system(size: 30, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
