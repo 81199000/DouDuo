@@ -466,9 +466,18 @@ struct LocalVideoPlaybackView: View {
 @MainActor
 final class DDStatusBarPolicy: ObservableObject {
     static let shared = DDStatusBarPolicy()
-    @Published var liveRoom = false
-    @Published var immersive = false
+    @Published var liveRoom = false { didSet { if liveRoom != oldValue { trace("live") } } }
+    @Published var immersive = false { didSet { if immersive != oldValue { trace("immersive") } } }
     var hidden: Bool { liveRoom || immersive }
+    /// 诊断：谁改了状态栏策略，0.6 秒后窗口里状态栏实际藏没藏（DDSTATUSBAR policy …）
+    private func trace(_ src: String) {
+        let want = hidden
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            let actual = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .contains { $0.statusBarManager?.isStatusBarHidden ?? false }
+            DYLiveModel.log("DDSTATUSBAR policy src=\(src) want=\(want) actual=\(actual)")
+        }
+    }
 }
 
 /// 让窗口里从根到最上层的每个控制器重新上报状态栏外观（修信息页切后台回来时间/信号消失）。
