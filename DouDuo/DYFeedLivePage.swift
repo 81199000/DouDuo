@@ -542,7 +542,7 @@ final class DYFeedLivePlayerHolder: ObservableObject {
 }
 
 
-/// 概念简洁：推荐流直播的按钮列。照视频页 conceptColumn：本场点赞 / 在看 / 看过 / 转发，玻璃胶囊，尺寸跟屏高走
+/// 概念简洁：推荐流直播的按钮列。图标和尺寸沿用原来直播那根胶囊（DYRailCapsule），第四格换成转发；不放「更多」
 struct DYConceptLiveColumn: View {
     let likes: String
     let viewers: String
@@ -551,22 +551,20 @@ struct DYConceptLiveColumn: View {
     let enter: () -> Void
     let share: () -> Void
     let anchor: (CGRect) -> Void
-    @Environment(\.dyConceptRailLayout) private var l
+    @Environment(\.verticalSizeClass) private var vSize
     var body: some View {
-        VStack(spacing: l.spacing) {
-            DYConceptRailButton(icon: "heart.fill", text: likes, tint: tint, id: "douyin.like", name: "本场点赞",
-                                scale: l.glyph, number: l.number, action: enter)
-            DYConceptRailButton(icon: "person.2.fill", text: viewers, tint: tint, id: "douyin.comments", name: "在看人数",
-                                scale: l.glyph, number: l.number, action: enter)
-            DYConceptRailButton(icon: "eye.fill", text: total, tint: tint, id: "douyin.collect", name: "本场看过",
-                                scale: l.glyph, number: l.number, action: enter)
-            DYConceptRailButton(icon: "arrowshape.turn.up.right.fill", text: "转发", tint: tint, id: "douyin.feed.live.share",
-                                name: "转发直播间", scale: l.glyph, number: l.number, action: share)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor($0) }
+        let short = vSize == .compact
+        DYRailCapsule(slots: [
+            DYRailSlot(id: "douyin.like", icon: "heart", text: likes, tint: tint, label: "本场点赞", reservesText: true, action: enter),
+            DYRailSlot(id: "douyin.comments", icon: "person.2", text: viewers, tint: tint, label: "在看人数", reservesText: true, iconScale: 0.78, action: enter),
+            DYRailSlot(id: "douyin.collect", icon: "eye", text: total, tint: tint, label: "本场看过", reservesText: true, iconScale: 0.8, action: enter),
+            DYRailSlot(id: "douyin.feed.live.share", icon: "arrowshape.turn.up.right", text: "转发", tint: tint, label: "转发直播间", action: share),
+        ])
+        // 转发是最后一格：按胶囊底边往上推一格当尖角指的位置（行高 / 下边距同 DYRailCapsule）
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
+            let row: CGFloat = short ? 46 : 50, pad: CGFloat = short ? 6 : 8
+            anchor(CGRect(x: f.midX - DYRailCapsule.width / 2, y: f.maxY - pad - row, width: DYRailCapsule.width, height: row))
         }
-        .padding(.vertical, DYConceptRailLayout.verticalPadding)
-        .frame(width: DYConceptMetrics.width)
-        .ddMediaGlassCapsule()
         .themeShadow(.mediaLabel)
     }
 }

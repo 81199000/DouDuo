@@ -5066,6 +5066,7 @@ struct DYUpstreamVideoPage: View {
         .padding(.vertical, DYConceptRailLayout.verticalPadding)
         .frame(width: DYConceptMetrics.width)
         .ddMediaGlassCapsule()
+        .frame(width: DYRailCapsule.columnWidth)
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .opacity(chromeHidden ? 0 : 1)
         .allowsHitTesting(!chromeHidden)
