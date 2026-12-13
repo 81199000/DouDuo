@@ -202,7 +202,7 @@ struct DYConceptNavCapsule: View {
             if item.closes { setMore(false) }
             item.action()
             // 开关类：面板里的高亮不够显眼，再给一句提示（新状态 = 原状态取反）
-            if let was = item.isOn { DYActionHUD.toggled(item.title, !was) }
+            if let was = item.isOn, item.id != "douyin.concept.speed" { DYActionHUD.toggled(item.title, !was) }
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: item.icon)

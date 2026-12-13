@@ -66,6 +66,7 @@ extension Contact: Equatable {}
     var opening: Task<Void, Never>?
     let fullPage = false, nativeOnly = true, sending = false
     var loading = true, loginRequired = false, bridgeFailed = false, readyForSend = false, captchaAsked = false
+    var presented = true
     var message = "", accountScope = "account", expectedID = "123"
     var navigationGeneration = UUID()
     let web: Web? = Web()

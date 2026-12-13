@@ -2989,8 +2989,20 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                               isOn: conceptBgPlay, closes: false) { conceptBgPlay.toggle() },
             DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
                               isOn: conceptAutoNext, closes: false) { conceptAutoNext.toggle() },
+            DYConceptMoreItem(id: "douyin.concept.speed", title: playbackRate == 1 ? "倍速" : String(format: "%g×", playbackRate),
+                              icon: "speedometer", isOn: playbackRate != 1, closes: false) { cycleConceptRate() },
+            DYConceptMoreItem(id: "douyin.dislike", title: "不感兴趣", icon: "hand.thumbsdown") {
+                if let id = currentID, tab == .recommend { dislike(id) } else { showToast("只有推荐页能标不感兴趣") }
+            },
             DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") { showSettings = true },
         ]
+    }
+    /// 概念简洁「更多」里的倍速：点一下换一档（1 → 1.25 → 1.5 → 2 → 0.75 → 1），弹提示
+    private func cycleConceptRate() {
+        let steps = [1.0, 1.25, 1.5, 2.0, 0.75]
+        let i = steps.firstIndex(of: playbackRate) ?? 0
+        playbackRate = steps[(i + 1) % steps.count]
+        DYActionHUD.show(rateTitle(playbackRate), icon: "speedometer")
     }
 
     /// 极简模式：视频进度画成包住圆形入口的外圈。从 12 点方向顺时针走；拖动进度时变粗变亮。
@@ -3537,8 +3549,16 @@ struct DYVideoPage: View {
             }
         }
         .modifier(DYForwardFeedbackPresentation(bottomInset: insets.bottom, isCurrent: isCurrent))
-        .onAppear { if isCurrent { DYTwoFingerCurrentVideo.author = item.author; DYTwoFingerCurrentVideo.video = item } }
-        .onChange(of: isCurrent) { _, on in if on { DYTwoFingerCurrentVideo.author = item.author; DYTwoFingerCurrentVideo.video = item } }
+        .onAppear {
+            if isCurrent { DYTwoFingerCurrentVideo.author = item.author; DYTwoFingerCurrentVideo.video = item }
+            if isCurrent, bridge != nil { DYForwardWebModel.cachedNative.preload(item.webURL) }
+        }
+        .onChange(of: isCurrent) { _, on in
+            if on { DYTwoFingerCurrentVideo.author = item.author; DYTwoFingerCurrentVideo.video = item }
+            // 转发朋友提前备好：停在这条 3 秒后后台把官网分享页和朋友名单准备好，点转发直接出
+            if on, bridge != nil { DYForwardWebModel.cachedNative.preload(item.webURL) }
+            else if !on { DYForwardWebModel.cachedNative.cancelPreload(item.webURL) }
+        }
     }
 }
 
@@ -4692,6 +4712,9 @@ struct DYUpstreamVideoPage: View {
     @AppStorage("douyin_bg_play_v1") private var bgPlay = false
     @State private var heart = false
     @State private var shareCoversOfflineVideo = false
+    /// 概念简洁：转发对话框开着没有、分享键在屏幕上的位置（对话框的尖角指着它）
+    @State private var showForwardBubble = false
+    @State private var shareAnchor: CGRect = .zero
     @State private var saving = false
     @FocusState private var danmakuFocused: Bool
     @StateObject private var dm = DYDanmakuModel()
@@ -4835,6 +4858,9 @@ struct DYUpstreamVideoPage: View {
         .preference(key: DYFeedInputActivePreference.self, value: isCurrent && dm.showInput)
         .preference(key: DYFeedComposerPreference.self, value: composerEntry)
         .preference(key: DYFeedRailPreference.self, value: railEntry(fg))
+        .modifier(DYForwardBubblePresentation(item: item, isPresented: $showForwardBubble, anchor: shareAnchor,
+                                              fromOfflineLibrary: usesOfflineFile,
+                                              onlineActionsAllowed: offlinePlayback?.onlineActionsAllowed != false))
         .preference(key: DYTouchpadActionsKey.self, value: isCurrent && onBack == nil ? DYTouchpadActions(id: item.id, view: AnyView(actions(fg))) : nil)
         .animation(.snappy, value: heart)
         .onChange(of: isCurrent) { _, c in
@@ -5004,7 +5030,7 @@ struct DYUpstreamVideoPage: View {
     }
 
     /// 概念简洁首页的按钮列：不放头像（左下作者区已有），只有实心图标。尺寸同概念模式，由外壳按屏幕高度给（矮屏自动收）。
-    /// 分享键就是这条视频的「更多」菜单（转发 / 不感兴趣 / 下载 / 倍速…），列里不再单放「…」。
+    /// 分享键就是转发（弹对话框）；不感兴趣 / 倍速 / 稍后再看等在导航胶囊的「更多」里。
     private func conceptColumn(_ fg: Color) -> some View {
         let l = conceptRailLayout
         return VStack(spacing: l.spacing) {
@@ -5017,7 +5043,11 @@ struct DYUpstreamVideoPage: View {
             DYConceptRailButton(icon: "star.fill", text: DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
                                 tint: collected ? theme.status.warning.color(for: scheme) : fg, id: "douyin.collect", name: "收藏",
                                 scale: l.glyph, number: l.number, blocksTap: { boost.blocksTap }, action: collectWithHUD)
-            moreMenu(fg, share: true)
+            // 分享键就是转发：从这里弹出漫画对话框（朋友 / 复制链接 / 下载 / 其他分享）
+            DYConceptRailButton(icon: "arrowshape.turn.up.right.fill", text: DYFormat.count(item.stats.share), tint: fg,
+                                id: "douyin.share", name: "转发", scale: l.glyph, number: l.number,
+                                blocksTap: { boost.blocksTap }) { DYForwardBubblePresentation.set($showForwardBubble, true) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { shareAnchor = $0 }
         }
         .padding(.vertical, DYConceptRailLayout.verticalPadding)
         .frame(width: DYConceptMetrics.width)
