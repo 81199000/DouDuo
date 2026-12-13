@@ -606,3 +606,69 @@ struct DYConceptRailLayout: Equatable {
         return fitting(h - DYConceptMetrics.railBottom(items: 5) - 12, avatar: shows)
     }
 }
+
+
+/// 概念简洁：从转发键弹出的漫画对话框（直播间用）。样式、比例和视频的转发对话框一致：尖角指着转发键，点外面或再点转发键收回
+struct DYConceptShareBubble: View {
+    let anchor: CGRect
+    let title: String
+    let url: URL
+    let text: String
+    let onClose: () -> Void
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        GeometryReader { geo in
+            let g = geo.frame(in: .global)
+            let a = anchor.offsetBy(dx: -g.minX, dy: -g.minY)
+            let tail = DYConceptMetrics.bubbleTail
+            let tailBottom = DYConceptMetrics.bubbleTailBottom
+            ZStack(alignment: .bottomTrailing) {
+                Color.black.opacity(0.18)
+                    .contentShape(Rectangle())
+                    .onTapGesture { DYLiveModel.log("DDFORWARD live bubble close src=outside"); onClose() }
+                    .accessibilityHidden(true)
+                panel
+                    .padding(.trailing, tail)
+                    .glassEffect(.regular.tint(Color.black.opacity(0.6)),
+                                 in: DYSpeechBubble(radius: 26, tail: tail, tailBottom: tailBottom))
+                    .environment(\.colorScheme, .dark)
+                    .scaleEffect(DYConceptMetrics.forwardBubbleScale, anchor: UnitPoint(x: 1, y: 1))
+                    .padding(.trailing, max(0, geo.size.width - a.minX + 2))
+                    .padding(.bottom, max(8, geo.size.height - (a.midY + tailBottom)))
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .accessibilityIdentifier("douyin.feed.live.shareBubble")
+    }
+
+    private var panel: some View {
+        let fg = theme.media.onMedia.color(for: scheme)
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(.headline).foregroundStyle(fg)
+            HStack(spacing: 18) {
+                Button {
+                    UIPasteboard.general.string = text + " " + url.absoluteString
+                    DYActionHUD.show("已复制直播间链接", icon: "link")
+                    onClose()
+                } label: { tile("link", "复制链接", fg) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("douyin.feed.live.share.copy")
+                ShareLink(item: url, subject: Text(title), message: Text(text)) { tile("square.and.arrow.up", "其他分享", fg) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("douyin.feed.live.share.other")
+            }
+        }
+        .padding(20)
+        .fixedSize()
+    }
+
+    private func tile(_ icon: String, _ label: String, _ fg: Color) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(fg)
+                .frame(width: 52, height: 52).glassEffect(.clear, in: .circle)
+            Text(label).font(.caption).foregroundStyle(fg.opacity(0.9))
+        }
+    }
+}
