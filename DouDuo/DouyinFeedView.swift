@@ -2156,7 +2156,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     /// 沉浸只在播放时生效：暂停后顶栏 / 状态栏 / 模块入口都回来（直播卡没有暂停态，一直沉浸）
     private var immersiveOn: Bool {
-        DYImmersiveState.shared.on && tab != .live && !DYPlaybackVisibility.shared.paused
+        guard tab != .live, !DYPlaybackVisibility.shared.paused else { return false }
+        // 概念简洁：视频播放时同样藏时间 / 信号（灵动岛两侧），盖着别的页面时不藏
+        let conceptPlaying = chromeMode == .conceptRail && !overlayOpen && !showSettings && web == nil
+        return DYImmersiveState.shared.on || conceptPlaying
     }
 
     private var chrome: some View {
@@ -2185,13 +2188,19 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .overlayPreferenceValue(DYFeedRailPreference.self) { entries in
             if railMode, !commentsOpen {
                 let entry = entries.first { $0.tab == tab && (tab != .recommend || $0.id == currentID) }
-                rootActionRail(entry, selector: false)
+                if chromeMode == .conceptRail {
+                    conceptTopRail(entry)
+                } else {
+                    rootActionRail(entry, selector: false)
+                }
             }
         }
         .overlay {
             if railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen {
                 if tab == .live, layoutAModuleAnchor.active, feedHost.width > 1 {
                     layoutAModuleButton.modifier(DYRailInputLock())
+                } else if chromeMode == .conceptRail {
+                    conceptNavDock
                 } else if tab == .live, !live.entered {
                     rootActionRail(DYFeedRailEntry(id: "live-channel", tab: .live, actions: AnyView(liveChannelActions)), selector: true)
                 } else {
@@ -2916,6 +2925,67 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .modifier(DYRailInputLock())
     }
 
+    /// 概念简洁：右缘上面那根按钮胶囊（当前视频的点赞等；直播频道放直播那一列），坐在导航胶囊正上方
+    private func conceptTopRail(_ entry: DYFeedRailEntry?) -> some View {
+        let liveColumn = tab == .live && !live.entered && !live.clean
+        let actions: AnyView? = entry.map(\.actions) ?? (liveColumn ? AnyView(liveChannelActions) : nil)
+        return DDBoostFade {
+            if let actions { actions.id(entry.map { "\($0.tab)-\($0.id)" } ?? "live-channel") }
+        }
+        // 列宽 54、胶囊宽 44 居中：右边距扣掉多出的一半，胶囊和下面那根对齐
+        .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
+        .padding(.bottom, DYConceptMetrics.railBottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+        .ignoresSafeArea(.keyboard)
+        .modifier(DYRailInputLock())
+    }
+
+    /// 概念简洁：右下角黑色导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），视频进度画在它外圈
+    @ViewBuilder
+    private var conceptNavDock: some View {
+        if #available(iOS 27.1, *) {
+            DYConceptNavCapsule(channel: tab, mineSelected: false, messagesSelected: false,
+                                unread: noticeUnread, immersive: DYImmersiveState.shared.on && tab != .live,
+                                onChannel: { tapChannel($0, switchTab: selectTab) },
+                                onMessages: { messagesStartOnMine = false; showMessages = true },
+                                onMine: { messagesStartOnMine = true; showMessages = true },
+                                onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
+                                moreItems: conceptRailMoreItems, progressRing: tab != .live)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+                .ignoresSafeArea(.keyboard)
+                .modifier(DYRailInputLock())
+        }
+    }
+
+    @AppStorage("douyin_muted_v1") private var conceptMuted = false
+    @AppStorage("douyin_bg_play_v1") private var conceptBgPlay = false
+    @AppStorage("douyin_autoplay_v1") private var conceptAutoNext = false
+    @AppStorage(DYVideoFit.preferenceKey) private var conceptFill = DYVideoFit.defaultFillWidth
+
+    /// 概念简洁「更多」对话框：关注 / 搜索 / 沉浸，再接铺满、静音、听书、连播和设置
+    private var conceptRailMoreItems: [DYConceptMoreItem] {
+        [
+            DYConceptMoreItem(id: "douyin.concept.follow", title: "关注", icon: tab == .follow ? "person.2.fill" : "person.2") {
+                tapChannel(.follow, switchTab: selectTab)
+            },
+            DYConceptMoreItem(id: "douyin.concept.search", title: "搜索", icon: "magnifyingglass") { openSearch() },
+            DYConceptMoreItem(id: "douyin.concept.immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right") {
+                withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = true }
+            },
+            DYConceptMoreItem(id: DYVideoFit.moreIdentifier, title: "铺满", icon: "rectangle.expand.vertical",
+                              isOn: conceptFill, closes: false) { conceptFill.toggle() },
+            DYConceptMoreItem(id: "douyin.quick.muted", title: "静音", icon: conceptMuted ? "speaker.slash.fill" : "speaker.wave.2",
+                              isOn: conceptMuted, closes: false) { conceptMuted.toggle() },
+            DYConceptMoreItem(id: "douyin.quick.bgplay", title: "听书", icon: "headphones",
+                              isOn: conceptBgPlay, closes: false) { conceptBgPlay.toggle() },
+            DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
+                              isOn: conceptAutoNext, closes: false) { conceptAutoNext.toggle() },
+            DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") { showSettings = true },
+        ]
+    }
+
     /// 极简模式：视频进度画成包住圆形入口的外圈。从 12 点方向顺时针走；拖动进度时变粗变亮。
     /// 进度每 0.25 秒更新一次：只让这颗小视图订阅 DDRailProgress，别挂在根视图上（否则整屏跟着重算，1.3.13 卡顿主因）。
     private var railProgressRing: some View {
@@ -3282,20 +3352,21 @@ struct DDClassicTopInset: ViewModifier {
 /// - rail 简洁：页签收进右侧功能栏的圆形模块入口，搜索进该入口的菜单
 /// - minimal 极简：同简洁，并且隐藏作者和标题
 enum DDChromeMode: String, CaseIterable, Identifiable {
-    case classic, rail, minimal, duoClassic, concept
+    case classic, rail, minimal, duoClassic, concept, conceptRail
     static let key = "douyin_chrome_mode_v1"
     var id: String { rawValue }
     var title: String {
-        switch self { case .classic: "默认"; case .rail: "简洁"; case .minimal: "极简"; case .duoClassic: "经典"; case .concept: "概念" }
+        switch self { case .classic: "默认"; case .rail: "简洁"; case .minimal: "极简"; case .duoClassic: "经典"; case .concept: "概念"; case .conceptRail: "概念简洁" }
     }
     var symbol: String {
-        switch self { case .classic: "rectangle.topthird.inset.filled"; case .rail: "sidebar.right"; case .minimal: "rectangle"; case .duoClassic: "play.rectangle.on.rectangle"; case .concept: "capsule.portrait" }
+        switch self { case .classic: "rectangle.topthird.inset.filled"; case .rail: "sidebar.right"; case .minimal: "rectangle"; case .duoClassic: "play.rectangle.on.rectangle"; case .concept: "capsule.portrait"; case .conceptRail: "capsule.portrait.fill" }
     }
     /// 概念模式沿用经典的整套交互（系统 Tab、左右滑切频道、经典评论/分享面板），只换首页的按钮列和底栏。
     /// 所有「是不是经典」的判断都走这里，别再直接比 duoClassic。
     static func isClassic(_ raw: String) -> Bool { raw == duoClassic.rawValue || raw == concept.rawValue }
     static func isConcept(_ raw: String) -> Bool { raw == concept.rawValue }
-    var usesRail: Bool { self == .rail || self == .minimal }
+    /// 概念简洁：交互照简洁（进度画在胶囊外圈、左右滑快进），外观换成概念的两根胶囊
+    var usesRail: Bool { self == .rail || self == .minimal || self == .conceptRail }
     static var availableCases: [Self] {
         if #available(iOS 27.1, *) { return allCases }
         return [.classic, .rail, .minimal]
@@ -4786,7 +4857,8 @@ struct DYUpstreamVideoPage: View {
 
     private func railEntry(_ fg: Color) -> [DYFeedRailEntry] {
         guard isCurrent, onBack == nil, let rootRailTab else { return [] }
-        return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(actions(fg)))]
+        let column = chromeMode == .conceptRail ? AnyView(conceptColumn(fg)) : AnyView(actions(fg))
+        return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: column)]
     }
 
     /// 加入稍后再看。抖音确认了才提示成功。
@@ -4920,6 +4992,56 @@ struct DYUpstreamVideoPage: View {
         .themeShadow(.mediaLabel)
     }
 
+    /// 概念简洁首页的按钮胶囊（同概念模式：头像套在顶端圆弧里、实心图标 80%）。
+    /// 分享键就是这条视频的「更多」菜单（转发 / 不感兴趣 / 下载 / 倍速…），胶囊里不再单放「…」。
+    private func conceptColumn(_ fg: Color) -> some View {
+        VStack(spacing: DYConceptMetrics.railSpacing) {
+            conceptAvatar
+                .padding(.bottom, 8)   // 关注加号压在头像下沿，给它留位
+            DYConceptRailButton(icon: "heart.fill", text: DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
+                                tint: liked ? theme.status.danger.color(for: scheme) : fg, id: "douyin.like", name: "点赞",
+                                blocksTap: { boost.blocksTap }, action: onLike)
+            DYConceptRailButton(icon: "ellipsis.bubble.fill", text: DYFormat.count(item.stats.comment), tint: fg,
+                                id: "douyin.comments", name: "评论", blocksTap: { boost.blocksTap }, action: onComments)
+            DYConceptRailButton(icon: "star.fill", text: DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
+                                tint: collected ? theme.status.warning.color(for: scheme) : fg, id: "douyin.collect", name: "收藏",
+                                blocksTap: { boost.blocksTap }, action: onCollect)
+            moreMenu(fg, share: true)
+        }
+        .padding(.top, DYConceptMetrics.avatarInset)
+        .padding(.bottom, 6)
+        .frame(width: DYConceptMetrics.width)
+        .ddMediaGlassCapsule()
+        .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
+        .opacity(chromeHidden ? 0 : 1)
+        .allowsHitTesting(!chromeHidden)
+        .accessibilityHidden(chromeHidden)
+        .frame(width: DYRailCapsule.columnWidth)
+        .themeShadow(.mediaLabel)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.video.actions")
+    }
+
+    /// 头像与胶囊顶端半圆同心；未关注时红色加号压在下沿正中
+    private var conceptAvatar: some View {
+        let d = DYConceptMetrics.avatarDiameter
+        let followed = (item.author.follow ?? 0) > 0
+        return Button(action: { if !boost.blocksTap { onAuthor() } }) {
+            CachedAsyncImage(url: item.author.avatar.flatMap(URL.init(string:))) { img in
+                img.resizable().scaledToFill()
+            } placeholder: { theme.media.chromeFill.color(for: scheme) }
+            .frame(width: d, height: d)
+            .clipShape(Circle())
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("作者，" + item.author.name)
+        .accessibilityIdentifier("douyin.author.avatar")
+        .overlay(alignment: .bottom) {
+            if !followed { DYAuthorFollowMark(followed: false).offset(y: 7).allowsHitTesting(false) }
+        }
+    }
+
     private func railSlots(_ fg: Color) -> [DYRailSlot] {
         var out = [
             DYRailSlot(id: "douyin.like", icon: liked ? "heart.fill" : "heart", text: DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
@@ -4939,7 +5061,7 @@ struct DYUpstreamVideoPage: View {
 
     /// 「更多」：转发 / 不感兴趣 / 下载 → 铺满宽度 / 倍速 / 静音 / 听书 / 自动连播 → 发弹幕 → 设置。
     @ViewBuilder
-    private func moreMenu(_ fg: Color) -> some View {
+    private func moreMenu(_ fg: Color, share: Bool = false) -> some View {
         Menu {
             ControlGroup {
                 if offlinePlayback?.onlineActionsAllowed == false {
@@ -5007,7 +5129,12 @@ struct DYUpstreamVideoPage: View {
             }
             moreExtras
         } label: {
-            DYRailMoreLabel(tint: fg)
+            if share {
+                DYConceptRailLabel(icon: "arrowshape.turn.up.right.fill", text: DYFormat.count(item.stats.share), tint: fg)
+                    .accessibilityLabel("分享")
+            } else {
+                DYRailMoreLabel(tint: fg)
+            }
         }
         .menuStyle(.button)
         .buttonStyle(.plain)

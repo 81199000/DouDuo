@@ -61,6 +61,8 @@ struct DYConceptNavCapsule: View {
     let onImmersive: () -> Void
     /// 「更多」面板里的格子（由首页提供：关注、搜索、沉浸、各开关、设置）
     let moreItems: [DYConceptMoreItem]
+    /// 概念简洁：视频进度画在胶囊外圈（黑色彩虹炫光）
+    var progressRing = false
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
@@ -196,6 +198,9 @@ struct DYConceptNavCapsule: View {
         // 浅黑玻璃：和上面透明的按钮胶囊区分开
         .glassEffect(.regular.tint(Color.black.opacity(0.6)), in: .capsule)
         .environment(\.colorScheme, .dark)
+        .overlay {
+            if progressRing { DYConceptProgressRing().padding(-DYConceptProgressRing.outset) }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
                 .updating($touch) { v, state, _ in
@@ -308,5 +313,188 @@ struct DYSpeechBubble: Shape {
                  startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
         p.closeSubpath()
         return p
+    }
+}
+
+/// 概念按钮胶囊里的一格：实心图标（简洁模式的 80%）+ 下面的数字
+struct DYConceptRailLabel: View {
+    let icon: String
+    let text: String
+    let tint: Color
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let k = DYConceptMetrics.railGlyphScale
+        VStack(spacing: 1) {
+            Image(systemName: icon)
+                .font(.system(size: theme.media.actionGlyphSize * k, weight: .regular, design: .rounded))
+                .foregroundStyle(tint)
+                .frame(width: 34 * k, height: 34 * k)
+            Text(text).font(.system(size: 10, weight: .medium)).monospacedDigit()
+                .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(width: DYRailCapsule.width, height: 50 * k, alignment: .top)
+        .contentShape(Rectangle())
+    }
+}
+
+struct DYConceptRailButton: View {
+    let icon: String
+    let text: String
+    let tint: Color
+    let id: String
+    let name: String
+    var blocksTap: () -> Bool = { false }
+    let action: () -> Void
+    var body: some View {
+        Button(action: { if !blocksTap() { action() } }) {
+            DYConceptRailLabel(icon: icon, text: text, tint: tint)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name + "，" + text)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// 概念简洁：导航胶囊外圈的视频进度。单独订阅 DDRailProgress，进度变化只重画这一圈。
+struct DYConceptProgressRing: View {
+    /// 外圈伸出胶囊边缘的距离（线宽 + 一点缝）
+    static let outset: CGFloat = 3.5
+    @ObservedObject private var progress = DDRailProgress.shared
+    var body: some View {
+        DYRainbowCapsuleStroke(fraction: max(progress.fraction, 0.004), seeking: progress.seeking)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("douyin.concept.progress")
+            .accessibilityValue("\(Int(progress.fraction * 100))%")
+    }
+}
+
+/// 交给 Core Animation 画：每 0.25s 只改一次 strokeEnd，补间和彩虹流转都在渲染服务里跑，不占主线程
+private struct DYRainbowCapsuleStroke: UIViewRepresentable {
+    let fraction: Double
+    let seeking: Bool
+    func makeUIView(context: Context) -> DYRainbowCapsuleView { DYRainbowCapsuleView() }
+    func updateUIView(_ v: DYRainbowCapsuleView, context: Context) {
+        v.setSeeking(seeking)
+        v.set(fraction)
+    }
+}
+
+/// 黑底彩虹炫光进度：黑色轨道 + 角向彩虹渐变（缓慢旋转流光）+ 一层更宽的半透明光晕。
+/// 从胶囊顶端正中出发，顺时针绕一圈。
+final class DYRainbowCapsuleView: UIView {
+    private let track = CAShapeLayer()
+    private let lineBox = CALayer(), lineGradient = CAGradientLayer(), lineMask = CAShapeLayer()
+    private let glowBox = CALayer(), glowGradient = CAGradientLayer(), glowMask = CAShapeLayer()
+    private var last: Double = -1
+    private var lineWidth: CGFloat = 2.5
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+        backgroundColor = .clear
+        track.fillColor = UIColor.clear.cgColor
+        track.strokeColor = UIColor.black.withAlphaComponent(0.55).cgColor
+        layer.addSublayer(track)
+        // 彩虹：饱和但不刺眼，首尾同色让角向渐变接缝看不出来
+        let hues: [CGFloat] = [0.0, 0.08, 0.15, 0.33, 0.5, 0.6, 0.75, 0.88, 1.0]
+        let colors = hues.map { UIColor(hue: $0.truncatingRemainder(dividingBy: 1), saturation: 0.85, brightness: 1, alpha: 1).cgColor }
+        for (box, gradient, mask) in [(glowBox, glowGradient, glowMask), (lineBox, lineGradient, lineMask)] {
+            gradient.type = .conic
+            gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+            gradient.endPoint = CGPoint(x: 0.5, y: 0)
+            gradient.colors = colors
+            box.addSublayer(gradient)
+            mask.fillColor = UIColor.clear.cgColor
+            mask.strokeColor = UIColor.black.cgColor
+            mask.lineCap = .round
+            mask.strokeStart = 0
+            mask.strokeEnd = 0
+            box.mask = mask
+            layer.addSublayer(box)
+        }
+        glowBox.opacity = 0.45
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        spin()
+    }
+
+    /// 彩虹缓慢转圈：进度头的颜色一直在变，像流光。开了「减弱动态效果」就不转。
+    private func spin() {
+        guard window != nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        for g in [lineGradient, glowGradient] where g.animation(forKey: "spin") == nil {
+            let a = CABasicAnimation(keyPath: "transform.rotation.z")
+            a.fromValue = 0
+            a.toValue = 2 * Double.pi
+            a.duration = 8
+            a.repeatCount = .infinity
+            a.isRemovedOnCompletion = false
+            g.add(a, forKey: "spin")
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        let path = Self.capsulePath(bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2))
+        // 渐变层做成覆盖整块的正方形，转起来不露角
+        let side = hypot(bounds.width, bounds.height) + 24
+        let square = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
+        track.frame = bounds; track.path = path; track.lineWidth = lineWidth
+        for (box, gradient, mask, width) in [(lineBox, lineGradient, lineMask, lineWidth), (glowBox, glowGradient, glowMask, lineWidth * 3)] {
+            box.frame = bounds
+            gradient.frame = square
+            mask.frame = bounds
+            mask.path = path
+            mask.lineWidth = width
+        }
+        CATransaction.commit()
+        spin()
+    }
+
+    /// 竖胶囊：顶端正中出发，顺时针一圈
+    static func capsulePath(_ r: CGRect) -> CGPath {
+        let radius = min(r.width, r.height) / 2
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: r.midX, y: r.minY))
+        p.addArc(withCenter: CGPoint(x: r.midX, y: r.minY + radius), radius: radius,
+                 startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
+        p.addArc(withCenter: CGPoint(x: r.midX, y: r.maxY - radius), radius: radius,
+                 startAngle: 0, endAngle: .pi, clockwise: true)
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+        p.addArc(withCenter: CGPoint(x: r.midX, y: r.minY + radius), radius: radius,
+                 startAngle: .pi, endAngle: 1.5 * .pi, clockwise: true)
+        return p.cgPath
+    }
+
+    /// 拖动进度时变粗、光晕更亮
+    func setSeeking(_ on: Bool) {
+        let w: CGFloat = on ? 4 : 2.5
+        guard w != lineWidth else { return }
+        lineWidth = w
+        glowBox.opacity = on ? 0.8 : 0.45
+        setNeedsLayout()
+    }
+
+    func set(_ f: Double) {
+        let v = CGFloat(max(0, min(1, f)))
+        guard Double(v) != last else { return }
+        // 往回跳（换条 / 拖动 / 循环）直接到位；往前走 0.25s 线性补间（跟进度更新间隔一致）
+        let back = last >= 0 && Double(v) < last
+        last = Double(v)
+        CATransaction.begin()
+        if back { CATransaction.setDisableActions(true) }
+        else { CATransaction.setAnimationDuration(0.25); CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear)) }
+        lineMask.strokeEnd = v
+        glowMask.strokeEnd = v
+        CATransaction.commit()
     }
 }
