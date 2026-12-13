@@ -5010,7 +5010,7 @@ struct DYUpstreamVideoPage: View {
         }
         .padding(.vertical, 8)
         .frame(width: DYConceptMetrics.width)
-        .ddMediaGlassCapsule()
+        // 试验：不要玻璃底，只留图标（靠 mediaLabel 阴影在亮画面上压出轮廓）
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .opacity(chromeHidden ? 0 : 1)
         .allowsHitTesting(!chromeHidden)
