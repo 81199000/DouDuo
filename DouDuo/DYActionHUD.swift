@@ -24,6 +24,10 @@ import UIKit
             try? await Task.sleep(for: .seconds(1.6))
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.18)) { model.visible = false }
+            // 收完再把窗口藏起来：最上层的全屏窗口决定状态栏显不显示，一直挂着会把沉浸 / 概念模式藏掉的时间信号顶出来
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            window?.isHidden = true
         }
     }
 
@@ -41,13 +45,17 @@ import UIKit
     }
 
     private static func install() {
-        if let window, window.windowScene?.activationState == .foregroundActive { return }
+        if let window, window.windowScene?.activationState == .foregroundActive {
+            (window.rootViewController as? DYHUDHostingController)?.setNeedsStatusBarAppearanceUpdate()
+            window.isHidden = false
+            return
+        }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
         let w = DYPassthroughWindow(windowScene: scene)
         w.windowLevel = .alert + 1
         w.backgroundColor = .clear
-        let host = UIHostingController(rootView: DYActionHUDView(model: model))
+        let host = DYHUDHostingController(rootView: DYActionHUDView(model: model))
         host.view.backgroundColor = .clear
         w.rootViewController = host
         w.isHidden = false
@@ -62,12 +70,18 @@ import UIKit
     var tick = 0
 }
 
+/// 提示窗口在最上层时由它回答状态栏：跟着主界面的策略走（沉浸 / 直播间 / 概念播放时藏），不自作主张显示
+private final class DYHUDHostingController: UIHostingController<DYActionHUDView> {
+    override var prefersStatusBarHidden: Bool { DDStatusBarPolicy.shared.hidden }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .none }
+}
+
 /// 不接任何触摸：点按全部落到下面的 App 窗口
 private final class DYPassthroughWindow: UIWindow {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 
-private struct DYActionHUDView: View {
+struct DYActionHUDView: View {
     let model: DYActionHUDModel
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
