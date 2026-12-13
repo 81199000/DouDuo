@@ -3997,7 +3997,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                                         onImmersive: {
                                             if mainTab != .home { mainTab = .home }
                                             cleanScreen.toggle()
-                                        }) { conceptMoreMenu }
+                                        }, moreItems: conceptMoreItems)
                         .ignoresSafeArea(.container, edges: [.bottom, .trailing])
                 }
             } else if !DYClassicBarState.shared.hidden.contains(mainTab) {
@@ -4512,27 +4512,33 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     }
 
     /// 经典顶栏「更多」：铺满宽度 / 静音 / 听书 / 自动连播在表层，其余全在设置页（刷新推荐 / 弹幕 / 界面不在这里重复）。
-    /// 概念模式「更多」：顶栏和底栏都收掉了，关注 / 搜索 / 沉浸放这里，下面接经典「更多」原有的开关。
-    @ViewBuilder
-    private var conceptMoreMenu: some View {
-        Section {
-            Button("关注", systemImage: tab == .follow && mainTab == .home ? "person.2.fill" : "person.2") {
-                if mainTab != .home { mainTab = .home }
-                if tab != .follow { tapChannel(.follow) }
-            }
-            .accessibilityIdentifier("douyin.concept.follow")
-            Button("搜索", systemImage: "magnifyingglass") {
-                if mainTab != .home { mainTab = .home }
-                openSearch()
-            }
-            .accessibilityIdentifier("douyin.concept.search")
-            Button("沉浸模式", systemImage: "arrow.up.left.and.arrow.down.right") {
-                if mainTab != .home { mainTab = .home }
-                cleanScreen.toggle()
-            }
-            .accessibilityIdentifier("douyin.concept.immersive")
+    /// 概念模式「更多」面板：顶栏和底栏都收掉了，关注 / 搜索 / 沉浸放这里，再接经典「更多」原有的开关和设置。
+    private var conceptMoreItems: [DYConceptMoreItem] {
+        func home() { if mainTab != .home { mainTab = .home } }
+        var out = [
+            DYConceptMoreItem(id: "douyin.concept.follow", title: "关注",
+                              icon: tab == .follow && mainTab == .home ? "person.2.fill" : "person.2") {
+                home(); if tab != .follow { tapChannel(.follow) }
+            },
+            DYConceptMoreItem(id: "douyin.concept.search", title: "搜索", icon: "magnifyingglass") { home(); openSearch() },
+            DYConceptMoreItem(id: "douyin.concept.immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right") {
+                home(); cleanScreen.toggle()
+            },
+        ]
+        if DYVideoFit.showsLabeledControl(on: .classicMore) {
+            out.append(DYConceptMoreItem(id: DYVideoFit.moreIdentifier, title: "铺满", icon: "rectangle.expand.vertical",
+                                         isOn: autoFit, closes: false) { autoFit.toggle() })
         }
-        moreExtrasMenu
+        out += [
+            DYConceptMoreItem(id: "douyin.quick.muted", title: "静音", icon: muted ? "speaker.slash.fill" : "speaker.wave.2",
+                              isOn: muted, closes: false) { muted.toggle() },
+            DYConceptMoreItem(id: "douyin.quick.bgplay", title: "听书", icon: "headphones",
+                              isOn: bgPlay, closes: false) { bgPlay.toggle() },
+            DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
+                              isOn: autoNext, closes: false) { autoNext.toggle() },
+            DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") { showSettings = true },
+        ]
+        return out
     }
 
     @ViewBuilder

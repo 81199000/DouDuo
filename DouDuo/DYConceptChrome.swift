@@ -15,6 +15,8 @@ enum DYConceptMetrics {
     static let navItemHeight: CGFloat = 36
     static let navPadding: CGFloat = 4
     static let railSpacing: CGFloat = 2
+    /// 「更多」面板每格宽度
+    static let moreTile: CGFloat = 70
     /// 两根胶囊之间的缝
     static let gap: CGFloat = 8
     static var navHeight: CGFloat { navItemHeight * 5 + navPadding * 2 }
@@ -29,8 +31,19 @@ extension EnvironmentValues {
     @Entry var dyConceptChrome = false
 }
 
+/// 「更多」面板的一格：isOn 为 nil 是普通动作，非 nil 是开关（开着时用主题色高亮）
+struct DYConceptMoreItem: Identifiable {
+    let id: String
+    let title: String
+    let icon: String
+    var isOn: Bool? = nil
+    /// 点完收起面板（跳页类动作收；开关类留着方便连着调）
+    var closes = true
+    let action: () -> Void
+}
+
 @available(iOS 27.1, *)
-struct DYConceptNavCapsule<More: View>: View {
+struct DYConceptNavCapsule: View {
     /// 当前频道；不在首页时为 nil（推荐、直播都不高亮）
     let channel: DYTab?
     let mineSelected: Bool
@@ -41,14 +54,18 @@ struct DYConceptNavCapsule<More: View>: View {
     let onMessages: () -> Void
     let onMine: () -> Void
     let onImmersive: () -> Void
-    @ViewBuilder let more: () -> More
+    /// 「更多」面板里的格子（由首页提供：关注、搜索、沉浸、各开关、设置）
+    let moreItems: [DYConceptMoreItem]
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
+    @Namespace private var glassSpace
+    /// 「更多」展开：导航胶囊就地变形成玻璃面板
+    @State private var moreOpen = false
     /// 手指按住时：(按下的格, 当前指下的格)；松手/被系统取消自动归零
     @GestureState private var touch: Touch?
 
     private struct Touch: Equatable { var start: Int; var current: Int }
-    private struct Entry { let id: String; let title: String; let icon: String; let selected: Bool; let action: (() -> Void)? }
+    private struct Entry { let id: String; let title: String; let icon: String; let selected: Bool; let action: () -> Void }
 
     private var entries: [Entry] {
         [
@@ -61,25 +78,100 @@ struct DYConceptNavCapsule<More: View>: View {
                   selected: messagesSelected, action: onMessages),
             Entry(id: "mine", title: "我的", icon: mineSelected ? "person.crop.circle.fill" : "person.crop.circle",
                   selected: mineSelected, action: onMine),
-            // 更多是系统菜单，只能点开；滑过去松手不触发
-            Entry(id: "more", title: "更多", icon: "ellipsis", selected: false, action: nil),
+            Entry(id: "more", title: "更多", icon: "ellipsis", selected: moreOpen, action: { setMore(true) }),
         ]
     }
 
     private var unreadText: String { unread > 99 ? "99+" : String(unread) }
 
     var body: some View {
-        Group {
-            if immersive {
-                DYImmersiveExitButton(tint: theme.media.onMedia.color(for: scheme), action: onImmersive)
-            } else {
-                capsule
+        ZStack(alignment: .bottomTrailing) {
+            if moreOpen {
+                // 点面板外任意处收起；轻压暗让面板浮起来
+                Color.black.opacity(0.18)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { setMore(false) }
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
             }
+            Group {
+                if immersive {
+                    DYImmersiveExitButton(tint: theme.media.onMedia.color(for: scheme), action: onImmersive)
+                } else {
+                    GlassEffectContainer(spacing: 20) {
+                        if moreOpen { morePanel } else { capsule }
+                    }
+                }
+            }
+            .padding(.trailing, DYConceptMetrics.edge)
+            .padding(.bottom, DYConceptMetrics.bottom)
         }
-        .padding(.trailing, DYConceptMetrics.edge)
-        .padding(.bottom, DYConceptMetrics.bottom)
+        .onChange(of: immersive) { _, on in if on { moreOpen = false } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.conceptDock")
+    }
+
+    private func setMore(_ open: Bool) {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { moreOpen = open }
+    }
+
+    /// 「更多」玻璃面板：从导航胶囊原地长出来（同一块玻璃 glassEffectID 变形），三列图标格
+    private var morePanel: some View {
+        let columns = Array(repeating: GridItem(.fixed(DYConceptMetrics.moreTile), spacing: 6), count: 3)
+        return VStack(alignment: .trailing, spacing: 10) {
+            HStack {
+                Text("更多").font(.headline).foregroundStyle(theme.media.onMedia.color(for: scheme))
+                Spacer()
+                Button { setMore(false) } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
+                        .frame(width: 30, height: 30).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("收起")
+                .accessibilityIdentifier("douyin.concept.more.close")
+            }
+            .padding(.leading, 6)
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(moreItems) { item in moreTile(item) }
+            }
+        }
+        .padding(14)
+        .frame(width: DYConceptMetrics.moreTile * 3 + 6 * 2 + 28)
+        .glassEffect(.regular.tint(Color.black.opacity(0.6)), in: .rect(cornerRadius: 30))
+        .glassEffectID("conceptDock", in: glassSpace)
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.concept.morePanel")
+    }
+
+    private func moreTile(_ item: DYConceptMoreItem) -> some View {
+        let on = item.isOn == true
+        let accent = theme.accent.color(for: scheme)
+        return Button {
+            if item.closes { setMore(false) }
+            item.action()
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: item.icon)
+                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .foregroundStyle(on ? accent : theme.media.onMedia.color(for: scheme))
+                    .frame(width: 46, height: 46)
+                    .background(Circle().fill(on ? accent.opacity(0.22) : Color.white.opacity(0.1)))
+                Text(item.title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.media.onMedia.color(for: scheme).opacity(on ? 1 : 0.85))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(width: DYConceptMetrics.moreTile, height: 74)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: item.isOn)
+        .accessibilityLabel(item.title)
+        .accessibilityValue(item.isOn.map { $0 ? "开" : "关" } ?? "")
+        .accessibilityIdentifier(item.id)
     }
 
     private var capsule: some View {
@@ -91,6 +183,7 @@ struct DYConceptNavCapsule<More: View>: View {
         .frame(width: DYConceptMetrics.width)
         // 浅黑玻璃：和上面透明的按钮胶囊区分开
         .glassEffect(.regular.tint(Color.black.opacity(0.6)), in: .capsule)
+        .glassEffectID("conceptDock", in: glassSpace)
         .environment(\.colorScheme, .dark)
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
@@ -101,7 +194,7 @@ struct DYConceptNavCapsule<More: View>: View {
                     // 原地点按交给格子自己的按钮；滑到别的格再松手才由这里触发
                     let from = index(v.startLocation.y), to = index(v.location.y)
                     guard from != to, abs(v.location.x - DYConceptMetrics.width / 2) < 70 else { return }
-                    list[to].action?()
+                    list[to].action()
                 }
         )
         .overlay(alignment: .topTrailing) { lens(list) }
@@ -135,19 +228,11 @@ struct DYConceptNavCapsule<More: View>: View {
             .opacity(touch?.current == i ? 0 : 1)
             .frame(width: DYConceptMetrics.width, height: DYConceptMetrics.navItemHeight)
             .contentShape(Rectangle())
-        if let action = e.action {
-            Button(action: action) { glyph }
-                .buttonStyle(.plain)
-                .accessibilityLabel(e.title)
-                .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : "douyin.concept.\(e.id)")
-                .accessibilityValue(e.id == "messages" && unread > 0 ? "\(unread) 条未读" : e.selected ? "已选择" : "")
-        } else {
-            Menu { more() } label: { glyph }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .accessibilityLabel("更多")
-                .accessibilityIdentifier("douyin.more")
-        }
+        Button(action: e.action) { glyph }
+            .buttonStyle(.plain)
+            .accessibilityLabel(e.title)
+            .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : e.id == "more" ? "douyin.more" : "douyin.concept.\(e.id)")
+            .accessibilityValue(e.id == "messages" && unread > 0 ? "\(unread) 条未读" : e.selected ? "已选择" : "")
     }
 
     /// 放大镜：指下那一格的图标放大显示在一颗玻璃圆里，左边跟一块文字
