@@ -4860,6 +4860,9 @@ struct DYUpstreamVideoPage: View {
                 .animation(.easeOut(duration: 0.15), value: boost.boosting)
             }
         }
+        .overlay {
+            if conceptStandalone, !commentsOpen { conceptStandaloneRail(fg) }
+        }
         .overlay(alignment: .bottom) {
             if dm.showInput, rootRailTab == nil || onBack != nil {
                 DYDanmakuBar(model: dm, focused: $danmakuFocused, onSend: sendDanmaku).padding(.bottom, max(insets.bottom, 12) + 6)
@@ -4979,9 +4982,12 @@ struct DYUpstreamVideoPage: View {
     /// 小红书式右侧栏：一根竖向液态玻璃胶囊（赞 / 评论 / 收藏 / 搜索，数字在图标下），下方单独一颗「更多」圆按钮
     @Environment(\.dyRootRailTab) private var rootRailTab
 
+    /// 概念简洁里不在首页按钮列里的视频（朋友发的、博主主页、我的作品、搜索…）：按钮列自己画，和首页同位置同尺寸
+    private var conceptStandalone: Bool { chromeMode == .conceptRail && (rootRailTab == nil || onBack != nil) }
+
     private func actionRail(_ fg: Color, edge: HorizontalEdge) -> some View {
         Group {
-            if rootRailTab != nil && onBack == nil {
+            if (rootRailTab != nil && onBack == nil) || conceptStandalone {
                 Color.clear.frame(width: actionColumnWidth, height: 0).allowsHitTesting(false)
             } else {
                 actions(fg)
@@ -4993,30 +4999,52 @@ struct DYUpstreamVideoPage: View {
         .padding(.horizontal, hSize == .compact ? 9 : 0)
     }
 
+    /// 简洁 / 极简：点开的视频（搜索、博主主页、我的、消息）没有底部进度条，
+    /// 进度画在返回键外圈——跟首页模块入口同一颗进度环（同尺寸、同线宽、同颜色）。
+    private func backButton(_ fg: Color, _ onBack: @escaping () -> Void) -> some View {
+        ZStack {
+            Button(action: onBack) {
+                Image(systemName: "chevron.backward")
+                    .font(.title2.weight(.medium))
+                    .foregroundStyle(fg)
+                    .frame(width: DDRailMetrics.entryDiameter, height: DDRailMetrics.entryDiameter)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .ddMediaGlassCircle()   // 亮色模式下视频上的玻璃控件仍保持暗色
+            if chromeMode.usesRail && !usesOfflineFile {
+                DDRailProgressRing(show: isCurrent, fg: fg)
+            }
+        }
+        .frame(width: DDRailMetrics.entryDiameter, height: DDRailMetrics.entryDiameter)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("返回上一层")
+        .accessibilityIdentifier(backIdentifier)
+    }
+
+    /// 概念简洁的单独视频：按钮列和首页 conceptTopRail 同一套位置（列中心对齐屏幕中心、右缘对齐），返回键独立放在点赞上面
+    private func conceptStandaloneRail(_ fg: Color) -> some View {
+        GeometryReader { screen in
+            let h = screen.size.height
+            let layout = DYConceptRailLayout.forScreen(height: h, avatar: false)
+            VStack(spacing: theme.media.actionGroupSpacing) {
+                if let onBack { backButton(fg, onBack).themeShadow(.mediaLabel) }
+                conceptColumn(fg)
+            }
+            .environment(\.dyConceptRailLayout, layout)
+            .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
+            .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: layout.height))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .animation(.easeOut(duration: 0.2), value: layout)
+        }
+        .ignoresSafeArea()
+        .opacity(boost.boosting ? 0 : 1)
+        .animation(.easeOut(duration: 0.15), value: boost.boosting)
+    }
+
     private func actions(_ fg: Color) -> some View {
         VStack(spacing: theme.media.actionGroupSpacing) {
-            if let onBack {
-                // 简洁 / 极简：点开的视频（搜索、博主主页、我的、消息）没有底部进度条，
-                // 进度画在返回键外圈——跟首页模块入口同一颗进度环（同尺寸、同线宽、同颜色）。
-                ZStack {
-                    Button(action: onBack) {
-                        Image(systemName: "chevron.backward")
-                            .font(.title2.weight(.medium))
-                            .foregroundStyle(fg)
-                            .frame(width: DDRailMetrics.entryDiameter, height: DDRailMetrics.entryDiameter)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .ddMediaGlassCircle()   // 亮色模式下视频上的玻璃控件仍保持暗色
-                    if chromeMode.usesRail && !usesOfflineFile {
-                        DDRailProgressRing(show: isCurrent, fg: fg)
-                    }
-                }
-                .frame(width: DDRailMetrics.entryDiameter, height: DDRailMetrics.entryDiameter)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("返回上一层")
-                .accessibilityIdentifier(backIdentifier)
-            }
+            if let onBack { backButton(fg, onBack) }
             DYRailCapsule(slots: railSlots(fg), blocksTap: { boost.blocksTap }, boost: boost)
                 .opacity(chromeHidden ? 0 : 1)
                 .allowsHitTesting(!chromeHidden)
