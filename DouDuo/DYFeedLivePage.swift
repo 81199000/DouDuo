@@ -209,15 +209,8 @@ struct DYFeedLivePage: View {
             if let c = await DYLiveEnterClient.stats(webRid: live.webRid) { liveLikes = c.like; liveViewers = c.viewers; liveTotal = c.total }
             else if isCurrent, DYLiveEnterClient.isEnded(webRid: live.webRid) { markEnded() }
         }
-        .overlay {
-            if shareOpen, isCurrent {
-                DYConceptShareBubble(anchor: shareAnchor, title: "分享直播间", url: live.webURL, text: shareText) {
-                    withAnimation(.easeOut(duration: 0.2)) { shareOpen = false }
-                }
-                .transition(.scale(scale: 0.1, anchor: .trailing).combined(with: .opacity))
-            }
-        }
-        .onChange(of: isCurrent) { _, c in if !c { shareOpen = false } }
+        .modifier(DYConceptLiveShareOverlay(open: $shareOpen, isCurrent: isCurrent, anchor: shareAnchor,
+                                            url: live.webURL, text: shareText))
         .accessibilityIdentifier("douyin.feed.live")
     }
 
@@ -575,5 +568,26 @@ struct DYConceptLiveColumn: View {
         .frame(width: DYConceptMetrics.width)
         .ddMediaGlassCapsule()
         .themeShadow(.mediaLabel)
+    }
+}
+
+/// 概念简洁直播的转发对话框叠层（拆出来：body 太长时编译器推不动类型）
+private struct DYConceptLiveShareOverlay: ViewModifier {
+    @Binding var open: Bool
+    let isCurrent: Bool
+    let anchor: CGRect
+    let url: URL
+    let text: String
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if open, isCurrent {
+                    DYConceptShareBubble(anchor: anchor, title: "分享直播间", url: url, text: text) {
+                        withAnimation(.easeOut(duration: 0.2)) { open = false }
+                    }
+                    .transition(.scale(scale: 0.1, anchor: .trailing).combined(with: .opacity))
+                }
+            }
+            .onChange(of: isCurrent) { _, c in if !c { open = false } }
     }
 }
