@@ -363,13 +363,15 @@ struct DYConceptRailLabel: View {
     let tint: Color
     var scale: CGFloat = DYConceptMetrics.railGlyphScale
     var number: CGFloat = 10
+    /// 宽图标（两个人、眼睛）按点赞心形的宽度收一点，视觉上一样大
+    var iconScale: CGFloat = 1
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let k = scale
         VStack(spacing: 1) {
             Image(systemName: icon)
-                .font(.system(size: theme.media.actionGlyphSize * k, weight: .regular, design: .rounded))
+                .font(.system(size: theme.media.actionGlyphSize * k * iconScale, weight: .regular, design: .rounded))
                 .foregroundStyle(tint)
                 .frame(width: 34 * k, height: 34 * k)
             Text(text).font(.system(size: number, weight: .medium)).monospacedDigit()
@@ -389,11 +391,12 @@ struct DYConceptRailButton: View {
     let name: String
     var scale: CGFloat = DYConceptMetrics.railGlyphScale
     var number: CGFloat = 10
+    var iconScale: CGFloat = 1
     var blocksTap: () -> Bool = { false }
     let action: () -> Void
     var body: some View {
         Button(action: { if !blocksTap() { action() } }) {
-            DYConceptRailLabel(icon: icon, text: text, tint: tint, scale: scale, number: number)
+            DYConceptRailLabel(icon: icon, text: text, tint: tint, scale: scale, number: number, iconScale: iconScale)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name + "，" + text)

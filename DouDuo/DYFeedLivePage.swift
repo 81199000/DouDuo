@@ -544,6 +544,7 @@ final class DYFeedLivePlayerHolder: ObservableObject {
 
 /// 概念简洁：推荐流直播的按钮列。和视频页 conceptColumn 同一套按钮（图标大小、行距、玻璃胶囊都一样），
 /// 本场点赞 / 在看 / 看过 / 转发，转发在第四格，和视频的转发键同一位置；不放「更多」
+// 人数 / 看过两个图标比心形宽（SF Symbols 同字号实测：心 122、两个人 159、眼睛 153），按心形宽度等比收
 struct DYConceptLiveColumn: View {
     let likes: String
     let viewers: String
@@ -558,9 +559,9 @@ struct DYConceptLiveColumn: View {
             DYConceptRailButton(icon: "heart.fill", text: likes, tint: tint, id: "douyin.like", name: "本场点赞",
                                 scale: l.glyph, number: l.number, action: enter)
             DYConceptRailButton(icon: "person.2.fill", text: viewers, tint: tint, id: "douyin.comments", name: "在看人数",
-                                scale: l.glyph, number: l.number, action: enter)
+                                scale: l.glyph, number: l.number, iconScale: 122.0 / 159.0, action: enter)
             DYConceptRailButton(icon: "eye.fill", text: total, tint: tint, id: "douyin.collect", name: "本场看过",
-                                scale: l.glyph, number: l.number, action: enter)
+                                scale: l.glyph, number: l.number, iconScale: 122.0 / 153.0, action: enter)
             DYConceptRailButton(icon: "arrowshape.turn.up.right.fill", text: "转发", tint: tint, id: "douyin.feed.live.share",
                                 name: "转发直播间", scale: l.glyph, number: l.number, action: share)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor($0) }
