@@ -4858,6 +4858,14 @@ struct DYUpstreamVideoPage: View {
         .preference(key: DYFeedInputActivePreference.self, value: isCurrent && dm.showInput)
         .preference(key: DYFeedComposerPreference.self, value: composerEntry)
         .preference(key: DYFeedRailPreference.self, value: railEntry(fg))
+        .task(id: isCurrent) {
+            // 启动参数 -douduo_forward_probe YES：当前视频停 8 秒后自动弹出转发框（只看启动参数，不读设置）
+            guard isCurrent, UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["douduo_forward_probe"] != nil else { return }
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, isCurrent, !showForwardBubble else { return }
+            DYLiveModel.log("DDFORWARD probe open anchor=\(Int(shareAnchor.minX)),\(Int(shareAnchor.minY))")
+            DYForwardBubblePresentation.set($showForwardBubble, true)
+        }
         .modifier(DYForwardBubblePresentation(item: item, isPresented: $showForwardBubble, anchor: shareAnchor,
                                               fromOfflineLibrary: usesOfflineFile,
                                               onlineActionsAllowed: offlinePlayback?.onlineActionsAllowed != false))
