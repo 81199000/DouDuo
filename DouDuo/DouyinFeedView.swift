@@ -5433,17 +5433,17 @@ struct DYClassicVideoPage: View {
         .accessibilityIdentifier("douyin.video.actions")
     }
 
-    /// 概念模式按钮列：玻璃胶囊（与下方导航胶囊区分：这根是透明玻璃），图标尺寸同简洁模式，行距收紧。
+    /// 概念模式按钮列：玻璃胶囊（与下方导航胶囊区分：这根是透明玻璃），实心图标、尺寸为简洁模式的 80%，行距收紧。
     private func conceptRail(_ fg: Color) -> some View {
         VStack(spacing: DYConceptMetrics.railSpacing) {
             conceptAvatar
                 .padding(.bottom, 8)   // 关注加号压在头像下沿，给它留位
-            railItem(liked ? "heart.fill" : "heart", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
-                     tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", onLike)
-            railItem("ellipsis.bubble", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", onComments)
-            railItem(collected ? "star.fill" : "star", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
-                     tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", onCollect)
-            railItem("arrowshape.turn.up.right", DYFormat.count(item.stats.share), tint: fg, "douyin.share") { showShare = true }
+            conceptRailItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
+                            tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", onLike)
+            conceptRailItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", onComments)
+            conceptRailItem("star.fill", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
+                            tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", "收藏", onCollect)
+            conceptRailItem("arrowshape.turn.up.right.fill", DYFormat.count(item.stats.share), tint: fg, "douyin.share", "分享") { showShare = true }
         }
         .foregroundStyle(fg)
         .padding(.top, DYConceptMetrics.avatarInset)
@@ -5454,6 +5454,27 @@ struct DYClassicVideoPage: View {
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.video.actions")
+    }
+
+    private func conceptRailItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ name: String,
+                                 _ act: @escaping () -> Void) -> some View {
+        let k = DYConceptMetrics.railGlyphScale
+        return Button(action: { if !boost.blocksTap { act() } }) {
+            VStack(spacing: 1) {
+                Image(systemName: icon)
+                    .font(.system(size: theme.media.actionGlyphSize * k, weight: .regular, design: .rounded))
+                    .foregroundStyle(tint)
+                    .frame(width: 34 * k, height: 34 * k)
+                Text(text).font(.system(size: 10, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(width: DYRailCapsule.width, height: 50 * k, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name + "，" + text)
+        .accessibilityIdentifier(id)
     }
 
     /// 概念模式头像：圆心与胶囊顶端半圆同心，四周留一样宽的玻璃边；关注加号压在下沿正中。

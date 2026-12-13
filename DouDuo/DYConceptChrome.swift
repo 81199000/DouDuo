@@ -17,6 +17,11 @@ enum DYConceptMetrics {
     static let railSpacing: CGFloat = 2
     /// 「更多」面板每格宽度
     static let moreTile: CGFloat = 70
+    /// 对话框尖角伸出的长度，以及尖角中心离面板底边的距离
+    static let bubbleTail: CGFloat = 12
+    static let bubbleTailBottom: CGFloat = 34
+    /// 按钮胶囊图标：简洁模式的 80%
+    static let railGlyphScale: CGFloat = 0.8
     /// 两根胶囊之间的缝
     static let gap: CGFloat = 8
     static var navHeight: CGFloat { navItemHeight * 5 + navPadding * 2 }
@@ -58,7 +63,6 @@ struct DYConceptNavCapsule: View {
     let moreItems: [DYConceptMoreItem]
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
-    @Namespace private var glassSpace
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
     @State private var moreOpen = false
     /// 手指按住时：(按下的格, 当前指下的格)；松手/被系统取消自动归零
@@ -99,8 +103,15 @@ struct DYConceptNavCapsule: View {
                 if immersive {
                     DYImmersiveExitButton(tint: theme.media.onMedia.color(for: scheme), action: onImmersive)
                 } else {
-                    GlassEffectContainer(spacing: 20) {
-                        if moreOpen { morePanel } else { capsule }
+                    // 面板在胶囊左边，像漫画对话框一样从「更多」那格引出来；胶囊本身不被挡
+                    HStack(alignment: .bottom, spacing: 4) {
+                        if moreOpen {
+                            morePanel
+                                .padding(.bottom, DYConceptMetrics.navPadding + DYConceptMetrics.navItemHeight / 2
+                                         - DYConceptMetrics.bubbleTailBottom)
+                                .transition(.scale(scale: 0.2, anchor: .bottomTrailing).combined(with: .opacity))
+                        }
+                        capsule
                     }
                 }
             }
@@ -116,7 +127,7 @@ struct DYConceptNavCapsule: View {
         withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { moreOpen = open }
     }
 
-    /// 「更多」玻璃面板：从导航胶囊原地长出来（同一块玻璃 glassEffectID 变形），三列图标格
+    /// 「更多」玻璃对话框：三列图标格，右缘尖角指向「更多」那格
     private var morePanel: some View {
         let columns = Array(repeating: GridItem(.fixed(DYConceptMetrics.moreTile), spacing: 6), count: 3)
         return VStack(alignment: .trailing, spacing: 10) {
@@ -138,9 +149,10 @@ struct DYConceptNavCapsule: View {
             }
         }
         .padding(14)
-        .frame(width: DYConceptMetrics.moreTile * 3 + 6 * 2 + 28)
-        .glassEffect(.regular.tint(Color.black.opacity(0.6)), in: .rect(cornerRadius: 30))
-        .glassEffectID("conceptDock", in: glassSpace)
+        .padding(.trailing, DYConceptMetrics.bubbleTail)
+        .frame(width: DYConceptMetrics.moreTile * 3 + 6 * 2 + 28 + DYConceptMetrics.bubbleTail)
+        .glassEffect(.regular.tint(Color.black.opacity(0.6)),
+                     in: DYSpeechBubble(radius: 26, tail: DYConceptMetrics.bubbleTail, tailBottom: DYConceptMetrics.bubbleTailBottom))
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.concept.morePanel")
@@ -183,7 +195,6 @@ struct DYConceptNavCapsule: View {
         .frame(width: DYConceptMetrics.width)
         // 浅黑玻璃：和上面透明的按钮胶囊区分开
         .glassEffect(.regular.tint(Color.black.opacity(0.6)), in: .capsule)
-        .glassEffectID("conceptDock", in: glassSpace)
         .environment(\.colorScheme, .dark)
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
@@ -262,5 +273,40 @@ struct DYConceptNavCapsule: View {
             .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
             .accessibilityHidden(true)
         }
+    }
+}
+
+/// 漫画对话框：圆角矩形 + 右缘一个弯弯的尖角（尖角指向右边的「更多」）
+struct DYSpeechBubble: Shape {
+    var radius: CGFloat
+    var tail: CGFloat
+    /// 尖角中心离底边的距离
+    var tailBottom: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width - tail, height: rect.height)
+        let r = min(radius, body.height / 2, body.width / 2)
+        let cy = min(max(rect.maxY - tailBottom, body.minY + r + 10), body.maxY - r - 10)
+        let half: CGFloat = 10
+        var p = Path()
+        p.move(to: CGPoint(x: body.minX + r, y: body.minY))
+        p.addLine(to: CGPoint(x: body.maxX - r, y: body.minY))
+        p.addArc(center: CGPoint(x: body.maxX - r, y: body.minY + r), radius: r,
+                 startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
+        p.addLine(to: CGPoint(x: body.maxX, y: cy - half))
+        // 尖角：上沿微凹、下沿微凸，像手画的对话框
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: cy + 3), control: CGPoint(x: body.maxX + tail * 0.45, y: cy - 2))
+        p.addQuadCurve(to: CGPoint(x: body.maxX, y: cy + half), control: CGPoint(x: body.maxX + tail * 0.35, y: cy + half - 1))
+        p.addLine(to: CGPoint(x: body.maxX, y: body.maxY - r))
+        p.addArc(center: CGPoint(x: body.maxX - r, y: body.maxY - r), radius: r,
+                 startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
+        p.addLine(to: CGPoint(x: body.minX + r, y: body.maxY))
+        p.addArc(center: CGPoint(x: body.minX + r, y: body.maxY - r), radius: r,
+                 startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
+        p.addLine(to: CGPoint(x: body.minX, y: body.minY + r))
+        p.addArc(center: CGPoint(x: body.minX + r, y: body.minY + r), radius: r,
+                 startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        p.closeSubpath()
+        return p
     }
 }
