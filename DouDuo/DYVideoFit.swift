@@ -41,7 +41,7 @@ enum DYVideoFit {
 
     /// `duoClassic` 走顶栏更多；其余界面模式走播放页更多。
     static func moreSurface(for chromeMode: String) -> Surface {
-        chromeMode == "duoClassic" ? .classicMore : .upstreamMore
+        DDChromeMode.isClassic(chromeMode) ? .classicMore : .upstreamMore
     }
 
     static func storedFillWidth(in defaults: UserDefaults) -> Bool {
