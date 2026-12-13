@@ -3870,6 +3870,7 @@ struct DYForwardScreen: View {
         .onAppear {
             panelVisible = true
             model.presented = true
+            model.resetRevive()
             model.pickStatus = ""
             let work = item.webURL.lastPathComponent
             model.onPickSent = { [model] contact in
@@ -4398,25 +4399,47 @@ struct DYForwardOfficialScreen: View {
     }
     private var pickSearching = false
     private var reviving: Task<Void, Never>?
+    private var reviveCount = 0
+    func resetRevive() { reviveCount = 0 }
+    /// 网页分享浮层「外壳还在、朋友被清空」时用：先让浮层收起再重新悬停叫出来，等朋友真的回来再排版。
+    /// 每次打开最多 5 次，避免官网一直不给时空转
+    static let reviveJS = #"""
+    (() => {
+      const entry = document.querySelector('[data-e2e="video-share-icon-container"]') || document.querySelector('[data-e2e="video-player-share"]');
+      const panel = document.querySelector('[data-e2e="video-share-container"]');
+      if (panel && panel.querySelector('[data-userid]')) return 'rows';
+      if (!entry) return 'no-entry';
+      for (let node = entry, depth = 0; node && depth < 5; node = node.parentElement, depth++) {
+        const key = Object.keys(node).find(k => k.startsWith('__reactProps'));
+        const props = key && node[key];
+        if (!props || typeof props.onMouseEnter !== 'function') continue;
+        const ev = {currentTarget: node, target: entry, relatedTarget: document.body, preventDefault(){}, stopPropagation(){}};
+        if (typeof props.onMouseLeave === 'function') props.onMouseLeave(ev);
+        setTimeout(() => props.onMouseEnter(ev), 60);
+        return 'rehover';
+      }
+      return 'no-hover';
+    })()
+    """#
     private func revivePicker() {
-        guard reviving == nil, let web, !fullPage else { return }
-        let work = expectedID
-        DYLiveModel.log("DDPICK revive start")
+        guard reviving == nil, reviveCount < 5, let web, !fullPage else { return }
+        reviveCount += 1
+        let work = expectedID, attempt = reviveCount
         reviving = Task { [weak self, weak web] in
             defer { self?.reviving = nil }
-            for round in 0..<20 {
+            for round in 0..<24 {
                 guard let self, let web, !Task.isCancelled, self.presented, self.expectedID == work else { return }
-                let raw = try? await web.evaluateJavaScript(Self.openPanelJS) as? String
-                if raw?.contains("ready") == true {
-                    // 浮层回来了，重新排版朋友行（applyPicker 自己等到有朋友才算好）
-                    DYLiveModel.log("DDPICK revive ready round=\(round)")
+                let state = (try? await web.evaluateJavaScript(Self.reviveJS) as? String) ?? "nil"
+                if state == "rows" {
+                    DYLiveModel.log("DDPICK revive ok attempt=\(attempt) round=\(round)")
                     self.applyPicker()
-                    try? await Task.sleep(for: .seconds(2))
                     return
                 }
-                try? await Task.sleep(for: .milliseconds(250))
+                if round == 0 || state != "rehover" { DYLiveModel.log("DDPICK revive attempt=\(attempt) round=\(round) state=\(state)") }
+                // 悬停后给官网一点时间把朋友填回来，再看
+                try? await Task.sleep(for: .milliseconds(round % 4 == 0 ? 600 : 250))
             }
-            DYLiveModel.log("DDPICK revive fail")
+            DYLiveModel.log("DDPICK revive fail attempt=\(attempt)")
         }
     }
     func searchPicker(_ q: String) {
