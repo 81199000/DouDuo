@@ -210,7 +210,7 @@ struct DYFeedLivePage: View {
             else if isCurrent, DYLiveEnterClient.isEnded(webRid: live.webRid) { markEnded() }
         }
         .modifier(DYConceptLiveShareOverlay(open: $shareOpen, isCurrent: isCurrent, anchor: shareAnchor,
-                                            url: live.webURL, text: shareText))
+                                            url: room.webURL, text: shareText))
         .accessibilityIdentifier("douyin.feed.live")
     }
 
