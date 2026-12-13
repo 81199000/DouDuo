@@ -37,15 +37,22 @@ enum DYConceptMetrics {
     static func centeredRailBottom(screenHeight h: CGFloat, railHeight: CGFloat) -> CGFloat {
         max(railBottom(items: 5), (h - railHeight) / 2)
     }
-    /// 按钮列缩放：导航胶囊上方到屏幕顶（留 24pt）放得下就 1，放不下按比例缩
-    static func railFit(screenHeight h: CGFloat, railHeight: CGFloat) -> CGFloat {
-        guard railHeight > 0 else { return 1 }
-        return min(1, max(0.6, (h - railBottom(items: 5) - 24) / railHeight))
+    /// 横屏（宽 > 高）时按钮列和导航胶囊左右并排：竖着叠，导航胶囊 + 按钮列比屏幕还高
+    static func sideBySide(_ screen: CGSize) -> Bool { screen.width > screen.height }
+    /// 按钮列右边距：竖屏贴屏幕右缘（与导航胶囊同列）；并排时让出导航胶囊那一列
+    static func railTrailing(_ screen: CGSize) -> CGFloat {
+        sideBySide(screen) ? edge + width + gap : edge
     }
-    /// 导航胶囊的黑色玻璃着色（调浅一点，背后画面能透出来）
-    static let navTint: Double = 0.45
-    /// 简介文字、进度条给右侧这一列让出的宽度
-    static var trailingReserve: CGFloat { width + edge + 8 }
+    /// 按钮列缩放：竖屏量导航胶囊上方到屏幕顶，并排时量整屏（上下各留 16pt）；放得下就 1，放不下按比例缩
+    static func railFit(screen: CGSize, railHeight: CGFloat) -> CGFloat {
+        guard railHeight > 0 else { return 1 }
+        let room = sideBySide(screen) ? screen.height - 32 : screen.height - railBottom(items: 5) - 24
+        return min(1, max(0.6, room / railHeight))
+    }
+    /// 简介文字、进度条给右侧让出的宽度（并排时是两列）
+    static func trailingReserve(_ screen: CGSize) -> CGFloat {
+        sideBySide(screen) ? width * 2 + gap + edge + 12 : width + edge + 8
+    }
 }
 
 extension EnvironmentValues {

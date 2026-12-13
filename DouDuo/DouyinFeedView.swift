@@ -5321,7 +5321,7 @@ struct DYClassicVideoPage: View {
                 info(fg)
                     .frame(maxWidth: bottomBar > 0 ? 560 : .infinity, alignment: .leading)
                     .padding(.trailing, bottomBar > 0 ? railWidth + chromeSidePadding * 2 : 0)
-                    .padding(.trailing, conceptChrome ? max(0, DYConceptMetrics.trailingReserve - contentInsets.trailing) : 0)
+                    .padding(.trailing, conceptChrome ? max(0, DYConceptMetrics.trailingReserve(videoWindow?.bounds.size ?? .zero) - contentInsets.trailing) : 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, chromeSidePadding)
                     .padding(contentInsets)
@@ -5334,14 +5334,19 @@ struct DYClassicVideoPage: View {
                     GeometryReader { viewport in
                         let frame = viewport.frame(in: .global)
                         let window = videoWindow?.bounds ?? frame
-                        // 贴屏幕右缘、坐在右下角导航胶囊正上方（按窗口算，页面本身可能没到屏幕边）
-                        // 横屏 / 矮屏放不下整列时等比缩小，保证不压住下面的导航胶囊、不顶出屏幕
-                        let fit = DYConceptMetrics.railFit(screenHeight: window.height, railHeight: conceptRailHeight)
+                        // 竖屏：贴屏幕右缘，列中心对齐屏幕中心，坐在右下角导航胶囊上方。
+                        // 横屏（外屏横放）：竖着叠不下，按钮列挪到导航胶囊左边并排，在屏幕竖直居中。
+                        // 都按窗口算（页面本身可能没到屏幕边）；万一还放不下就等比缩小，不压导航、不顶出屏幕。
+                        let side = DYConceptMetrics.sideBySide(window.size)
+                        let fit = DYConceptMetrics.railFit(screen: window.size, railHeight: conceptRailHeight)
                         conceptRail(fg)
                             .scaleEffect(fit, anchor: .bottomTrailing)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                            .padding(.trailing, max(0, DYConceptMetrics.edge + frame.maxX - window.maxX))
-                            .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: conceptRailHeight * fit) + frame.maxY - window.maxY))
+                            .padding(.trailing, max(0, DYConceptMetrics.railTrailing(window.size) + frame.maxX - window.maxX))
+                            .padding(.bottom, max(0, (side
+                                ? max(DYConceptMetrics.bottom, (window.height - conceptRailHeight * fit) / 2)
+                                : DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: conceptRailHeight * fit))
+                                + frame.maxY - window.maxY))
                     }
                 }
             } else if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
