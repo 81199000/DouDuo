@@ -30,31 +30,14 @@ enum DYConceptMetrics {
     static func navHeight(items: Int) -> CGFloat { navItemHeight * CGFloat(items) + navPadding * 2 }
     /// 按钮列底边离屏幕底缘：坐在导航胶囊正上方
     static func railBottom(items: Int) -> CGFloat { bottom + navHeight(items: items) + gap }
-    /// 概念模式按钮列：图标为简洁模式的 95%，行距放宽到 8（列在屏幕中间，空间够）
-    static let conceptGlyphScale: CGFloat = 0.95
-    static let conceptSpacing: CGFloat = 8
-    /// 概念模式按钮列底边离屏幕底缘：列中心对齐屏幕中心；屏幕太矮时退到导航胶囊（5 格）上方，绝不压住它
+    /// 概念模式按钮列底边离屏幕底缘：列中心对齐屏幕中心；放不下时坐在导航胶囊（5 格）正上方，绝不压住它
     static func centeredRailBottom(screenHeight h: CGFloat, railHeight: CGFloat) -> CGFloat {
         max(railBottom(items: 5), (h - railHeight) / 2)
     }
-    /// 横屏（宽 > 高）时按钮列和导航胶囊左右并排：竖着叠，导航胶囊 + 按钮列比屏幕还高
-    static func sideBySide(_ screen: CGSize) -> Bool { screen.width > screen.height }
-    /// 按钮列右边距：竖屏贴屏幕右缘（与导航胶囊同列）；并排时让出导航胶囊那一列
-    static func railTrailing(_ screen: CGSize) -> CGFloat {
-        sideBySide(screen) ? edge + width + gap : edge
-    }
-    /// 按钮列缩放：竖屏量导航胶囊上方到屏幕顶，并排时量整屏（上下各留 16pt）；放得下就 1，放不下按比例缩
-    static func railFit(screen: CGSize, railHeight: CGFloat) -> CGFloat {
-        guard railHeight > 0 else { return 1 }
-        let room = sideBySide(screen) ? screen.height - 32 : screen.height - railBottom(items: 5) - 24
-        return min(1, max(0.6, room / railHeight))
-    }
     /// 导航胶囊的黑色玻璃着色（调浅一点，背后画面能透出来）
     static let navTint: Double = 0.45
-    /// 简介文字、进度条给右侧让出的宽度（并排时是两列）
-    static func trailingReserve(_ screen: CGSize) -> CGFloat {
-        sideBySide(screen) ? width * 2 + gap + edge + 12 : width + edge + 8
-    }
+    /// 简介文字、进度条给右侧这一列让出的宽度
+    static var trailingReserve: CGFloat { width + edge + 8 }
 }
 
 extension EnvironmentValues {
@@ -555,5 +538,59 @@ final class DYRainbowCapsuleView: UIView {
         lineMask.strokeEnd = v
         glowMask.strokeEnd = v
         CATransaction.commit()
+    }
+}
+
+/// 概念模式按钮列（头像 + 点赞 / 评论 / 收藏 / 分享）的尺寸：按「导航胶囊上方到屏幕顶」的空间自动收。
+/// 竖屏空间足，用满尺寸（图标为简洁模式的 95%、行距 8）；外屏横放等矮屏先收行距、再一起缩图标和头像，
+/// 直到整列塞进导航胶囊上方。不用 scaleEffect 整体缩，点按区域、阴影、数字都按真实尺寸排。
+struct DYConceptRailLayout: Equatable {
+    /// 图标相对简洁模式的比例
+    var glyph: CGFloat
+    /// 行与行之间的缝
+    var spacing: CGFloat
+    /// 头像直径
+    var avatar: CGFloat
+    /// 数字字号
+    var number: CGFloat
+
+    static let full = DYConceptRailLayout(glyph: 0.95, spacing: 8, avatar: DYConceptMetrics.avatarDiameter, number: 10)
+    /// 再小就点不准了：图标 60%（约 16pt 字形、30pt 行高），头像 26pt
+    static let minimum = DYConceptRailLayout(glyph: 0.6, spacing: 0, avatar: 26, number: 9)
+
+    /// 一格的高度（图标 + 数字）
+    var rowHeight: CGFloat { 50 * glyph }
+    /// 头像下沿给关注加号留的位置
+    var avatarGap: CGFloat { max(5, 8 * avatar / DYConceptMetrics.avatarDiameter) }
+    static let verticalPadding: CGFloat = 6
+    /// 整列高度（与 conceptRail 的 VStack 一一对应：头像 + 加号位 + 4 格 + 4 道缝 + 上下边距）
+    var height: CGFloat { Self.verticalPadding * 2 + avatar + avatarGap + rowHeight * 4 + spacing * 4 }
+
+    /// 在 t∈[0,1] 之间插值：0 = 满尺寸，1 = 最小。行距收得最快（前半程就收完），图标和头像匀速收
+    static func at(_ t: CGFloat) -> DYConceptRailLayout {
+        let t = min(1, max(0, t))
+        func lerp(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat { a + (b - a) * x }
+        return DYConceptRailLayout(glyph: lerp(full.glyph, minimum.glyph, t),
+                                   spacing: lerp(full.spacing, minimum.spacing, min(1, t * 2)),
+                                   avatar: lerp(full.avatar, minimum.avatar, t),
+                                   number: lerp(full.number, minimum.number, t).rounded())
+    }
+
+    /// 给定可用高度，取放得下的最大尺寸（二分找 t）
+    static func fitting(_ room: CGFloat) -> DYConceptRailLayout {
+        if full.height <= room { return full }
+        if minimum.height >= room { return minimum }
+        var lo: CGFloat = 0, hi: CGFloat = 1
+        for _ in 0..<16 {
+            let mid = (lo + hi) / 2
+            if at(mid).height <= room { hi = mid } else { lo = mid }
+        }
+        return at(hi)
+    }
+
+    /// 屏幕高 h：导航胶囊（5 格）上方到屏幕顶（留 12pt）的空间
+    static func forScreen(height h: CGFloat) -> DYConceptRailLayout {
+        guard h > 0 else { return full }
+        return fitting(h - DYConceptMetrics.railBottom(items: 5) - 12)
     }
 }

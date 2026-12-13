@@ -5206,8 +5206,6 @@ struct DYClassicVideoPage: View {
     var onChannelDragEnd: ((CGFloat, CGFloat, CGFloat, Bool) -> Void)? = nil
     /// 已裁成圆形的头像（只在头像加载完时画一次；以前每次 body 重算都重画两遍，滑动时主线程掉帧）
     @State private var authorImage: UIImage?
-    /// 概念模式按钮列实测高度（居中用）
-    @State private var conceptRailHeight: CGFloat = 0
     @State private var followedOverride: Bool?
     @State private var followBusy = false
     private var authorFollowed: Bool { followedOverride ?? ((item.author.follow ?? 0) > 0) }
@@ -5321,7 +5319,7 @@ struct DYClassicVideoPage: View {
                 info(fg)
                     .frame(maxWidth: bottomBar > 0 ? 560 : .infinity, alignment: .leading)
                     .padding(.trailing, bottomBar > 0 ? railWidth + chromeSidePadding * 2 : 0)
-                    .padding(.trailing, conceptChrome ? max(0, DYConceptMetrics.trailingReserve(videoWindow?.bounds.size ?? .zero) - contentInsets.trailing) : 0)
+                    .padding(.trailing, conceptChrome ? max(0, DYConceptMetrics.trailingReserve - contentInsets.trailing) : 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, chromeSidePadding)
                     .padding(contentInsets)
@@ -5334,19 +5332,15 @@ struct DYClassicVideoPage: View {
                     GeometryReader { viewport in
                         let frame = viewport.frame(in: .global)
                         let window = videoWindow?.bounds ?? frame
-                        // 竖屏：贴屏幕右缘，列中心对齐屏幕中心，坐在右下角导航胶囊上方。
-                        // 横屏（外屏横放）：竖着叠不下，按钮列挪到导航胶囊左边并排，在屏幕竖直居中。
-                        // 都按窗口算（页面本身可能没到屏幕边）；万一还放不下就等比缩小，不压导航、不顶出屏幕。
-                        let side = DYConceptMetrics.sideBySide(window.size)
-                        let fit = DYConceptMetrics.railFit(screen: window.size, railHeight: conceptRailHeight)
-                        conceptRail(fg)
-                            .scaleEffect(fit, anchor: .bottomTrailing)
+                        // 贴屏幕右缘，列中心对齐屏幕中心，坐在右下角导航胶囊上方（按窗口算，页面本身可能没到屏幕边）。
+                        // 外屏横放等矮屏：按可用高度自动收行距、缩图标和头像，整列塞进导航胶囊上方。
+                        let layout = DYConceptRailLayout.forScreen(height: window.height)
+                        conceptRail(fg, layout: layout)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                            .padding(.trailing, max(0, DYConceptMetrics.railTrailing(window.size) + frame.maxX - window.maxX))
-                            .padding(.bottom, max(0, (side
-                                ? max(DYConceptMetrics.bottom, (window.height - conceptRailHeight * fit) / 2)
-                                : DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: conceptRailHeight * fit))
-                                + frame.maxY - window.maxY))
+                            .padding(.trailing, max(0, DYConceptMetrics.edge + frame.maxX - window.maxX))
+                            .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: layout.height)
+                                                  + frame.maxY - window.maxY))
+                            .animation(.easeOut(duration: 0.2), value: layout)
                     }
                 }
             } else if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
@@ -5546,43 +5540,42 @@ struct DYClassicVideoPage: View {
         .accessibilityIdentifier("douyin.video.actions")
     }
 
-    /// 概念模式按钮列：博主头像 + 实心图标（无底板），图标为简洁模式的 95%，列中心对齐屏幕中心。
-    private func conceptRail(_ fg: Color) -> some View {
-        VStack(spacing: DYConceptMetrics.conceptSpacing) {
-            conceptAvatar
-                .padding(.bottom, 8)   // 关注加号压在头像下沿，给它留位
+    /// 概念模式按钮列：博主头像 + 实心图标（无底板），列中心对齐屏幕中心。尺寸由 layout 给（矮屏自动收）。
+    private func conceptRail(_ fg: Color, layout l: DYConceptRailLayout) -> some View {
+        VStack(spacing: l.spacing) {
+            conceptAvatar(l)
+                .padding(.bottom, l.avatarGap)   // 关注加号压在头像下沿，给它留位
             conceptRailItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
-                            tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", onLike)
-            conceptRailItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", onComments)
+                            tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", l, onLike)
+            conceptRailItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", l, onComments)
             conceptRailItem("star.fill", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
-                            tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", "收藏", onCollect)
-            conceptRailItem("arrowshape.turn.up.right.fill", DYFormat.count(item.stats.share), tint: fg, "douyin.share", "分享") { showShare = true }
+                            tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", "收藏", l, onCollect)
+            conceptRailItem("arrowshape.turn.up.right.fill", DYFormat.count(item.stats.share), tint: fg, "douyin.share", "分享", l) { showShare = true }
         }
         .foregroundStyle(fg)
-        .padding(.vertical, 6)
+        .padding(.vertical, DYConceptRailLayout.verticalPadding)
         // 不要玻璃底，只留头像和图标；阴影压轮廓，亮画面上也看得清
         .frame(width: DYConceptMetrics.width)
         .themeShadow(.mediaLabel)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conceptRailHeight = $0 }
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.video.actions")
     }
 
     private func conceptRailItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ name: String,
-                                 _ act: @escaping () -> Void) -> some View {
-        let k = DYConceptMetrics.conceptGlyphScale
+                                 _ l: DYConceptRailLayout, _ act: @escaping () -> Void) -> some View {
+        let k = l.glyph
         return Button(action: { if !boost.blocksTap { act() } }) {
             VStack(spacing: 1) {
                 Image(systemName: icon)
                     .font(.system(size: theme.media.actionGlyphSize * k, weight: .regular, design: .rounded))
                     .foregroundStyle(tint)
                     .frame(width: 34 * k, height: 34 * k)
-                Text(text).font(.system(size: 10, weight: .medium)).monospacedDigit()
+                Text(text).font(.system(size: l.number, weight: .medium)).monospacedDigit()
                     .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(width: DYRailCapsule.width, height: 50 * k, alignment: .top)
+            .frame(width: DYRailCapsule.width, height: l.rowHeight, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -5591,8 +5584,8 @@ struct DYClassicVideoPage: View {
     }
 
     /// 概念模式头像：按钮列顶端，和胶囊同宽居中；关注加号压在下沿正中。
-    private var conceptAvatar: some View {
-        let d = DYConceptMetrics.avatarDiameter
+    private func conceptAvatar(_ l: DYConceptRailLayout) -> some View {
+        let d = l.avatar
         return Button(action: guardedAuthor) {
             Group {
                 if let authorImage {
@@ -5612,7 +5605,7 @@ struct DYClassicVideoPage: View {
         .accessibilityLabel("作者，" + item.author.name)
         .accessibilityIdentifier("douyin.author.avatar")
         .overlay(alignment: .bottom) {
-            if let followBadge { followBadge.offset(y: 12) }
+            if let followBadge { followBadge.offset(y: 12 * l.avatar / DYConceptMetrics.avatarDiameter) }
         }
     }
 
