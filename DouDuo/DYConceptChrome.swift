@@ -1,14 +1,17 @@
 import SwiftUI
 
 /// 概念模式：交互沿用经典（系统 Tab、左右滑切频道、经典评论/分享面板），只换首页外壳——
-/// 右缘两根胶囊：上面是互动按钮（透明玻璃，图标同简洁模式），下面贴底是导航（浅黑玻璃，图标：关注 / 推荐 / 直播 / 我的 / 更多）。
+/// 右缘两根胶囊：上面是互动按钮（透明玻璃，图标同简洁模式，作者头像套在顶端圆弧里），下面是导航（浅黑玻璃，图标：推荐 / 直播 / 信息 / 我的 / 更多；关注收在更多里）。
 /// 手指按住导航胶囊：胶囊放大，指下那一格弹出放大镜 + 文字，滑动跟手，松手落在哪格就去哪格。
 enum DYConceptMetrics {
     /// 两根胶囊同宽，与简洁模式的按钮胶囊一致
     static let width: CGFloat = DYRailCapsule.width
-    /// 离屏幕右缘、底缘（再小会被 iPhone 圆角切掉）
+    /// 离屏幕右缘、底缘：底边要高过屏幕右下角圆弧，否则胶囊下端被圆角切掉
     static let edge: CGFloat = 6
-    static let bottom: CGFloat = 12
+    static let bottom: CGFloat = 34
+    /// 作者头像与按钮胶囊顶端圆弧同心：头像直径 = 胶囊宽 - 2 × 这个边距
+    static let avatarInset: CGFloat = 4
+    static var avatarDiameter: CGFloat { width - avatarInset * 2 }
     static let navItemHeight: CGFloat = 36
     static let navPadding: CGFloat = 4
     static let railSpacing: CGFloat = 2
@@ -28,12 +31,14 @@ extension EnvironmentValues {
 
 @available(iOS 27.1, *)
 struct DYConceptNavCapsule<More: View>: View {
-    /// 当前频道；不在首页时为 nil（三个频道都不高亮）
+    /// 当前频道；不在首页时为 nil（推荐、直播都不高亮）
     let channel: DYTab?
     let mineSelected: Bool
+    let messagesSelected: Bool
     let unread: Int
     let immersive: Bool
     let onChannel: (DYTab) -> Void
+    let onMessages: () -> Void
     let onMine: () -> Void
     let onImmersive: () -> Void
     @ViewBuilder let more: () -> More
@@ -47,19 +52,21 @@ struct DYConceptNavCapsule<More: View>: View {
 
     private var entries: [Entry] {
         [
-            Entry(id: "follow", title: "关注", icon: channel == .follow ? "person.2.fill" : "person.2",
-                  selected: channel == .follow, action: { onChannel(.follow) }),
             Entry(id: "recommend", title: "推荐", icon: channel == .recommend ? "house.fill" : "house",
                   selected: channel == .recommend, action: { onChannel(.recommend) }),
             Entry(id: "live", title: "直播", icon: "dot.radiowaves.left.and.right",
                   selected: channel == .live, action: { onChannel(.live) }),
+            Entry(id: "messages", title: unread > 0 ? "信息 · \(unreadText) 条" : "信息",
+                  icon: messagesSelected ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
+                  selected: messagesSelected, action: onMessages),
             Entry(id: "mine", title: "我的", icon: mineSelected ? "person.crop.circle.fill" : "person.crop.circle",
                   selected: mineSelected, action: onMine),
             // 更多是系统菜单，只能点开；滑过去松手不触发
-            Entry(id: "more", title: unread > 0 ? "更多 · \(unread > 99 ? "99+" : String(unread)) 条消息" : "更多",
-                  icon: "ellipsis", selected: false, action: nil),
+            Entry(id: "more", title: "更多", icon: "ellipsis", selected: false, action: nil),
         ]
     }
+
+    private var unreadText: String { unread > 99 ? "99+" : String(unread) }
 
     var body: some View {
         Group {
@@ -113,8 +120,16 @@ struct DYConceptNavCapsule<More: View>: View {
             .font(.system(size: 19, weight: e.selected ? .semibold : .regular, design: .rounded))
             .foregroundStyle(Color.white.opacity(e.selected ? 1 : 0.62))
             .overlay(alignment: .topTrailing) {
-                if e.id == "more" && unread > 0 {
-                    Circle().fill(theme.status.danger.color(for: scheme)).frame(width: 7, height: 7).offset(x: 5, y: -2)
+                if e.id == "messages" && unread > 0 {
+                    Text(unreadText)
+                        .font(.system(size: 10, weight: .bold)).monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 15, minHeight: 15)
+                        .background(Capsule().fill(theme.status.danger.color(for: scheme)))
+                        .fixedSize()
+                        .offset(x: 9, y: -6)
+                        .accessibilityHidden(true)
                 }
             }
             .opacity(touch?.current == i ? 0 : 1)
@@ -124,15 +139,14 @@ struct DYConceptNavCapsule<More: View>: View {
             Button(action: action) { glyph }
                 .buttonStyle(.plain)
                 .accessibilityLabel(e.title)
-                .accessibilityIdentifier("douyin.concept.\(e.id)")
-                .accessibilityValue(e.selected ? "已选择" : "")
+                .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : "douyin.concept.\(e.id)")
+                .accessibilityValue(e.id == "messages" && unread > 0 ? "\(unread) 条未读" : e.selected ? "已选择" : "")
         } else {
             Menu { more() } label: { glyph }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .accessibilityLabel("更多")
                 .accessibilityIdentifier("douyin.more")
-                .accessibilityValue(unread > 0 ? "\(unread) 条未读" : "")
         }
     }
 
