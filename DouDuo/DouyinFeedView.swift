@@ -3589,7 +3589,10 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     private var statusBarImmersive: Bool {
         guard mainTab == .home else { return false }
         let menuImmersive = DYImmersiveState.shared.on && tab != .live && !DYPlaybackVisibility.shared.paused
-        return cleanScreen || menuImmersive
+        // 概念模式：视频播放时藏起时间 / 信号（灵动岛两侧那排），暂停或盖着别的页面时再显示
+        let conceptPlaying = conceptMode && tab != .live && !overlayOpen && !showSettings
+            && !DYPlaybackVisibility.shared.paused
+        return cleanScreen || menuImmersive || conceptPlaying
     }
     private var showMine: Bool {
         get { mainTab == .mine }
