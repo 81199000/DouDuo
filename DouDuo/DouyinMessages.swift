@@ -3928,7 +3928,10 @@ struct DYForwardScreen: View {
         guard !onlineActionsAllowed || !model.sending else { return }
         switch action {
         case "private", "groups": groupsOnly = action == "groups"; query = ""; showContacts = true
-        case "copy": DYCopyVideoLink.copy(item); saveMessage = nil; copiedLink = true; if !usesClassicLayout { model.message = "链接已复制" }
+        case "copy":
+            DYCopyVideoLink.copy(item); saveMessage = nil; copiedLink = true
+            if !usesClassicLayout { model.message = "链接已复制" }
+            DYActionHUD.show("链接已复制", icon: "link")
         case "shortlink":
             // 抖音短链（v.douyin.com/xxx/）：接口要页面签名，走主签名页；生成失败就退回长链接
             guard !shortLinking, let bridge = DouyinBridge.primary else { return }
@@ -3939,9 +3942,11 @@ struct DYForwardScreen: View {
                     UIPasteboard.general.string = DYShareLink.shareText(for: item).replacingOccurrences(of: item.webURL.absoluteString, with: s)
                     saveMessage = nil; copiedLink = true
                     if !usesClassicLayout { model.message = "短链已复制" }
+                    DYActionHUD.show("短链已复制", icon: "link")
                 } else {
                     saveMessage = "短链生成失败，已改为复制长链接"
                     DYCopyVideoLink.copy(item)
+                    DYActionHUD.show("已复制长链接", icon: "link")
                 }
             }
         case "download":
@@ -3954,7 +3959,11 @@ struct DYForwardScreen: View {
                     try await DYSaver.save(item, fromOfflineLibrary: fromOfflineLibrary)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     saveMessage = item.images.isEmpty ? "视频已保存到相册" : "图集已保存到相册"
-                } catch { saveMessage = "保存失败：\(error.localizedDescription)" }
+                    DYActionHUD.show(saveMessage ?? "已保存", icon: "arrow.down.circle.fill", haptic: false)
+                } catch {
+                    saveMessage = "保存失败：\(error.localizedDescription)"
+                    DYActionHUD.show("保存失败", icon: "exclamationmark.circle.fill")
+                }
             }
         case "other": showOtherApps = true
         case "login": showLogin = true

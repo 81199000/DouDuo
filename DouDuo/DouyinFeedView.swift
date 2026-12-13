@@ -2926,18 +2926,24 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     }
 
     /// 概念简洁：右缘上面那根按钮胶囊（当前视频的点赞等；直播频道放直播那一列），坐在导航胶囊正上方
+    /// 和概念模式同一套尺寸：列中心对齐屏幕中心；外屏横放等矮屏按可用高度自动收行距、缩图标，绝不压住导航胶囊。
     private func conceptTopRail(_ entry: DYFeedRailEntry?) -> some View {
         let liveColumn = tab == .live && !live.entered && !live.clean
         let actions: AnyView? = entry.map(\.actions) ?? (liveColumn ? AnyView(liveChannelActions) : nil)
-        return DDBoostFade {
-            if let actions { actions.id(entry.map { "\($0.tab)-\($0.id)" } ?? "live-channel") }
+        return GeometryReader { screen in
+            let h = screen.size.height
+            let layout = DYConceptRailLayout.forScreen(height: h, avatar: false)
+            DDBoostFade {
+                if let actions { actions.id(entry.map { "\($0.tab)-\($0.id)" } ?? "live-channel") }
+            }
+            .environment(\.dyConceptRailLayout, layout)
+            // 列宽 54、胶囊宽 44 居中：右边距扣掉多出的一半，按钮和下面那根对齐
+            .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
+            .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: layout.height))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .animation(.easeOut(duration: 0.2), value: layout)
         }
-        // 列宽 54、胶囊宽 44 居中：右边距扣掉多出的一半，胶囊和下面那根对齐
-        .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
-        // 下面那根外圈多了一道进度光，缝再加宽，光不贴上面这根
-        .padding(.bottom, DYConceptMetrics.railBottom(items: 5) + DYConceptProgressRing.outset + 4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+        .ignoresSafeArea(.container, edges: [.top, .bottom, .trailing])
         .ignoresSafeArea(.keyboard)
         .modifier(DYRailInputLock())
     }
@@ -4613,16 +4619,16 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     private var moreExtrasMenu: some View {
         Section {
             if DYVideoFit.showsLabeledControl(on: .classicMore) {
-                Toggle(isOn: $autoFit) {
+                Toggle(isOn: DYActionHUD.announcing($autoFit, DYVideoFit.title)) {
                     Label(DYVideoFit.title, systemImage: "arrow.up.left.and.arrow.down.right")
                 }
                 .accessibilityIdentifier(DYVideoFit.moreIdentifier)
             }
-            Toggle(isOn: $muted) { Label("静音", systemImage: "speaker.slash") }
+            Toggle(isOn: DYActionHUD.announcing($muted, "静音")) { Label("静音", systemImage: "speaker.slash") }
                 .accessibilityIdentifier("douyin.quick.muted")
-            Toggle(isOn: $bgPlay) { Label("听书模式（后台播放）", systemImage: "headphones") }
+            Toggle(isOn: DYActionHUD.announcing($bgPlay, "听书")) { Label("听书模式（后台播放）", systemImage: "headphones") }
                 .accessibilityIdentifier("douyin.quick.bgplay")
-            Toggle(isOn: $autoNext) { Label("自动连播", systemImage: "play.square.stack") }
+            Toggle(isOn: DYActionHUD.announcing($autoNext, "连播")) { Label("自动连播", systemImage: "play.square.stack") }
                 .accessibilityIdentifier("douyin.quick.autonext")
         }
         Section { DYSettingsButton() }
@@ -4635,6 +4641,7 @@ private extension Double {
 }
 
 struct DYUpstreamVideoPage: View {
+    @Environment(\.dyConceptRailLayout) private var conceptRailLayout
     @Environment(\.dyStandaloneBackIdentifier) private var backIdentifier
     @Environment(\.dyOfflineVideoPlayback) private var offlinePlayback
     private var usesOfflineFile: Bool { offlinePlayback?.inLibrary == true }
@@ -4986,24 +4993,35 @@ struct DYUpstreamVideoPage: View {
         .themeShadow(.mediaLabel)
     }
 
-    /// 概念简洁首页的按钮胶囊：不放头像（左下作者区已有），实心图标为简洁模式的 90%。
-    /// 分享键就是这条视频的「更多」菜单（转发 / 不感兴趣 / 下载 / 倍速…），胶囊里不再单放「…」。
+    /// 概念 / 概念简洁按钮列：点赞、收藏点完给一句提示（按点之前的状态说结果）
+    private func likeWithHUD() {
+        DYActionHUD.show(liked ? "已取消点赞" : "已点赞", icon: liked ? "heart.slash" : "heart.fill")
+        onLike()
+    }
+    private func collectWithHUD() {
+        DYActionHUD.show(collected ? "已取消收藏" : "已收藏", icon: collected ? "star.slash" : "star.fill")
+        onCollect()
+    }
+
+    /// 概念简洁首页的按钮列：不放头像（左下作者区已有），只有实心图标。尺寸同概念模式，由外壳按屏幕高度给（矮屏自动收）。
+    /// 分享键就是这条视频的「更多」菜单（转发 / 不感兴趣 / 下载 / 倍速…），列里不再单放「…」。
     private func conceptColumn(_ fg: Color) -> some View {
-        let k = DYConceptMetrics.conceptRailGlyphScale
-        return VStack(spacing: DYConceptMetrics.railSpacing) {
+        let l = conceptRailLayout
+        return VStack(spacing: l.spacing) {
             DYConceptRailButton(icon: "heart.fill", text: DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
                                 tint: liked ? theme.status.danger.color(for: scheme) : fg, id: "douyin.like", name: "点赞",
-                                scale: k, blocksTap: { boost.blocksTap }, action: onLike)
+                                scale: l.glyph, number: l.number, blocksTap: { boost.blocksTap }, action: likeWithHUD)
             DYConceptRailButton(icon: "ellipsis.bubble.fill", text: DYFormat.count(item.stats.comment), tint: fg,
-                                id: "douyin.comments", name: "评论", scale: k, blocksTap: { boost.blocksTap }, action: onComments)
+                                id: "douyin.comments", name: "评论", scale: l.glyph, number: l.number,
+                                blocksTap: { boost.blocksTap }, action: onComments)
             DYConceptRailButton(icon: "star.fill", text: DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
                                 tint: collected ? theme.status.warning.color(for: scheme) : fg, id: "douyin.collect", name: "收藏",
-                                scale: k, blocksTap: { boost.blocksTap }, action: onCollect)
+                                scale: l.glyph, number: l.number, blocksTap: { boost.blocksTap }, action: collectWithHUD)
             moreMenu(fg, share: true)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, DYConceptRailLayout.verticalPadding)
         .frame(width: DYConceptMetrics.width)
-        // 试验：不要玻璃底，只留图标（靠 mediaLabel 阴影在亮画面上压出轮廓）
+        // 不要玻璃底，只留图标（靠 mediaLabel 阴影在亮画面上压出轮廓）
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .opacity(chromeHidden ? 0 : 1)
         .allowsHitTesting(!chromeHidden)
@@ -5039,7 +5057,7 @@ struct DYUpstreamVideoPage: View {
                 if offlinePlayback?.onlineActionsAllowed == false {
                     Button("复制链接", systemImage: "link") {
                         DYCopyVideoLink.copy(item)
-                        onToast?("链接已复制")
+                        DYActionHUD.show("链接已复制", icon: "link")
                     }
                 } else {
                     DYForwardMenu(item: item, bridge: bridge, foreground: fg)
@@ -5059,7 +5077,7 @@ struct DYUpstreamVideoPage: View {
             // 表层：铺满宽度 / 倍速 / 静音 / 听书 / 自动连播。其余全局偏好都在设置页，不重复。
             Section {
                 if item.images.isEmpty, DYVideoFit.showsLabeledControl(on: .upstreamMore) {
-                    Toggle(isOn: $autoFit) {
+                    Toggle(isOn: DYActionHUD.announcing($autoFit, DYVideoFit.title)) {
                         Label(DYVideoFit.title, systemImage: "arrow.up.left.and.arrow.down.right")
                     }
                     .accessibilityIdentifier(DYVideoFit.moreIdentifier)
@@ -5074,11 +5092,11 @@ struct DYUpstreamVideoPage: View {
                     Label("倍速 · \(playbackRate == playbackRate.rounded() ? String(format: "%.0f", playbackRate) : String(format: "%g", playbackRate))×", systemImage: "speedometer")
                 }
                 .accessibilityIdentifier("douyin.quick.speed")
-                Toggle(isOn: $muted) { Label("静音", systemImage: "speaker.slash") }
+                Toggle(isOn: DYActionHUD.announcing($muted, "静音")) { Label("静音", systemImage: "speaker.slash") }
                     .accessibilityIdentifier("douyin.quick.muted")
-                Toggle(isOn: $bgPlay) { Label("听书模式（后台播放）", systemImage: "headphones") }
+                Toggle(isOn: DYActionHUD.announcing($bgPlay, "听书")) { Label("听书模式（后台播放）", systemImage: "headphones") }
                     .accessibilityIdentifier("douyin.quick.bgplay")
-                Toggle(isOn: $autoNext) { Label("自动连播", systemImage: "play.square.stack") }
+                Toggle(isOn: DYActionHUD.announcing($autoNext, "连播")) { Label("自动连播", systemImage: "play.square.stack") }
                     .accessibilityIdentifier("douyin.quick.autonext")
             }
             if bridge != nil {
@@ -5103,7 +5121,7 @@ struct DYUpstreamVideoPage: View {
         } label: {
             if share {
                 DYConceptRailLabel(icon: "arrowshape.turn.up.right.fill", text: DYFormat.count(item.stats.share), tint: fg,
-                                   scale: DYConceptMetrics.conceptRailGlyphScale)
+                                   scale: conceptRailLayout.glyph, number: conceptRailLayout.number)
                     .accessibilityLabel("分享")
             } else {
                 DYRailMoreLabel(tint: fg)
@@ -5546,10 +5564,10 @@ struct DYClassicVideoPage: View {
             conceptAvatar(l)
                 .padding(.bottom, l.avatarGap)   // 关注加号压在头像下沿，给它留位
             conceptRailItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
-                            tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", l, onLike)
+                            tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", l, likeWithHUD)
             conceptRailItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", l, onComments)
             conceptRailItem("star.fill", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
-                            tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", "收藏", l, onCollect)
+                            tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", "收藏", l, collectWithHUD)
             conceptRailItem("arrowshape.turn.up.right.fill", DYFormat.count(item.stats.share), tint: fg, "douyin.share", "分享", l) { showShare = true }
         }
         .foregroundStyle(fg)

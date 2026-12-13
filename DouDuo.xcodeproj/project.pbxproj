@@ -35,6 +35,7 @@
 		27832932A25AFB4F50843701 /* DYChatMessageBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C6021FAD897E99890A1E8AB /* DYChatMessageBridge.swift */; };
 		2809F9641973A12DAEE3EE32 /* DouyinExpandableTitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54934A09C570DF5D3F0042DC /* DouyinExpandableTitle.swift */; };
 		28289ABD1DCF4363BEB6CB68 /* DouyinApiScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF797925E3FB7C48C8F83594 /* DouyinApiScanner.swift */; };
+		28884E21B6E30BD732B2F6FC /* DYActionHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBCF50FFE52221C6A6C80E1 /* DYActionHUD.swift */; };
 		2AAE2117F06CAF6D6EFA1259 /* DYPassportVerify.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AFCBE4FE0ED5F396B476B89 /* DYPassportVerify.swift */; };
 		2B681409CD2793B1BBC473BA /* DDObjCCatch.m in Sources */ = {isa = PBXBuildFile; fileRef = E2E9BD2FEFEECADD0286D29B /* DDObjCCatch.m */; };
 		2C3491D992D222094CAE10E0 /* ODNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4F91A2D7D0A03D92964DE /* ODNotices.swift */; };
@@ -310,6 +311,7 @@
 		883B76D790E10A3E7DDFCE0D /* DouyinRelations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinRelations.swift; sourceTree = "<group>"; };
 		89F1634658060342668FEECA /* DYMessageSidebarLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYMessageSidebarLayout.swift; sourceTree = "<group>"; };
 		8EBC24E22E6E1F086E8D31C5 /* DYShareLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYShareLinkTests.swift; sourceTree = "<group>"; };
+		8EBCF50FFE52221C6A6C80E1 /* DYActionHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYActionHUD.swift; sourceTree = "<group>"; };
 		8F044445A091AB9C480808D5 /* DYChatComposerBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYChatComposerBridge.swift; sourceTree = "<group>"; };
 		9015DABC86424C9FA5DDBA1E /* VLCPlayerBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCPlayerBridge.swift; sourceTree = "<group>"; };
 		90ADAC650921F8A5BCDB381F /* DYEdgeBack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYEdgeBack.swift; sourceTree = "<group>"; };
@@ -458,6 +460,7 @@
 				D5AFA52547E516238F34D3A7 /* DouyinWebView.swift */,
 				13EB8E58D640A4DDE96FA905 /* DYAccounts.swift */,
 				9722C1877CAE1FD2156D2B9D /* DYAccountSnapshot.swift */,
+				8EBCF50FFE52221C6A6C80E1 /* DYActionHUD.swift */,
 				FD34350433D4912F2B0CC499 /* DYAppLogin.swift */,
 				EC3A384734E6ED3D8281B959 /* DYAutoPiP.swift */,
 				671DC6A215A43A3739D8271B /* DYCacheLimit.swift */,
@@ -798,6 +801,7 @@
 				2727373BBAE8236687D47078 /* DDWebAppearance.swift in Sources */,
 				FC1344DF487589F0A84B927B /* DYAccountSnapshot.swift in Sources */,
 				C68490BB0E80CD6EB274B842 /* DYAccounts.swift in Sources */,
+				28884E21B6E30BD732B2F6FC /* DYActionHUD.swift in Sources */,
 				E2049F09480CCBAD250C7F72 /* DYAppLogin.swift in Sources */,
 				EBAD0704B8441D3D1B94EDF2 /* DYAutoPiP.swift in Sources */,
 				1FC490E8FE5CFF13C399B16F /* DYCacheLimit.swift in Sources */,

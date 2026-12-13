@@ -21,9 +21,8 @@ enum DYConceptMetrics {
     /// 对话框尖角伸出的长度，以及尖角中心离面板底边的距离
     static let bubbleTail: CGFloat = 12
     static let bubbleTailBottom: CGFloat = 34
-    /// 按钮胶囊图标：概念模式为简洁模式的 80%；概念简洁不放头像，图标放大到 90%
+    /// 按钮图标默认为简洁模式的 80%（实际尺寸见 DYConceptRailLayout，按屏幕高度在 95%～60% 之间取）
     static let railGlyphScale: CGFloat = 0.8
-    static let conceptRailGlyphScale: CGFloat = 0.9
     /// 两根胶囊之间的缝
     static let gap: CGFloat = 8
     /// 导航胶囊高度：概念简洁 5 格（推荐/直播/信息/我的/更多）；概念 3 格（信息/我的/更多，频道回到顶栏）
@@ -43,6 +42,8 @@ enum DYConceptMetrics {
 extension EnvironmentValues {
     /// 只有首页推荐/关注流注入 true；搜索、作者页等点开的视频仍是经典样式
     @Entry var dyConceptChrome = false
+    /// 概念简洁：按钮列的尺寸（外壳按屏幕高度算好传给视频页里画按钮的地方）
+    @Entry var dyConceptRailLayout = DYConceptRailLayout.at(0, avatar: false)
 }
 
 /// 「更多」面板的一格：isOn 为 nil 是普通动作，非 nil 是开关（开着时用主题色高亮）
@@ -200,6 +201,8 @@ struct DYConceptNavCapsule: View {
         return Button {
             if item.closes { setMore(false) }
             item.action()
+            // 开关类：面板里的高亮不够显眼，再给一句提示（新状态 = 原状态取反）
+            if let was = item.isOn { DYActionHUD.toggled(item.title, !was) }
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: item.icon)
@@ -357,6 +360,7 @@ struct DYConceptRailLabel: View {
     let text: String
     let tint: Color
     var scale: CGFloat = DYConceptMetrics.railGlyphScale
+    var number: CGFloat = 10
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -366,7 +370,7 @@ struct DYConceptRailLabel: View {
                 .font(.system(size: theme.media.actionGlyphSize * k, weight: .regular, design: .rounded))
                 .foregroundStyle(tint)
                 .frame(width: 34 * k, height: 34 * k)
-            Text(text).font(.system(size: 10, weight: .medium)).monospacedDigit()
+            Text(text).font(.system(size: number, weight: .medium)).monospacedDigit()
                 .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
                 .lineLimit(1).minimumScaleFactor(0.7)
         }
@@ -382,11 +386,12 @@ struct DYConceptRailButton: View {
     let id: String
     let name: String
     var scale: CGFloat = DYConceptMetrics.railGlyphScale
+    var number: CGFloat = 10
     var blocksTap: () -> Bool = { false }
     let action: () -> Void
     var body: some View {
         Button(action: { if !blocksTap() { action() } }) {
-            DYConceptRailLabel(icon: icon, text: text, tint: tint, scale: scale)
+            DYConceptRailLabel(icon: icon, text: text, tint: tint, scale: scale, number: number)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name + "，" + text)
@@ -553,6 +558,8 @@ struct DYConceptRailLayout: Equatable {
     var avatar: CGFloat
     /// 数字字号
     var number: CGFloat
+    /// 概念简洁不放头像（作者在左下）
+    var showsAvatar = true
 
     static let full = DYConceptRailLayout(glyph: 0.95, spacing: 8, avatar: DYConceptMetrics.avatarDiameter, number: 10)
     /// 再小就点不准了：图标 60%（约 16pt 字形、30pt 行高），头像 26pt
@@ -563,34 +570,37 @@ struct DYConceptRailLayout: Equatable {
     /// 头像下沿给关注加号留的位置
     var avatarGap: CGFloat { max(5, 8 * avatar / DYConceptMetrics.avatarDiameter) }
     static let verticalPadding: CGFloat = 6
-    /// 整列高度（与 conceptRail 的 VStack 一一对应：头像 + 加号位 + 4 格 + 4 道缝 + 上下边距）
-    var height: CGFloat { Self.verticalPadding * 2 + avatar + avatarGap + rowHeight * 4 + spacing * 4 }
+    /// 整列高度（与 conceptRail / conceptColumn 的 VStack 一一对应：[头像 + 加号位 + 缝] + 4 格 + 3 道缝 + 上下边距）
+    var height: CGFloat {
+        Self.verticalPadding * 2 + rowHeight * 4 + spacing * 3 + (showsAvatar ? avatar + avatarGap + spacing : 0)
+    }
 
     /// 在 t∈[0,1] 之间插值：0 = 满尺寸，1 = 最小。行距收得最快（前半程就收完），图标和头像匀速收
-    static func at(_ t: CGFloat) -> DYConceptRailLayout {
+    static func at(_ t: CGFloat, avatar shows: Bool = true) -> DYConceptRailLayout {
         let t = min(1, max(0, t))
         func lerp(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat { a + (b - a) * x }
         return DYConceptRailLayout(glyph: lerp(full.glyph, minimum.glyph, t),
                                    spacing: lerp(full.spacing, minimum.spacing, min(1, t * 2)),
                                    avatar: lerp(full.avatar, minimum.avatar, t),
-                                   number: lerp(full.number, minimum.number, t).rounded())
+                                   number: lerp(full.number, minimum.number, t).rounded(),
+                                   showsAvatar: shows)
     }
 
     /// 给定可用高度，取放得下的最大尺寸（二分找 t）
-    static func fitting(_ room: CGFloat) -> DYConceptRailLayout {
-        if full.height <= room { return full }
-        if minimum.height >= room { return minimum }
+    static func fitting(_ room: CGFloat, avatar shows: Bool = true) -> DYConceptRailLayout {
+        if at(0, avatar: shows).height <= room { return at(0, avatar: shows) }
+        if at(1, avatar: shows).height >= room { return at(1, avatar: shows) }
         var lo: CGFloat = 0, hi: CGFloat = 1
         for _ in 0..<16 {
             let mid = (lo + hi) / 2
-            if at(mid).height <= room { hi = mid } else { lo = mid }
+            if at(mid, avatar: shows).height <= room { hi = mid } else { lo = mid }
         }
-        return at(hi)
+        return at(hi, avatar: shows)
     }
 
     /// 屏幕高 h：导航胶囊（5 格）上方到屏幕顶（留 12pt）的空间
-    static func forScreen(height h: CGFloat) -> DYConceptRailLayout {
-        guard h > 0 else { return full }
-        return fitting(h - DYConceptMetrics.railBottom(items: 5) - 12)
+    static func forScreen(height h: CGFloat, avatar shows: Bool = true) -> DYConceptRailLayout {
+        guard h > 0 else { return at(0, avatar: shows) }
+        return fitting(h - DYConceptMetrics.railBottom(items: 5) - 12, avatar: shows)
     }
 }

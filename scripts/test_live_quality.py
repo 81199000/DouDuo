@@ -34,7 +34,8 @@ class UpstreamLiveQualityTests(unittest.TestCase):
     def test_short_video_background_setting_is_separate(self):
         # 短视频「听书模式（后台播放）」在播放页「更多」表层（设置页不重复），跟直播的后台声音是两个独立开关
         feed = (ROOT / "DouDuo/DouyinFeedView.swift").read_text()
-        self.assertIn('Toggle(isOn: $bgPlay) { Label("听书模式（后台播放）"', feed)
+        # 开关可以包一层 DYActionHUD.announcing（拨动时弹「已开启 / 已关闭」），绑定的仍是 $bgPlay
+        self.assertRegex(feed, r'Toggle\(isOn: (DYActionHUD\.announcing\()?\$bgPlay(, "听书"\))?\) \{ Label\("听书模式（后台播放）"')
         self.assertIn('@AppStorage("douyin_bg_play_v1") private var bgPlay', feed)
         settings = (ROOT / "DouDuo/DYSettingsScreen.swift").read_text()
         self.assertNotIn('"douyin_bg_play_v1"', settings)
