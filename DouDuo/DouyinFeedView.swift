@@ -3406,10 +3406,10 @@ enum DDChromeMode: String, CaseIterable, Identifiable {
     static let key = "douyin_chrome_mode_v1"
     var id: String { rawValue }
     var title: String {
-        switch self { case .classic: "默认"; case .rail: "简洁"; case .minimal: "极简"; case .duoClassic: "经典"; case .concept: "概念"; case .conceptRail: "概念简洁" }
+        switch self { case .classic: "默认"; case .rail: "简洁"; case .minimal: "极简"; case .duoClassic: "经典"; case .concept: "概念（旧）"; case .conceptRail: "概念" }
     }
     var symbol: String {
-        switch self { case .classic: "rectangle.topthird.inset.filled"; case .rail: "sidebar.right"; case .minimal: "rectangle"; case .duoClassic: "play.rectangle.on.rectangle"; case .concept: "capsule.portrait"; case .conceptRail: "capsule.portrait.fill" }
+        switch self { case .classic: "rectangle.topthird.inset.filled"; case .rail: "sidebar.right"; case .minimal: "rectangle"; case .duoClassic: "play.rectangle.on.rectangle"; case .concept: "capsule.portrait"; case .conceptRail: "capsule.portrait" }
     }
     /// 概念模式沿用经典的整套交互（系统 Tab、左右滑切频道、经典评论/分享面板），只换首页的按钮列和底栏。
     /// 所有「是不是经典」的判断都走这里，别再直接比 duoClassic。
@@ -3417,11 +3417,17 @@ enum DDChromeMode: String, CaseIterable, Identifiable {
     static func isConcept(_ raw: String) -> Bool { raw == concept.rawValue }
     /// 概念简洁：交互照简洁（进度画在胶囊外圈、左右滑快进），外观换成概念的两根胶囊
     var usesRail: Bool { self == .rail || self == .minimal || self == .conceptRail }
+    /// 设置里能选的模式：旧「概念」（走经典那套）已下线，只留原「概念简洁」并改名叫「概念」
     static var availableCases: [Self] {
-        if #available(iOS 27.1, *) { return allCases }
+        if #available(iOS 27.1, *) { return allCases.filter { $0 != .concept } }
         return [.classic, .rail, .minimal]
     }
     var hidesInfo: Bool { self == .minimal }
+    /// 之前选了旧「概念」的用户：启动时改成现在的「概念」（原概念简洁）
+    static func migrateRetiredModes(_ defaults: UserDefaults = .standard) {
+        guard defaults.string(forKey: key) == concept.rawValue else { return }
+        defaults.set(conceptRail.rawValue, forKey: key)
+    }
 }
 
 /// 当前安装的版本号与构建号，读自 Info.plist。
