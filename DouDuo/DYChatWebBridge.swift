@@ -121,21 +121,41 @@ enum DYChatWebBridge {
     // 单聊用头部「更多」图标开关设置面板；群聊头部没有这个图标，改点头部的群名区域
     const infoToggle = () => document.getElementById('ei-conversation-header-title-bar')
       || document.getElementById('ei-conversation-header-info')?.querySelector('[class*="RightPanelHeaderuser"]');
-    const optionRows = () => [...document.querySelectorAll('[class*="conversationConversationInfoopen"] [class*="ConversationInfoConversationInfoItemitemContainer"]')];
-    const optionTitle = e => e.querySelector('[class*="ConversationInfoConversationInfoItemleftArea"]')?.textContent?.trim() || '';
+    // 群聊点群名打开的是另一种面板（class 跟单聊不同）：标准行找不到时，按「消息免打扰 / 置顶聊天」文字反推出那一列设置行
+    const rowsByText = () => {
+      const leaf = [...document.querySelectorAll('div,span,p')].find(e => e.children.length === 0
+        && /^(消息免打扰|置顶聊天|聊天置顶|免打扰)$/.test(e.textContent.trim()) && e.getClientRects().length);
+      if (!leaf) return [];
+      for (let a = leaf; a && a !== document.body; a = a.parentElement) {
+        const sibs = a.parentElement ? [...a.parentElement.children] : [];
+        if (sibs.length >= 2 && sibs.filter(x => x.textContent.trim()).length >= 2) return sibs.filter(x => x.textContent.trim());
+      }
+      return [];
+    };
+    const optionRows = () => {
+      const std = [...document.querySelectorAll('[class*="conversationConversationInfoopen"] [class*="ConversationInfoConversationInfoItemitemContainer"]')];
+      return std.length ? std : rowsByText();
+    };
+    const optionTitle = e => (e.querySelector('[class*="ConversationInfoConversationInfoItemleftArea"]')
+      || [...e.querySelectorAll('div,span,p')].find(x => x.children.length === 0 && x.textContent.trim()) || e)?.textContent?.trim() || '';
+    const switchOf = e => e.querySelector('input[role="switch"], input[type="checkbox"], [role="switch"], [class*="semi-switch"]');
+    const isChecked = c => c.tagName === 'INPUT' ? c.checked
+      : (c.getAttribute('aria-checked') === 'true' || /checked/.test(typeof c.className === 'string' ? c.className : ''));
     """#
 
     static let optionsJS = #"""
     if (window.__ddNativeChatID !== id) return null;
     // 群聊头部结构跟单聊不一样，入口不止一个：按顺序挨个试，哪个点开面板就用哪个；
     // 面板开了但设置行还在加载（群聊要先拉成员）就多等一会
-    const isOpen = () => !!document.querySelector('[class*="conversationConversationInfoopen"]');
+    const isOpen = () => !!document.querySelector('[class*="conversationConversationInfoopen"]') || rowsByText().length > 0;
     const header = document.querySelector('[class*="RightPanelHeaderconvHeader"]');
     const candidates = [infoToggle(),
       document.getElementById('ei-conversation-header-info'),
       ...(header ? [...header.querySelectorAll('*')].filter(e => typeof props(e)?.onClick === 'function') : [])]
       .filter((e, i, a) => e && a.indexOf(e) === i);
     let tried = 0;
+    const classSet = () => new Set([...document.querySelectorAll('[class]')].flatMap(e => typeof e.className === 'string' ? e.className.split(/\s+/) : []));
+    const before = classSet();
     if (!isOpen()) {
       for (const c of candidates) {
         tried++;
@@ -153,16 +173,17 @@ enum DYChatWebBridge {
         + (typeof props(e)?.onClick === 'function' ? '[click]' : '') + '>'
         + (d > 0 ? [...e.children].slice(0, 6).map(c => shape(c, d - 1)).join('') : '');
       const panel = document.querySelector('[class*="conversationConversationInfo"]');
-      return JSON.stringify({diag: 'tried=' + tried + ' open=' + isOpen() + ' header=' + shape(header, 4).slice(0, 900)
+      const added = [...classSet()].filter(c => !before.has(c)).slice(0, 40).join(',');
+      return JSON.stringify({diag: 'tried=' + tried + ' open=' + isOpen() + ' added=' + added + ' header=' + shape(header, 6).slice(0, 1200)
         + ' panel=' + shape(panel, 3).slice(0, 600)});
     }
     const map = new Map();
     const rows = optionRows().map((e,index) => {
       const title = optionTitle(e);
       const key = index + ':' + title;
-      const control = e.querySelector('input[role="switch"], input[type="checkbox"]');
+      const control = switchOf(e);
       map.set(key,e);
-      return {id:key,title,checked:control ? control.checked : null,
+      return {id:key,title,checked:control ? isChecked(control) : null,
         disabled:!!(control?.disabled || control?.getAttribute('aria-disabled') === 'true')};
     }).filter(r=>r.title && r.title !== '设置管理员');
     window.__ddChatOptions = {id,rows:map};
@@ -174,16 +195,17 @@ enum DYChatWebBridge {
     if (window.__ddNativeChatID !== id || state?.id !== id) return false;
     const row = state.rows.get(optionID);
     if (!row?.isConnected || optionTitle(row) !== title) return false;
-    const control = row.querySelector('input[role="switch"], input[type="checkbox"]');
+    const control = switchOf(row);
     if (control) {
       if (control.disabled || control.getAttribute('aria-disabled') === 'true') return false;
-      const before = control.checked;
+      const before = isChecked(control);
       control.click();
       for (let i=0; i<20; i++) {
         await sleep(100);
         if (window.__ddNativeChatID !== id) return false;
-        const current = optionRows().find(e=>optionTitle(e) === title)?.querySelector('input[role="switch"], input[type="checkbox"]');
-        if (current && current.checked !== before) return true;
+        const row2 = optionRows().find(e=>optionTitle(e) === title);
+        const current = row2 && switchOf(row2);
+        if (current && isChecked(current) !== before) return true;
       }
       return false;
     }
