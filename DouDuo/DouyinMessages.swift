@@ -693,6 +693,8 @@ struct DYMessagesScreen: View {
     var mineContent: AnyView? = nil
     /// 打开时先显示哪一页：点「我的」进来就是「我的」，点「信息」进来就是信息
     var startsOnMine = false
+    /// 概念简洁：右下角换成首页那根导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），参数 = 当前是否在「我的」、切信息/我的
+    var conceptNav: ((Bool, @escaping (Bool) -> Void) -> AnyView)? = nil
     @State private var showingMine = false
     /// 「我的」第一次切过去后就常驻（隐藏而不销毁），之后信息 ⇄ 我的来回切不再重建、不重拉资料和作品
     @State private var mineMounted = false
@@ -1210,7 +1212,112 @@ struct DYMessagesScreen: View {
 
     private static let railWidth: CGFloat = 54
 
-    private var messageRail: some View {
+    @ViewBuilder private var messageRail: some View {
+        if conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue {
+            conceptMessageRail
+        } else {
+            classicMessageRail
+        }
+    }
+
+    /// 概念简洁：上面一根分类胶囊（跟视频页互动胶囊同尺寸、同位置：列中心对齐屏幕中心），下面是首页导航胶囊。
+    /// 信息首页不要返回（点导航胶囊的推荐就回去）；进了聊天 / 分类详情才在分类胶囊上面放一颗返回，退回信息列表
+    private var conceptMessageRail: some View {
+        GeometryReader { screen in
+            let h = screen.size.height
+            let l = DYConceptRailLayout.forScreen(height: h, avatar: false)
+            let rows = showingMine ? 1 : (navigation.isChat ? 5 : 4)
+            let railHeight = DYConceptRailLayout.verticalPadding * 2 + l.rowHeight * CGFloat(rows) + l.spacing * CGFloat(rows - 1)
+            ZStack(alignment: .bottomTrailing) {
+                VStack(spacing: theme.media.actionGroupSpacing) {
+                    if !showingMine && navigation.hasDetail {
+                        Button { backFromMessage() } label: {
+                            Image(systemName: "chevron.backward")
+                                .font(.title2.weight(.medium))
+                                .foregroundStyle(Color.primary)
+                                .frame(width: DYConceptMetrics.width, height: DYConceptMetrics.width)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .disabled(openingChat != nil)
+                        .accessibilityLabel("返回")
+                        .accessibilityIdentifier("douyin.messages.back")
+                    }
+                    VStack(spacing: l.spacing) {
+                        if showingMine {
+                            conceptRailItem("person.2.circle", "账号", false, 0, id: "douyin.mine.accounts", l) {
+                                NotificationCenter.default.post(name: .dyOpenAccounts, object: nil)
+                            }
+                        } else {
+                            conceptCategory(.interactive, "heart", "互动",
+                                            (counts[DYNoticeGroup.comment.rawValue] ?? 0) + (counts[DYNoticeGroup.digg.rawValue] ?? 0), l)
+                            conceptCategory(.fans, "person", "粉丝", counts[DYNoticeGroup.fans.rawValue] ?? 0, l)
+                            conceptCategory(.system, "bell", "系统", counts[DYNoticeGroup.system.rawValue] ?? 0, l)
+                            conceptCategory(.stranger, "person.crop.circle.badge.questionmark", "陌生人", strangerBadge, l)
+                            if navigation.isChat {
+                                conceptRailItem("ellipsis", "更多", showChatOptions, 0, id: "douyin.messages.more", l) { showChatOptions = true }
+                                    .popover(isPresented: $showChatOptions) {
+                                        if let web = chatModel.web, let id = navigation.chatID {
+                                            DYChatOptionsPopover(web: web, conversationID: id) { Task { await readConversations() } }
+                                                .presentationCompactAdaptation(.popover)
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                    .padding(.vertical, DYConceptRailLayout.verticalPadding)
+                    .frame(width: DYConceptMetrics.width)
+                    .ddMediaGlassCapsule()
+                    .frame(width: DYRailCapsule.columnWidth)
+                }
+                .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
+                .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: railHeight))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .themeShadow(.mediaLabel)
+                if keyboardFrame == nil, let conceptNav {
+                    conceptNav(showingMine) { mine in
+                        withAnimation(.easeOut(duration: 0.18)) { showingMine = mine }
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.messages.rail")
+    }
+
+    private func conceptCategory(_ route: DYMsgRoute, _ icon: String, _ title: String, _ badge: Int, _ l: DYConceptRailLayout) -> some View {
+        conceptRailItem(icon, title, navigation.category == route, badge, id: "douyin.messages.rail.\(route)", l) {
+            selectCategory(route)
+        }
+    }
+
+    /// 和视频页 DYConceptRailButton 同一套：实心图标、跟屏高缩放；选中用主题强调色，未读数角标
+    private func conceptRailItem(_ icon: String, _ title: String, _ selected: Bool, _ badge: Int, id: String,
+                                 _ l: DYConceptRailLayout, action: @escaping () -> Void) -> some View {
+        let tint = selected ? theme.accent.color(for: scheme) : theme.media.onMedia.color(for: scheme)
+        return Button(action: action) {
+            DYConceptRailLabel(icon: icon.hasSuffix(".fill") || icon == "ellipsis" ? icon : icon + ".fill", text: title, tint: tint,
+                               scale: l.glyph, number: l.number)
+                .overlay(alignment: .topTrailing) {
+                    if badge > 0 {
+                        Text(badge > 99 ? "99+" : String(badge))
+                            .font(.system(size: 9, weight: .bold)).monospacedDigit()
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4).padding(.vertical, 1.5)
+                            .background(theme.status.danger.color(for: scheme), in: .capsule)
+                            .offset(x: -2, y: -2)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(badge > 0 ? "\(badge) 条未读" : "")
+        .accessibilityIdentifier(id)
+    }
+
+    private var classicMessageRail: some View {
         VStack(spacing: theme.media.actionGroupSpacing) {
             // 返回：单独一颗圆（跟视频页从搜索进入时的返回圆钮一致）
             if (!showingMine && navigation.hasDetail) || !DDChromeMode.isClassic(chromeModeRaw) || onClose != nil {

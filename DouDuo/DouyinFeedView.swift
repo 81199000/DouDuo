@@ -2513,6 +2513,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                  onAuthor: { a in showMessages = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { authorTarget = a.author } },
                                  embedded: true)),
                              startsOnMine: messagesStartOnMine,
+                             conceptNav: chromeMode == .conceptRail ? { mine, setMine in AnyView(messagesNavDock(mine: mine, setMine: setMine)) } : nil,
                              onWeb: { u in
                 showMessages = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { web = DYWebTarget(url: u) }
@@ -2963,6 +2964,25 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 .ignoresSafeArea(.container, edges: [.bottom, .trailing])
                 .ignoresSafeArea(.keyboard)
                 .modifier(DYRailInputLock())
+        }
+    }
+
+    /// 概念简洁：信息 / 我的页右下角也是这根导航胶囊。点推荐 / 直播关掉信息页回首页对应频道；信息 / 我的原地切换
+    @ViewBuilder
+    private func messagesNavDock(mine: Bool, setMine: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 27.1, *) {
+            DYConceptNavCapsule(channel: nil, mineSelected: mine, messagesSelected: !mine,
+                                unread: noticeUnread, immersive: false,
+                                onChannel: { c in
+                                    // 回到原来就在的频道只关页，不顺手触发「再点推荐 = 刷新」
+                                    showMessages = false
+                                    if c != tab { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { tapChannel(c, switchTab: selectTab) } }
+                                },
+                                onMessages: { setMine(false) },
+                                onMine: { setMine(true) },
+                                onImmersive: {},
+                                moreItems: conceptRailMoreItems.filter { $0.id != "douyin.concept.immersive" && $0.id != "douyin.dislike" })
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
     }
 
