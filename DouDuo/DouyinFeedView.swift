@@ -4858,30 +4858,13 @@ struct DYUpstreamVideoPage: View {
         .preference(key: DYFeedInputActivePreference.self, value: isCurrent && dm.showInput)
         .preference(key: DYFeedComposerPreference.self, value: composerEntry)
         .preference(key: DYFeedRailPreference.self, value: railEntry(fg))
-        .task(id: isCurrent) {
-            // 启动参数 -douduo_forward_probe YES：当前视频停 8 秒后自动弹出转发框（只看启动参数，不读设置）
-            guard isCurrent, UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["douduo_forward_probe"] != nil else { return }
-            try? await Task.sleep(for: .seconds(8))
-            guard !Task.isCancelled, isCurrent, !showForwardBubble else { return }
-            DYLiveModel.log("DDFORWARD probe open anchor=\(Int(shareAnchor.minX)),\(Int(shareAnchor.minY))")
-            DYForwardBubblePresentation.set($showForwardBubble, true)
-            // 再关掉、重开一次：复用网页的第二次打开才是朋友会被清空的场景
-            try? await Task.sleep(for: .seconds(8))
-            guard !Task.isCancelled else { return }
-            DYLiveModel.log("DDFORWARD probe close")
-            DYForwardBubblePresentation.set($showForwardBubble, false)
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled else { return }
-            DYLiveModel.log("DDFORWARD probe reopen")
-            DYForwardBubblePresentation.set($showForwardBubble, true)
-        }
         .modifier(DYForwardBubblePresentation(item: item, isPresented: $showForwardBubble, anchor: shareAnchor,
                                               fromOfflineLibrary: usesOfflineFile,
                                               onlineActionsAllowed: offlinePlayback?.onlineActionsAllowed != false))
         .preference(key: DYTouchpadActionsKey.self, value: isCurrent && onBack == nil ? DYTouchpadActions(id: item.id, view: AnyView(actions(fg))) : nil)
         .animation(.snappy, value: heart)
         .onChange(of: isCurrent) { _, c in
-            if !c { dm.showInput = false }
+            if !c { dm.showInput = false; showForwardBubble = false }
             if c, onBack == nil { DYBoostRouter.shared.adopt(boost) }
         }
         .onAppear { if isCurrent, onBack == nil { DYBoostRouter.shared.adopt(boost) } }
@@ -5063,7 +5046,10 @@ struct DYUpstreamVideoPage: View {
             // 分享键就是转发：从这里弹出漫画对话框（朋友 / 复制链接 / 下载 / 其他分享）
             DYConceptRailButton(icon: "arrowshape.turn.up.right.fill", text: DYFormat.count(item.stats.share), tint: fg,
                                 id: "douyin.share", name: "转发", scale: l.glyph, number: l.number,
-                                blocksTap: { boost.blocksTap }) { DYForwardBubblePresentation.set($showForwardBubble, true) }
+                                blocksTap: { boost.blocksTap }) {
+                DYLiveModel.log("DDFORWARD share tap open=\(showForwardBubble)")
+                DYForwardBubblePresentation.set($showForwardBubble, !showForwardBubble)
+            }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { shareAnchor = $0 }
         }
         .padding(.vertical, DYConceptRailLayout.verticalPadding)

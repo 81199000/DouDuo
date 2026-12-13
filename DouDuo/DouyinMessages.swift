@@ -4165,11 +4165,7 @@ struct DYForwardOfficialScreen: View {
             if self.retainedWeb == nil { self.retainedWeb = web }
             self.web = web
             web.navigationDelegate = self; web.uiDelegate = self
-            if web.window == nil, let window = Self.keyWindow() {
-                if Self.preloadHolder.superview !== window { window.addSubview(Self.preloadHolder) }
-                web.frame = CGRect(x: 0, y: 0, width: max(320, window.bounds.width), height: 640)
-                Self.preloadHolder.addSubview(web)
-            }
+            if web.window == nil { Self.park(web) }
             guard web.url?.lastPathComponent != id, self.expectedID != id || web.url == nil else {
                 DYLiveModel.log("DDFORWARD preload hit work=\(id.suffix(6)) contacts=\(self.contacts.count) ready=\(self.readyForSend)")
                 return
@@ -4186,6 +4182,14 @@ struct DYForwardOfficialScreen: View {
         preloadTask?.cancel(); preloadTask = nil; preloadID = ""
     }
     private var preloadID = ""
+    /// 把网页挂回主窗口里看不见的小格子（预热和面板关闭后共用）
+    static func park(_ web: WKWebView) {
+        guard web.superview == nil || web.window == nil, let window = keyWindow() else { return }
+        if preloadHolder.superview !== window { window.addSubview(preloadHolder) }
+        web.removeFromSuperview()
+        web.frame = CGRect(x: 0, y: 0, width: max(320, window.bounds.width), height: 640)
+        preloadHolder.addSubview(web)
+    }
     private static func keyWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
@@ -5144,6 +5148,10 @@ struct DYForwardWebContainer: UIViewRepresentable {
         #endif
         return web
     }
+    /// 面板关了网页别脱离窗口：脱离窗口后官网会当成页面失焦，把分享浮层里的朋友清空，下次打开就是一排空白
+    static func dismantleUIView(_ web: WKWebView, coordinator: ()) {
+        DispatchQueue.main.async { DYForwardWebModel.park(web) }
+    }
     func updateUIView(_ uiView: WKWebView, context: Context) {
         if !model.sending, uiView.url?.lastPathComponent != url.lastPathComponent, model.expectedID != url.lastPathComponent {
             model.expectedID = url.lastPathComponent
@@ -5264,13 +5272,18 @@ struct DYForwardBubblePresentation: ViewModifier {
     let anchor: CGRect
     var fromOfflineLibrary = false
     var onlineActionsAllowed = true
+    /// 不走 fullScreenCover：关掉的转场没走完又被点开时，系统会留下一层看不见的弹窗把所有点按吃掉（「退不出来」）。
+    /// 直接叠在视频页上，开关就是一个状态，没有弹窗栈
     func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: $isPresented) {
-            DYForwardScreen(item: item, fromOfflineLibrary: fromOfflineLibrary, onlineActionsAllowed: onlineActionsAllowed,
-                            bubbleAnchor: anchor, onBubbleClose: { Self.set($isPresented, false) })
-                .environment(\.colorScheme, .dark)
-                .presentationBackground(.clear)
-                .statusBarHidden(DDStatusBarPolicy.shared.hidden)
+        content.overlay {
+            if isPresented {
+                DYForwardScreen(item: item, fromOfflineLibrary: fromOfflineLibrary, onlineActionsAllowed: onlineActionsAllowed,
+                                bubbleAnchor: anchor, onBubbleClose: { Self.set($isPresented, false) })
+                    .environment(\.colorScheme, .dark)
+                    .ignoresSafeArea()
+                    .onAppear { DYLiveModel.log("DDFORWARD bubble shown") }
+                    .onDisappear { DYLiveModel.log("DDFORWARD bubble gone") }
+            }
         }
     }
     /// 不带转场地开 / 关
