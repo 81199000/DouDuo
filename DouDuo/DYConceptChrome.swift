@@ -30,15 +30,12 @@ enum DYConceptMetrics {
     static func navHeight(items: Int) -> CGFloat { navItemHeight * CGFloat(items) + navPadding * 2 }
     /// 按钮列底边离屏幕底缘：坐在导航胶囊正上方
     static func railBottom(items: Int) -> CGFloat { bottom + navHeight(items: items) + gap }
-    /// 概念模式按钮列高度：头像 36 + 缝 8 + 4 格 × 40 + 行距 + 上下边距（改 conceptRail 时同步）
-    static var conceptRailHeight: CGFloat { 6 + avatarDiameter + 8 + 50 * railGlyphScale * 4 + railSpacing * 4 + 6 }
-    /// 概念模式：按钮列 + 导航胶囊（5 格）整体在屏幕竖直居中，导航胶囊底边离屏幕底缘多少
-    static func centeredNavBottom(screenHeight h: CGFloat) -> CGFloat {
-        max(bottom, (h - (conceptRailHeight + gap + navHeight(items: 5))) / 2)
-    }
-    /// 概念模式按钮列底边离屏幕底缘
-    static func centeredRailBottom(screenHeight h: CGFloat) -> CGFloat {
-        centeredNavBottom(screenHeight: h) + navHeight(items: 5) + gap
+    /// 概念模式按钮列：图标为简洁模式的 95%，行距放宽到 8（列在屏幕中间，空间够）
+    static let conceptGlyphScale: CGFloat = 0.95
+    static let conceptSpacing: CGFloat = 8
+    /// 概念模式按钮列底边离屏幕底缘：列中心对齐屏幕中心；屏幕太矮时退到导航胶囊（5 格）上方，绝不压住它
+    static func centeredRailBottom(screenHeight h: CGFloat, railHeight: CGFloat) -> CGFloat {
+        max(railBottom(items: 5), (h - railHeight) / 2)
     }
     /// 导航胶囊的黑色玻璃着色（调浅一点，背后画面能透出来）
     static let navTint: Double = 0.45
@@ -83,10 +80,6 @@ struct DYConceptNavCapsule: View {
     var onHome: (() -> Void)? = nil
     /// 概念：沉浸、设置直接放在胶囊上（没有拍同款，空出来的位置给它们）
     var onSettings: (() -> Void)? = nil
-    /// 概念：和上面的按钮列一起在屏幕竖直居中（不贴底）
-    var centered = false
-    /// 自己在窗口里的底边 y（= 屏幕高），居中时用
-    @State private var screenHeight: CGFloat = 0
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
@@ -159,11 +152,8 @@ struct DYConceptNavCapsule: View {
                 }
             }
             .padding(.trailing, DYConceptMetrics.edge)
-            .padding(.bottom, centered && screenHeight > 0
-                     ? DYConceptMetrics.centeredNavBottom(screenHeight: screenHeight) : DYConceptMetrics.bottom)
+            .padding(.bottom, DYConceptMetrics.bottom)
         }
-        .frame(maxWidth: centered ? .infinity : nil, maxHeight: centered ? .infinity : nil, alignment: .bottomTrailing)
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { if centered { screenHeight = $0 } }
         .onChange(of: immersive) { _, on in if on { moreOpen = false } }
         .sensoryFeedback(trigger: moreOpen) { _, open in open ? .impact(weight: .medium, intensity: 0.8) : .impact(weight: .light, intensity: 0.5) }
         .accessibilityElement(children: .contain)

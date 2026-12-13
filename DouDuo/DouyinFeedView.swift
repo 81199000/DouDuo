@@ -4074,7 +4074,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                                             cleanScreen.toggle()
                                         }, moreItems: conceptMoreItems,
                                         showsChannels: false, onHome: { mainTab = .home },
-                                        onSettings: { showSettings = true }, centered: true)
+                                        onSettings: { showSettings = true })
                         .ignoresSafeArea(.container, edges: [.bottom, .trailing])
                 }
             } else if !DYClassicBarState.shared.hidden.contains(mainTab) {
@@ -5206,6 +5206,8 @@ struct DYClassicVideoPage: View {
     var onChannelDragEnd: ((CGFloat, CGFloat, CGFloat, Bool) -> Void)? = nil
     /// 已裁成圆形的头像（只在头像加载完时画一次；以前每次 body 重算都重画两遍，滑动时主线程掉帧）
     @State private var authorImage: UIImage?
+    /// 概念模式按钮列实测高度（居中用）
+    @State private var conceptRailHeight: CGFloat = 0
     @State private var followedOverride: Bool?
     @State private var followBusy = false
     private var authorFollowed: Bool { followedOverride ?? ((item.author.follow ?? 0) > 0) }
@@ -5336,7 +5338,7 @@ struct DYClassicVideoPage: View {
                         conceptRail(fg)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.trailing, max(0, DYConceptMetrics.edge + frame.maxX - window.maxX))
-                            .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height) + frame.maxY - window.maxY))
+                            .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: conceptRailHeight) + frame.maxY - window.maxY))
                     }
                 }
             } else if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
@@ -5536,9 +5538,9 @@ struct DYClassicVideoPage: View {
         .accessibilityIdentifier("douyin.video.actions")
     }
 
-    /// 概念模式按钮列：博主头像 + 实心图标（无底板），尺寸为简洁模式的 80%，行距收紧。
+    /// 概念模式按钮列：博主头像 + 实心图标（无底板），图标为简洁模式的 95%，列中心对齐屏幕中心。
     private func conceptRail(_ fg: Color) -> some View {
-        VStack(spacing: DYConceptMetrics.railSpacing) {
+        VStack(spacing: DYConceptMetrics.conceptSpacing) {
             conceptAvatar
                 .padding(.bottom, 8)   // 关注加号压在头像下沿，给它留位
             conceptRailItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
@@ -5550,9 +5552,10 @@ struct DYClassicVideoPage: View {
         }
         .foregroundStyle(fg)
         .padding(.vertical, 6)
-        // 不要玻璃底、不要头像（作者在左下），只留图标；阴影压轮廓，亮画面上也看得清
+        // 不要玻璃底，只留头像和图标；阴影压轮廓，亮画面上也看得清
         .frame(width: DYConceptMetrics.width)
         .themeShadow(.mediaLabel)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conceptRailHeight = $0 }
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("douyin.video.actions")
@@ -5560,7 +5563,7 @@ struct DYClassicVideoPage: View {
 
     private func conceptRailItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ name: String,
                                  _ act: @escaping () -> Void) -> some View {
-        let k = DYConceptMetrics.railGlyphScale
+        let k = DYConceptMetrics.conceptGlyphScale
         return Button(action: { if !boost.blocksTap { act() } }) {
             VStack(spacing: 1) {
                 Image(systemName: icon)
