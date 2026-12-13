@@ -37,6 +37,11 @@ enum DYConceptMetrics {
     static func centeredRailBottom(screenHeight h: CGFloat, railHeight: CGFloat) -> CGFloat {
         max(railBottom(items: 5), (h - railHeight) / 2)
     }
+    /// 按钮列缩放：导航胶囊上方到屏幕顶（留 24pt）放得下就 1，放不下按比例缩
+    static func railFit(screenHeight h: CGFloat, railHeight: CGFloat) -> CGFloat {
+        guard railHeight > 0 else { return 1 }
+        return min(1, max(0.6, (h - railBottom(items: 5) - 24) / railHeight))
+    }
     /// 导航胶囊的黑色玻璃着色（调浅一点，背后画面能透出来）
     static let navTint: Double = 0.45
     /// 简介文字、进度条给右侧这一列让出的宽度

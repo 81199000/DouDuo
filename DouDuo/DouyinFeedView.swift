@@ -5335,10 +5335,13 @@ struct DYClassicVideoPage: View {
                         let frame = viewport.frame(in: .global)
                         let window = videoWindow?.bounds ?? frame
                         // 贴屏幕右缘、坐在右下角导航胶囊正上方（按窗口算，页面本身可能没到屏幕边）
+                        // 横屏 / 矮屏放不下整列时等比缩小，保证不压住下面的导航胶囊、不顶出屏幕
+                        let fit = DYConceptMetrics.railFit(screenHeight: window.height, railHeight: conceptRailHeight)
                         conceptRail(fg)
+                            .scaleEffect(fit, anchor: .bottomTrailing)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.trailing, max(0, DYConceptMetrics.edge + frame.maxX - window.maxX))
-                            .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: conceptRailHeight) + frame.maxY - window.maxY))
+                            .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: conceptRailHeight * fit) + frame.maxY - window.maxY))
                     }
                 }
             } else if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
