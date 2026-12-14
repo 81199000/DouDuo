@@ -161,6 +161,7 @@ struct DouDuoApp: App {
     @AppStorage(DDAppearance.key) private var appearance = DDAppearance.dark.rawValue
     /// 进直播间 / 沉浸模式隐藏时间 / 信号：只能挂在根上才生效（页面嵌在分页容器里，它自己的 statusBarHidden 传不到窗口）
     @ObservedObject private var statusBar = DDStatusBarPolicy.shared
+    @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
 
     init() {
         DDChromeMode.migrateRetiredModes()
@@ -232,6 +233,9 @@ struct DouDuoApp: App {
             .onAppear { DDAppearance.applyToWindows(appearance) }
             .onChange(of: appearance) { _, value in DDAppearance.applyToWindows(value) }
             .statusBarHidden(statusBar.hidden)
+            .onChange(of: chromeModeRaw, initial: true) { _, raw in
+                statusBar.concept = raw == DDChromeMode.conceptRail.rawValue
+            }
             #if DEBUG
             .overlay(alignment: .topLeading) { DDAppearanceStateProbe() }
             #endif
@@ -267,7 +271,7 @@ struct DouDuoApp: App {
                 // 而所有页面都要求显示（真机日志 prefersStatusBarHidden=false）。回前台后让各层重新上报一次。
                 // 真机对照：不刷新时切回 2/2 次时间消失，刷新后 0/2。
                 for delay in [0.3, 1.0] {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { DDStatusBarRefresh.run() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { DDStatusBarShield.sync(); DDStatusBarRefresh.run() }
                 }
                 // 自动续火花：回前台重排下一次零点任务；零点没开着就由下面的 tick 补发。
                 DYStreakKeeper.shared.scheduleNextRun()
@@ -469,7 +473,9 @@ final class DDStatusBarPolicy: ObservableObject {
     static let shared = DDStatusBarPolicy()
     @Published var liveRoom = false { didSet { if liveRoom != oldValue { trace("live") } } }
     @Published var immersive = false { didSet { if immersive != oldValue { trace("immersive") } } }
-    var hidden: Bool { liveRoom || immersive }
+    /// 概念模式：任何界面都不显示时间 / 信号（灵动岛两侧那排）
+    @Published var concept = false { didSet { if concept != oldValue { DDStatusBarShield.sync(); trace("concept") } } }
+    var hidden: Bool { liveRoom || immersive || concept }
     /// 诊断：谁改了状态栏策略，0.6 秒后窗口里状态栏实际藏没藏（DDSTATUSBAR policy …）
     private func trace(_ src: String) {
         let want = hidden
@@ -479,6 +485,43 @@ final class DDStatusBarPolicy: ObservableObject {
             DYLiveModel.log("DDSTATUSBAR policy src=\(src) want=\(want) actual=\(actual)")
         }
     }
+}
+
+/// 概念模式全局藏状态栏：信息 / 我的 / 搜索 / 博主页这些全屏页各自是独立的控制器，根上的 statusBarHidden 管不到。
+/// 状态栏由最上层的可见全屏窗口说了算，所以挂一层透明、不接触摸的顶层窗口，由它回答「藏」。
+/// 只在概念模式下显示这层窗口，其他模式完全不碰（各页面自己的显示 / 隐藏照旧）。
+@MainActor enum DDStatusBarShield {
+    private static var window: UIWindow?
+
+    static func sync() {
+        let on = DDStatusBarPolicy.shared.concept
+        guard on else { window?.isHidden = true; return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
+        if window?.windowScene !== scene {
+            window?.isHidden = true
+            let w = DDShieldWindow(windowScene: scene)
+            w.windowLevel = .alert
+            w.backgroundColor = .clear
+            w.isUserInteractionEnabled = false
+            w.accessibilityElementsHidden = true
+            let vc = DDShieldController()
+            vc.view.backgroundColor = .clear
+            w.rootViewController = vc
+            window = w
+        }
+        window?.isHidden = false
+        window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+    }
+}
+
+private final class DDShieldController: UIViewController {
+    override var prefersStatusBarHidden: Bool { DDStatusBarPolicy.shared.hidden }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .none }
+}
+
+private final class DDShieldWindow: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 
 /// 让窗口里从根到最上层的每个控制器重新上报状态栏外观（修信息页切后台回来时间/信号消失）。

@@ -96,6 +96,10 @@ final class DYPagingSpeedHost: UIView {
         var ancestor = superview
         while let view = ancestor, !(view is UIScrollView) { ancestor = view.superview }
         guard let scroll = ancestor as? UIScrollView else { return }
+        // 竖向翻页只认一根手指：两根手指落下（双指滑 / 捏合）时翻页不起步，画面不会先被拖动再弹回
+        if scroll.isPagingEnabled, scroll.panGestureRecognizer.maximumNumberOfTouches != 1 {
+            scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+        }
         if proxy?.scroll !== scroll || (proxy != nil && scroll.delegate !== proxy) { detach() }
         guard let duration else { detach(); return }
         if let proxy { proxy.duration = duration; return }

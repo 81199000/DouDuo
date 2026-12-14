@@ -63,6 +63,26 @@ final class DYPeopleCache: ObservableObject {
         return changed
     }
 
+    /// 按最近聊天排序：给定 id 顺序排在最前，其余缓存联系人保持原顺序跟在后面。
+    @discardableResult
+    func reorderContacts(recent ids: [String], scope responseScope: String) -> Bool {
+        guard accepts(responseScope), !ids.isEmpty else { return false }
+        var rank: [String: Int] = [:]
+        for (i, id) in ids.enumerated() where rank[id] == nil { rank[id] = i }
+        let next = contacts.enumerated().sorted { a, b in
+            switch (rank[a.element.id], rank[b.element.id]) {
+            case let (x?, y?): return x < y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return a.offset < b.offset
+            }
+        }.map(\.element)
+        guard next != contacts else { return false }
+        contacts = next
+        persist()
+        return true
+    }
+
     @discardableResult
     func mergeFriends(_ rows: [DYFriend], scope responseScope: String,
                       complete: Bool = false) -> Bool {

@@ -105,6 +105,11 @@ struct PlayerGestureView: UIViewRepresentable {
         private var lastLongEnd = Date.distantPast
         private var longActive = false
         private weak var frozenScroll: UIScrollView?
+        /// 捏合画面跟手的闸门：两指先得「真在捏」（间距变化够大、整体没怎么平移）才缩放画面。
+        /// 双指上下左右滑时两指间距也会抖一点，不设闸画面会跟着缩一下再弹回（闪一下）。
+        private var pinchStart: CGPoint = .zero
+        private var pinchLive = false
+        private var pinchSwipeLike = false
         init(_ p: PlayerGestureView) { parent = p }
 
         @objc func handleSingle(_ g: UITapGestureRecognizer) {
@@ -175,12 +180,23 @@ struct PlayerGestureView: UIViewRepresentable {
                     scroll.panGestureRecognizer.isEnabled = false
                     frozenScroll = scroll
                 }
+                pinchStart = gesture.location(in: view)
+                pinchLive = false; pinchSwipeLike = false
                 parent.onPinchBegan()
-                parent.onPinchChanged(gesture.scale)
             case .changed:
+                guard !pinchSwipeLike else { return }
+                if !pinchLive {
+                    let c = gesture.location(in: view)
+                    let moved = hypot(c.x - pinchStart.x, c.y - pinchStart.y)
+                    let squeeze = abs(gesture.scale - 1)
+                    // 整体平移比间距变化明显 → 是双指滑，不是捏合：这次手势画面一直不动
+                    if moved >= 18, squeeze < 0.12 { pinchSwipeLike = true; return }
+                    guard squeeze >= 0.06 else { return }
+                    pinchLive = true
+                }
                 parent.onPinchChanged(gesture.scale)
             case .ended:
-                parent.onPinchEnded(gesture.scale)
+                if pinchLive { parent.onPinchEnded(gesture.scale) } else { parent.onPinchCancelled() }
                 restoreAfterPinch()
             case .cancelled, .failed:
                 parent.onPinchCancelled()
