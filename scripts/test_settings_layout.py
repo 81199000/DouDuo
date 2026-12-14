@@ -10,7 +10,7 @@ def check(ok, msg):
     if not ok: fails.append(msg)
 
 check("struct DDSettingRow" in s and "RoundedRectangle(cornerRadius: 7, style: .continuous)" in s, "图标行与 GuoDuo 同款")
-check('Toggle("环境光", isOn: ambientOn)' in s and "DYVideoAmbient.onLevel" in s, "环境光是开关")
+check('Picker("黑边填充", selection: letterboxFill)' in s and "DYVideoAmbient.onLevel" in s, "黑边填充是选项，跟随画面的两种同步旧环境光开关")
 for gone in ("刷新推荐", "不再推荐看过的视频", "Wi-Fi 省流量", "蜂窝数据省流量", "预缓存数量", "网页版 / 登录",
              "通知里显示会话名称", "onOpenWeb", "onRefresh", "DYSettingInfo"):
     check(gone not in s, f"已去掉：{gone}")

@@ -1704,6 +1704,8 @@ struct DYLiveFeed: View {
     @AppStorage("douyin_danmaku_v1") private var danmakuOn = true
     /// 横屏飞过式弹幕的单独开关：关掉后横屏干脆不显示评论，不退回左侧那一列。
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
+    @AppStorage(DYLetterboxFill.key) private var letterboxRaw = DYLetterboxFill.defaultRaw
+    private var letterbox: DYLetterboxFill { DYLetterboxFill.from(letterboxRaw) }
     @Environment(\.dyHingeClosed) private var hingeClosedRoot
     /// 系统只通过 onHingeChange 给出开合。没收到回调前保持不支持，继续整屏。
     @State private var hingeStatus: DYLiveHingeStatus = .unsupported
@@ -1745,7 +1747,17 @@ struct DYLiveFeed: View {
                 : shown.video
             ZStack {
                 (shown.layout == .existing && model.rooms.isEmpty ? Color.ddBackground : Color.black)
-                if shown.layout == .existing, ambientLevel > 0 {
+                if shown.layout == .existing, let style = letterbox.coverStyle {
+                    DYCoverBackdrop(url: currentRoom?.cover.flatMap(URL.init(string:)), style: style,
+                                    videoAspect: model.playbackVideoSize.height > 1
+                                        ? Double(model.playbackVideoSize.width / model.playbackVideoSize.height) : 0,
+                                    fillWidth: fillWidth)
+                        .frame(width: videoFrame.width, height: videoFrame.height)
+                        .position(x: videoFrame.midX, y: videoFrame.midY)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("live.letterbox.cover")
+                }
+                if shown.layout == .existing, ambientLevel > 0, letterbox.followsVideo {
                     DYLiveAmbientBackdrop(controller: model.vlc, active: active && model.currentID != nil,
                                           dim: DYVideoAmbient.dim, fillWidth: fillWidth)
                         .frame(width: videoFrame.width, height: videoFrame.height)
@@ -1760,7 +1772,7 @@ struct DYLiveFeed: View {
                                              fillWidth: fillWidth)
                     : videoFrame.size
                 DYLiveVideoHost(controller: model.vlc, view: model.videoView, fillWidth: fillWidth,
-                                letterbox: shown.layout == .existing ? (ambientLevel > 0 ? .clear : .black) : .black)
+                                letterbox: shown.layout == .existing ? (letterbox != .black ? .clear : .black) : .black)
                     .frame(width: hostSize.width, height: hostSize.height)
                     .position(x: videoFrame.midX + DYDuoMetrics.closedPortraitVideoOffset(
                                   viewport: videoFrame.size,

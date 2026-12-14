@@ -70,6 +70,9 @@ final class DYAmbientFrameView: UIView {
     private static let noMask = DDPerfExperiment.on("AMBNOMASK")
     /// 倒影模式：设置里选，或对照开关 AMBREFLECT
     static var reflect: Bool { DDPerfExperiment.on("AMBREFLECT") || DYVideoAmbient.reflect }
+    /// 省电环境光：每秒 2 帧、16px 小图、压暗直接烘进图里，单层显示（不叠压暗层、不挂遮罩、没有黑边延展 / 倒影）
+    static var low: Bool { DYLetterboxFill.current == .lowPower }
+    private var appliedLow = DYAmbientFrameView.low
     /// 对照开关 AMBONE：光晕、压暗、黑边延展 / 倒影在后台合成一张小图，屏幕上只留一层（不挂遮罩、不叠层）。
     /// 省 GPU，但放大后暗部看得出方块，默认不开
     static let one = DDPerfExperiment.on("AMBONE")
@@ -183,7 +186,21 @@ final class DYAmbientFrameView: UIView {
         CATransaction.commit()
     }
 
+    /// 省电环境光的亮度（烘进图里，代替压暗层）
+    static let lowBrightness: Double = 0.32
+
     private func layoutMirrors() {
+        if Self.low {
+            // 单层：不挂遮罩（遮罩会触发离屏渲染），画面盖在中间，露出来的就是黑边
+            for m in mirrors { m.isHidden = true }
+            if imageView.layer.mask != nil { imageView.layer.mask = nil }
+            if shown { imageView.alpha = 1; dimView.alpha = 0 }
+            return
+        }
+        if !Self.noMask, !Self.one, imageView.layer.mask !== spread {
+            imageView.layer.mask = spread
+            if shown { imageView.alpha = 0.4; dimView.alpha = 1 }
+        }
         guard let v = videoRect else {
             for m in mirrors { m.isHidden = true }
             spread.frame = imageView.bounds; spread.colors = [UIColor.white.cgColor, UIColor.white.cgColor]
@@ -230,7 +247,9 @@ final class DYAmbientFrameView: UIView {
             let l = CADisplayLink(target: DYAmbientTick(self), selector: #selector(DYAmbientTick.tick))
             // 环境光不用 60 帧，12 帧左右看着就是连续的
             // 处理都在后台队列；黑边延展贴着画面边缘，帧率太低接缝会跟不上画面，取 12 帧
-            l.preferredFrameRateRange = Self.reflect
+            l.preferredFrameRateRange = Self.low
+                ? CAFrameRateRange(minimum: 1, maximum: 3, preferred: 2)
+                : Self.reflect
                 ? CAFrameRateRange(minimum: 4, maximum: 8, preferred: 6)
                 : CAFrameRateRange(minimum: 8, maximum: 15, preferred: 12)
             l.add(to: .main, forMode: .common)
@@ -263,6 +282,16 @@ final class DYAmbientFrameView: UIView {
             DYLiveModel.log("DDAMBIENT style reflect=\(reflectNow)")
             return
         }
+        let lowNow = Self.low
+        if lowNow != appliedLow {
+            appliedLow = lowNow
+            extendAcc = nil
+            setNeedsLayout()
+            link?.invalidate(); link = nil
+            updateLink()
+            DYLiveModel.log("DDAMBIENT style low=\(lowNow)")
+            return
+        }
         // 画面铺满时背景看不见，但桌面姿态的评论区还在等投光，照样取帧
         guard !covered || DYDeskLightHub.wanted, let item = player.currentItem else { return }
         // 秒开高清接管、头部缓存接在线流都会换 item，跟着换
@@ -281,13 +310,47 @@ final class DYAmbientFrameView: UIView {
         let prevExtend = extendAcc
         let boundsAspect = bounds.width / max(bounds.height, 1)
         let fixedAxis = extendSideways
-        let one = Self.one
+        let low = Self.low
+        let one = Self.one && !low
         let geo = one ? gapRects() : nil
         let canvasSize = bounds.size
         let dimNow = CGFloat(dim)
         let keepNear = lastNear, keepFar = lastFar
         Self.queue.async { [weak self] in
             let src = CIImage(cvPixelBuffer: pb)
+            if low {
+                // 省电：16px 宽、轻糊、压暗烘进图里，只出这一张
+                let k = 16 / max(src.extent.width, 1)
+                var s = src.transformed(by: CGAffineTransform(scaleX: k, y: k))
+                s = s.transformed(by: CGAffineTransform(translationX: -s.extent.minX, y: -s.extent.minY))
+                let e = s.extent
+                let b = DYAmbientFrameView.lowBrightness
+                let out = s.clampedToExtent().applyingGaussianBlur(sigma: 1.5).cropped(to: e)
+                    .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.85])
+                    .applyingFilter("CIColorMatrix", parameters: [
+                        "inputRVector": CIVector(x: b, y: 0, z: 0, w: 0),
+                        "inputGVector": CIVector(x: 0, y: b, z: 0, w: 0),
+                        "inputBVector": CIVector(x: 0, y: 0, z: b, w: 0)])
+                let cg = Self.ci.createCGImage(out, from: e)
+                let proj = desk ? DYDeskProjection.render(src, ci: Self.ci) : nil
+                let aspect = src.extent.width / max(src.extent.height, 1)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.working = false
+                    if abs(aspect - self.videoAspect) > 0.01 { self.videoAspect = aspect; self.setNeedsLayout() }
+                    if let cg { self.imageView.image = UIImage(cgImage: cg) }
+                    if let proj { DYDeskLightHub.publish(proj.image, glow: proj.glow, aspect: aspect) }
+                    if !self.shown, cg != nil {
+                        self.shown = true
+                        let reveal = { self.imageView.alpha = 1; self.dimView.alpha = 0 }
+                        if self.active {
+                            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: reveal)
+                        } else { reveal(); self.updateLink() }
+                        DYLiveModel.log("DDAMBIENT ready low=1 active=\(self.active)")
+                    }
+                }
+                return
+            }
             let scale = 64 / max(src.extent.width, 1)
             var small = src.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             small = small.transformed(by: CGAffineTransform(translationX: -small.extent.minX, y: -small.extent.minY))

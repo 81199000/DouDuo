@@ -22,6 +22,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
     @AppStorage(DYVideoAmbient.styleKey) private var ambientStyle = 0
+    @AppStorage(DYLetterboxFill.key) private var letterboxRaw = DYLetterboxFill.defaultRaw
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.fontSizeKey) private var danmakuFontSize = DYDanmakuStyle.defaultFontSize
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = DYDanmakuStyle.defaultOpacity
@@ -40,6 +41,13 @@ struct DYSettingsScreen: View {
     private var accent: Color { theme.accent.color(for: scheme) }
     private var ambientOn: Binding<Bool> {
         Binding(get: { ambientLevel > 0 }, set: { ambientLevel = $0 ? DYVideoAmbient.onLevel : 0 })
+    }
+    /// 黑边填充：选了跟随画面的两种就把旧环境光开关一起打开，其余关掉，两边保持一致
+    private var letterboxFill: Binding<Int> {
+        Binding(get: { letterboxRaw }, set: {
+            letterboxRaw = $0
+            ambientLevel = DYLetterboxFill.from($0).followsVideo ? DYVideoAmbient.onLevel : 0
+        })
     }
 
     var body: some View {
@@ -87,10 +95,15 @@ struct DYSettingsScreen: View {
                 }
 
                 Section {
-                    DDSettingRow(icon: "sun.max.fill", tint: DDSettingTint.orange, title: "环境光", subtitle: "视频没铺满时四周跟随画面颜色") {
-                        Toggle("环境光", isOn: ambientOn).labelsHidden().tint(Color(uiColor: .systemGreen))
-                            .accessibilityIdentifier("settings.ambient")
+                    DDSettingRow(icon: "sun.max.fill", tint: DDSettingTint.orange, title: "黑边填充",
+                                 subtitle: DYLetterboxFill.from(letterboxRaw).note) {
+                        Picker("黑边填充", selection: letterboxFill) {
+                            ForEach(DYLetterboxFill.allCases) { Text($0.title).tag($0.rawValue) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("settings.letterbox")
                     }
+                    if DYLetterboxFill.from(letterboxRaw) == .realtime {
                     DDSettingRow(icon: "square.on.square.dashed", tint: DDSettingTint.orange, title: "黑边样式", subtitle: "倒影更暗淡，也更省电") {
                         Picker("黑边样式", selection: $ambientStyle) {
                             Text("延展").tag(0)
@@ -100,6 +113,7 @@ struct DYSettingsScreen: View {
                         .frame(width: 120)
                         .disabled(ambientLevel == 0)
                         .accessibilityIdentifier("settings.ambient.style")
+                    }
                     }
                     DDSettingRow(icon: "speaker.slash.fill", tint: DDSettingTint.orange, title: "打开时默认静音", subtitle: "不打断正在放的音乐") {
                         Toggle("打开时默认静音", isOn: $launchMuted).labelsHidden().tint(Color(uiColor: .systemGreen))

@@ -16,7 +16,7 @@ check("@AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient
 body = page[page.index("    var body: some View {"):page.index("    private var enterButton")]
 i_amb = body.find("DYLiveAmbientBackdrop("); i_vid = body.find("DYFeedLiveVideo(")
 check(i_amb != -1 and i_amb < i_vid, "环境光垫在直播画面下面")
-check("if isCurrent, ambientLevel > 0 {" in body, "设置为「关」或不是当前条不出")
+check("if isCurrent, ambientLevel > 0, letterbox.followsVideo {" in body, "设置为「关」、不是当前条或黑边填充不跟画面时不出")
 check("dim: DYVideoAmbient.dim" in body, "压暗程度统一")
 check("controller: warm?.controller ?? player" in body[i_amb:i_amb + 200], "预热那一路也有环境光")
 

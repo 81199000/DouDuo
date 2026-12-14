@@ -39,6 +39,8 @@ final class DYLiveAmbientView: UIView {
     private static let queue = DispatchQueue(label: "douduo.live.ambient", qos: .utility)
     /// 截图间隔：直播画面变化慢，背景光 2 帧/秒看着就是连续的（视频那边 6 帧，但它取帧几乎不花钱）
     static let interval: TimeInterval = 0.5
+    /// 省电环境光：每秒 1 张
+    static var tickInterval: TimeInterval { DYLetterboxFill.current == .lowPower ? 1.0 : interval }
     static let width: Int32 = 48
 
     init(controller: VLCPlayerController) {
@@ -78,7 +80,7 @@ final class DYLiveAmbientView: UIView {
         if active, window != nil, !hot, !DDPerfExperiment.off("AMBIENT") {
             guard timer == nil else { return }
             startedAt = CACurrentMediaTime()
-            let t = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in self?.tick() }
+            let t = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in self?.tick() }
             t.tolerance = 0.1
             RunLoop.main.add(t, forMode: .common)
             timer = t
