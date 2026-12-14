@@ -939,6 +939,18 @@ struct DYMessagesScreen: View {
                 nativeChat.bumpPolling()
                 Task { try? await Task.sleep(for: .milliseconds(600)); await nativeChat.refreshLatest() }
             }
+            composer.onNativeStart = { [weak nativeChat] text, clientID in
+                guard DYNativeChat.enabled, let nativeChat else { return }
+                nativeChat.appendLocal(text, clientID: clientID)
+            }
+            composer.onNativeResult = { [weak nativeChat] conv, clientID, outcome in
+                guard DYNativeChat.enabled, let nativeChat else { return }
+                nativeChat.markLocal(clientID, conversation: conv, outcome: outcome)
+                if outcome == .sent {
+                    nativeChat.bumpPolling()
+                    Task { try? await Task.sleep(for: .milliseconds(600)); await nativeChat.refreshLatest() }
+                }
+            }
             composer.onImageSent = { [weak nativeChat] in
                 guard DYNativeChat.enabled, let nativeChat else { return }
                 nativeChat.bumpPolling()

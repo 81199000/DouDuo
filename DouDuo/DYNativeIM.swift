@@ -142,6 +142,10 @@ struct DYIMMessage: Equatable, Identifiable {
         return true
     }
     var id: String { serverID > 0 ? String(serverID) : clientID }
+    /// 列表行标识：本地「发送中」气泡和服务端回来的同一条共用 client_message_id，换成正式消息时不重建、不闪
+    var rowKey: String { clientID.isEmpty ? id : "c:" + clientID }
+    /// 本地发送状态（只在自己刚发的气泡上）：-1 发送中 / -2 没发出去 / -3 结果未确认
+    static let sending = -1, sendFailed = -2, sendUnconfirmed = -3
     var json: [String: Any] {
         guard let d = content.data(using: .utf8),
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
@@ -829,11 +833,12 @@ final class DYNativeIM {
     }
 
     /// 同 `sendText`，但把 client_message_id 一起带出来：自动发送要靠它区分「我这条」和「今天早些时候同文的另一条」。
+    /// clientID 由调用方给时：界面先用它画「发送中」气泡，服务端回来的同一条按它对上，不闪不跳。
     func sendTextReceipt(_ text: String, to conversationID: String,
-                         baseline: DYIMMessageBaseline = .empty) async throws -> DYIMSendResult {
+                         baseline: DYIMMessageBaseline = .empty, clientID: String? = nil) async throws -> DYIMSendResult {
         let content = try JSONSerialization.data(withJSONObject: ["aweType": 700, "type": 0, "richTextInfos": [] as [Any], "text": text],
                                                  options: [.sortedKeys, .withoutEscapingSlashes])
-        return try await sendContent(content, msgType: 7, text: text, to: conversationID, baseline: baseline)
+        return try await sendContent(content, msgType: 7, text: text, to: conversationID, baseline: baseline, clientID: clientID)
     }
 
     /// 原生发视频卡片（aweType 800 / 消息类型 8）。字段照网页版官方转发发出的卡片：
@@ -846,20 +851,32 @@ final class DYNativeIM {
     }
 
     private func sendContent(_ content: Data, msgType: UInt64, text: String, to conversationID: String,
-                             baseline: DYIMMessageBaseline) async throws -> DYIMSendResult {
+                             baseline: DYIMMessageBaseline, clientID preset: String? = nil) async throws -> DYIMSendResult {
         guard var c = try await conversation(conversationID) else { throw DYIMError.badResponse("找不到会话") }
-        // 每次发送前都刷新会话拿最新发送票据（缓存票据会过期，过期时服务端回 status=1）
-        do { c = try await refresh(c) } catch {
+        let t0 = Date()
+        // 每次发送前都刷新会话拿最新发送票据（缓存票据会过期，过期时服务端回 status=1）；
+        // 身份安全令牌拿不到就不发（缺它直发会被当异常会话、作废登录）。两件互不依赖，并行取。
+        async let freshTask = refresh(c)
+        async let identityTask = identityTokenViaPage()
+        let freshResult: Result<DYIMConversation, Error>
+        do { freshResult = .success(try await freshTask) } catch { freshResult = .failure(error) }
+        let identityResult: Result<(token: String, deviceID: String), Error>
+        do { identityResult = .success(try await identityTask) } catch { identityResult = .failure(error) }
+        switch freshResult {
+        case .success(let fresh): c = fresh
+        case .failure(let error):
             DYLiveModel.log("DDNATIVEIM refresh fail \(error)")
             throw DYIMError.rejected("会话信息刷新失败")
         }
-        // 身份安全令牌：拿不到就不发（缺它直发会被当异常会话、作废登录）
         let identity: (token: String, deviceID: String)
-        do { identity = try await identityTokenViaPage() } catch {
+        switch identityResult {
+        case .success(let v): identity = v
+        case .failure(let error):
             DYLiveModel.log("DDNATIVEIM identity fail \(error)")
             throw DYIMError.rejected("身份令牌获取失败")
         }
-        let clientID = UUID().uuidString.lowercased()
+        DYLiveModel.log("DDNATIVEIM send prep ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+        let clientID = preset ?? UUID().uuidString.lowercased()
         let sentAt = UInt64(Date().timeIntervalSince1970 * 1000)
         let stime = String(format: "%.1f", Date().timeIntervalSince1970 * 1000)
         func ext(_ k: String, _ v: String) -> Data { DYPB.field(5, DYPB.field(1, k) + DYPB.field(2, v)) }
