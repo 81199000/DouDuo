@@ -3828,7 +3828,8 @@ struct DYForwardScreen: View {
                              actions: actions,
                              onContact: selectRecipient,
                              onAction: perform, onClose: { close() },
-                             selectedID: nil, composer: nil, onMore: nil,
+                             selectedID: nativeSend ? selected?.id : nil, composer: nativeSend ? shareComposer : nil,
+                             onMore: nativeSend && !model.contacts.isEmpty ? { groupsOnly = false; query = ""; showContacts = true } : nil,
                              contactOverride: webPicker ? pickerRow(avatar: 54) : nil)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -3841,7 +3842,8 @@ struct DYForwardScreen: View {
                                      status: accountPrepared ? (model.sendIssue ?? (selected != nil && !model.sending ? "" : model.message)) : "正在恢复朋友缓存…", actions: accountPrepared ? actions : [],
                                      onContact: selectRecipient,
                                      onAction: perform, onClose: { close() },
-                                     selectedID: nil, composer: nil, onMore: nil,
+                                     selectedID: nativeSend ? selected?.id : nil, composer: nativeSend ? shareComposer : nil,
+                                     onMore: nativeSend && !model.contacts.isEmpty ? { groupsOnly = false; query = ""; showContacts = true } : nil,
                                      contactOverride: webPicker ? pickerRow(avatar: 60) : nil)
                     .frame(width: max(0, min(560, geo.size.width - 32)))
             }
@@ -3884,7 +3886,8 @@ struct DYForwardScreen: View {
                                      actions: actions,
                                      onContact: selectRecipient,
                                      onAction: perform, onClose: { close() },
-                                     selectedID: nil, composer: nil, onMore: nil,
+                                     selectedID: nativeSend ? selected?.id : nil, composer: nativeSend ? shareComposer : nil,
+                                     onMore: nativeSend && !model.contacts.isEmpty ? { groupsOnly = false; query = ""; showContacts = true } : nil,
                                      contactOverride: webPicker ? pickerRow(avatar: 60) : nil,
                                      bare: true)
                     .fixedSize(horizontal: false, vertical: true)
@@ -4010,7 +4013,8 @@ struct DYForwardScreen: View {
             if !usesClassicLayout && bubbleAnchor == nil && !fromOfflineLibrary { DDPlayback.shared.releaseCover() }
         }
     }
-    private var webPicker: Bool { onlineActionsAllowed && (!model.layoutFixture || DYForwardWebModel.pickerFixture) }
+    private var webPicker: Bool { onlineActionsAllowed && !DYForwardWebModel.nativeCard && (!model.layoutFixture || DYForwardWebModel.pickerFixture) }
+    private var nativeSend: Bool { onlineActionsAllowed && DYForwardWebModel.nativeCard && !model.layoutFixture }
     private func pickerRow(avatar: CGFloat) -> AnyView {
         let height = avatar + 8 + 42
         return AnyView(VStack(alignment: .leading, spacing: WuWeiDesign.Spacing.sm) {
@@ -4096,7 +4100,7 @@ struct DYForwardScreen: View {
         return AnyView(DYForwardCompose(contact: selected, item: item, note: $shareNote, sending: model.sending,
             requiresVerification: model.requiresVerification(selected, itemURL: item.webURL)) {
             Task {
-                if let receipt = await model.send(to: selected, itemURL: item.webURL, note: shareNote) {
+                if let receipt = await model.send(to: selected, itemURL: item.webURL, note: shareNote, item: item) {
                     shareCompleted?(receipt)
                     shareNote = ""
                     if panelVisible { close() }
@@ -4217,6 +4221,12 @@ struct DYForwardOfficialScreen: View {
 /// 由官网已加载的分享组件处理选人、登录、签名与视频卡片协议；不拼造私信请求。
 @MainActor final class DYForwardWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     static let cachedNative = DYForwardWebModel(nativeOnly: true)
+    /// 转发走原生：朋友列表直接用私信会话（秒出），视频卡片用私信接口直接发，不再等网页分享框。
+    /// 没打开时仍走网页分享框那套
+    static var nativeCard: Bool {
+        // 实测通过前默认关；测试时用启动参数 -douduo_native_forward_v1 YES 单独打开
+        UserDefaults.standard.object(forKey: "douduo_native_forward_v1") != nil && UserDefaults.standard.bool(forKey: "douduo_native_forward_v1")
+    }
     @Published private(set) var accountScope = ""
     @Published var message = "正在打开抖音官方分享面板…"
     @Published var loading = true
@@ -4411,7 +4421,10 @@ struct DYForwardOfficialScreen: View {
             }
         }
     }
-    func send(to contact: DYForwardContact, itemURL: URL, note: String = "") async -> DYForwardReceipt? {
+    func send(to contact: DYForwardContact, itemURL: URL, note: String = "", item: DYAweme? = nil) async -> DYForwardReceipt? {
+        if Self.nativeCard, !layoutFixture, let item, let conv = nativeConversationIDs[contact.id] {
+            return await sendNative(to: contact, conversationID: conv, item: item, note: note)
+        }
         #if DEBUG && targetEnvironment(simulator)
         if layoutFixture && DYMessageFixture.enabled && ProcessInfo.processInfo.environment["DOUDUO_SHARE_LAYOUT"] == "1" {
             guard !sending, contacts.contains(contact) else { return nil }
@@ -4491,6 +4504,71 @@ struct DYForwardOfficialScreen: View {
             DYLiveModel.log("DDFORWARD send=unconfirmed source=webkit code=\(failure.code)")
         }
         return nil
+    }
+
+    /// 原生发卡片：照网页官方转发发出的 aweType 800 卡片拼字段，私信接口直接发；
+    /// 服务端回执带回同一个 client_message_id 才算成功，否则一律「未确认」，绝不自动重发。
+    private func sendNative(to contact: DYForwardContact, conversationID: String, item: DYAweme, note: String) async -> DYForwardReceipt? {
+        guard !sending, !requiresVerification(contact, itemURL: item.webURL) else { return nil }
+        let account = accountScope, target = item.id
+        var confirmed = false
+        sendIssue = nil; preparationCancelled = false; dispatched = false
+        sending = true; message = "正在发送…"
+        defer { if accountScope == account { sending = false; dispatched = false; if !confirmed { sendIssue = message } } }
+        func image(_ s: String?) -> [String: Any]? {
+            guard let s, let u = URL(string: s) else { return nil }
+            // uri = 去掉 /obj/ 前缀和 ~tplv 处理参数、扩展名后的图片路径（网页卡片里就是这样）
+            var path = u.path
+            if path.hasPrefix("/obj/") { path.removeFirst(5) } else if path.hasPrefix("/") { path.removeFirst() }
+            if let r = path.range(of: "~") { path = String(path[..<r.lowerBound]) }
+            if let dot = path.range(of: ".", options: .backwards), path.distance(from: dot.lowerBound, to: path.endIndex) <= 5 { path = String(path[..<dot.lowerBound]) }
+            return ["uri": path, "url_list": [s]]
+        }
+        var card: [String: Any] = ["itemId": item.id, "content_title": item.desc]
+        if let uid = item.author.uid, !uid.isEmpty { card["uid"] = uid }
+        if let c = image(item.cover) { card["cover_url"] = c }
+        if let a = image(item.author.avatar) { card["content_thumb"] = a }
+        if item.width > 0, item.height > 0 { card["cover_width"] = Int(item.width); card["cover_height"] = Int(item.height) }
+        dispatched = true
+        let t0 = Date()
+        do {
+            let r = try await DYNativeIM.shared.sendVideoCardReceipt(card, to: conversationID)
+            guard accountScope == account else { return nil }
+            DYLiveModel.log("DDFORWARD native-card sent kind=\(contact.kind) server=\(r.serverID > 0) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+            confirmed = true
+            message = "分享成功"
+            let receipt = DYForwardReceipt(state: "sent", source: "callback", contact: contact, workID: target, accountScope: account)
+            let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                do { _ = try await DYNativeIM.shared.sendTextReceipt(text, to: conversationID) }
+                catch {
+                    DYLiveModel.log("DDFORWARD native-note fail \(error)")
+                    confirmed = false
+                    message = "视频已分享，但捎句话未发送成功，请到消息中核对，勿重复分享"
+                    unconfirmedShares.insert(account + "|" + target + "|" + contact.id)
+                    return nil
+                }
+            }
+            return receipt
+        } catch {
+            guard accountScope == account else { return nil }
+            DYLiveModel.log("DDFORWARD native-card fail kind=\(contact.kind) \(error) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+            switch error {
+            case DYIMError.rejected(let why) where why == "会话信息刷新失败" || why == "身份令牌获取失败":
+                message = "转发准备失败，尚未发送，请稍后重试"
+            case DYIMError.sessionKicked:
+                message = "抖音把这次转发判为异常，登录可能已失效，请重新登录"
+                unconfirmedShares.insert(account + "|" + target + "|" + contact.id)
+            case DYIMError.noLogin:
+                message = "请先登录抖音，尚未发送"
+            case DYIMError.rejected:
+                message = "抖音未接受本次转发，请到消息中核对"
+            default:
+                message = "发送未确认，请到抖音消息核对，勿重复发送"
+                unconfirmedShares.insert(account + "|" + target + "|" + contact.id)
+            }
+            return nil
+        }
     }
 
     func requiresVerification(_ contact: DYForwardContact, itemURL: URL) -> Bool {

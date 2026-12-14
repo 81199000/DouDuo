@@ -806,6 +806,22 @@ final class DYNativeIM {
     /// 同 `sendText`，但把 client_message_id 一起带出来：自动发送要靠它区分「我这条」和「今天早些时候同文的另一条」。
     func sendTextReceipt(_ text: String, to conversationID: String,
                          baseline: DYIMMessageBaseline = .empty) async throws -> DYIMSendResult {
+        let content = try JSONSerialization.data(withJSONObject: ["aweType": 700, "type": 0, "richTextInfos": [] as [Any], "text": text],
+                                                 options: [.sortedKeys, .withoutEscapingSlashes])
+        return try await sendContent(content, msgType: 7, text: text, to: conversationID, baseline: baseline)
+    }
+
+    /// 原生发视频卡片（aweType 800 / 消息类型 8）。字段照网页版官方转发发出的卡片：
+    /// itemId、uid（作者）、cover_url / content_thumb（{uri,url_list}）、content_title、cover_width / cover_height
+    func sendVideoCardReceipt(_ card: [String: Any], to conversationID: String) async throws -> DYIMSendResult {
+        var card = card
+        card["aweType"] = 800
+        let content = try JSONSerialization.data(withJSONObject: card, options: [.sortedKeys, .withoutEscapingSlashes])
+        return try await sendContent(content, msgType: 8, text: "", to: conversationID, baseline: .empty)
+    }
+
+    private func sendContent(_ content: Data, msgType: UInt64, text: String, to conversationID: String,
+                             baseline: DYIMMessageBaseline) async throws -> DYIMSendResult {
         guard var c = try await conversation(conversationID) else { throw DYIMError.badResponse("找不到会话") }
         // 每次发送前都刷新会话拿最新发送票据（缓存票据会过期，过期时服务端回 status=1）
         do { c = try await refresh(c) } catch {
@@ -821,13 +837,11 @@ final class DYNativeIM {
         let clientID = UUID().uuidString.lowercased()
         let sentAt = UInt64(Date().timeIntervalSince1970 * 1000)
         let stime = String(format: "%.1f", Date().timeIntervalSince1970 * 1000)
-        let content = try JSONSerialization.data(withJSONObject: ["aweType": 700, "type": 0, "richTextInfos": [] as [Any], "text": text],
-                                                 options: [.sortedKeys, .withoutEscapingSlashes])
         func ext(_ k: String, _ v: String) -> Data { DYPB.field(5, DYPB.field(1, k) + DYPB.field(2, v)) }
         var msg = DYPB.field(1, c.id) + DYPB.field(2, UInt64(c.type)) + DYPB.field(3, c.shortID) + DYPB.field(4, content)
         msg += ext("a:chat_bubble", #"{"bubble_id":"-1","bubble_source":"0"}"#) + ext("s:mentioned_users", "")
         msg += ext("s:client_message_id", clientID) + ext("s:stime", stime)
-        msg += DYPB.field(6, 7) + DYPB.field(7, c.ticket) + DYPB.field(8, clientID)
+        msg += DYPB.field(6, msgType) + DYPB.field(7, c.ticket) + DYPB.field(8, clientID)
         let body: DYPB.Fields
         do {
             body = try await sendViaPage(.send, msg, identity: identity)
