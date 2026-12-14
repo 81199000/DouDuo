@@ -640,14 +640,14 @@ final class DYNativeIM {
     nonisolated private static func conversation(_ raw: Data) -> DYIMConversation? {
         guard let f = DYPB.decode(raw), let id = f.string(1), !id.isEmpty else { return nil }
         let core = f.sub(50), setting = f.sub(51)
-        var c = DYIMConversation(id: id, shortID: f.int(2) ?? 0, type: Int(f.int(3) ?? 0),
+        var c = DYIMConversation(id: id, shortID: f.int(2) ?? 0, type: Int(truncatingIfNeeded: f.int(3) ?? 0),
                                  ticket: f.string(4) ?? "", name: core?.string(5) ?? "")
         c.avatar = core?.string(7) ?? ""
-        c.badge = Int(f.int(10) ?? 0)
-        c.readBadge = Int(setting?.int(16) ?? 0)
+        c.badge = Self.count(f.int(10) ?? 0)
+        c.readBadge = Self.count(setting?.int(16) ?? 0)
         c.pinned = (setting?.int(7) ?? 0) != 0
         c.muted = (setting?.int(6) ?? 0) != 0
-        c.mode = Int(core?.int(16) ?? 0)
+        c.mode = Int(truncatingIfNeeded: core?.int(16) ?? 0)
         c.coreExt = Self.map(core?[11])
         c.settingExt = Self.map(setting?[9])
         // first_page_participants（6）= ParticipantsPage{1: [Participant{1 user_id, 5 sec_uid}]}
@@ -663,12 +663,12 @@ final class DYNativeIM {
     /// MessageBody（字段号取自官方网页 IM SDK 的 protobuf 定义）
     nonisolated static func message(_ raw: Data) -> DYIMMessage? {
         guard let f = DYPB.decode(raw) else { return nil }
-        var m = DYIMMessage(serverID: f.int(3) ?? 0, type: Int(f.int(6) ?? 0), sender: f.int(7) ?? 0,
+        var m = DYIMMessage(serverID: f.int(3) ?? 0, type: Int(truncatingIfNeeded: f.int(6) ?? 0), sender: f.int(7) ?? 0,
                             createdMS: f.int(10) ?? 0, content: f.string(8) ?? "")
         m.secSender = f.string(14) ?? ""
         m.index = f.int(4) ?? 0
         m.indexV2 = f.int(17) ?? 0
-        m.status = Int(f.int(12) ?? 0)
+        m.status = Int(truncatingIfNeeded: f.int(12) ?? 0)
         m.ext = Self.map(f[9])
         m.clientID = m.ext["s:client_message_id"] ?? ""
         return m
@@ -1047,6 +1047,12 @@ final class DYNativeIM {
 
     /// 陌生人会话列表（只读，cmd 1001 / v1/stranger/get_conversation_list，请求体字段 1000：1 cursor / 2 count / 3 show_total_unread；
     /// 回应：1 next_cursor / 2 has_more / 3 total_unread / 4 StrangerConversation[1 short_id / 2 unread / 3 last_message / 4 id / 5 participants]）
+    /// 服务端计数转 Int：负数（-1 = 未知）当 0，过大夹到 99_999，不触发越界崩溃
+    nonisolated static func count(_ v: UInt64) -> Int {
+        let n = Int(truncatingIfNeeded: v)
+        return n < 0 ? 0 : min(n, 99_999)
+    }
+
     func strangerConversations(maxPages: Int = 3) async throws -> (items: [DYIMStranger], total: Int) {
         var out: [DYIMStranger] = []
         var cursor: UInt64 = 0
@@ -1060,10 +1066,11 @@ final class DYNativeIM {
                 DYLiveModel.log("DDNATIVEIM stranger page=\(page) fail \(error) keep=\(out.count)")
                 break
             }
-            total = Int(body.int(3) ?? UInt64(total))
+            // 翻页的回应里总未读可能是 -1（varint 解成 UInt64.max），Int(_:) 遇到越界会直接崩，一律按截断转再夹住
+            if let t = body.int(3) { total = Self.count(t) }
             for v in body[4] ?? [] {
                 guard let f = v.data.flatMap(DYPB.decode), let id = f.string(4), !id.isEmpty else { continue }
-                var s = DYIMStranger(id: id, shortID: f.int(1) ?? 0, unread: Int(f.int(2) ?? 0))
+                var s = DYIMStranger(id: id, shortID: f.int(1) ?? 0, unread: Self.count(f.int(2) ?? 0))
                 s.last = f.data(3).flatMap(Self.message)
                 let people = (f[5] ?? []).compactMap { p -> (UInt64, String)? in
                     guard let pf = p.data.flatMap(DYPB.decode), let uid = pf.int(1) else { return nil }

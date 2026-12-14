@@ -19,4 +19,7 @@ check("strangerUnread = strangerRows.reduce(" in mk, "陌生人总未读跟着�
 check("readMarks.covers(r.id, lastMessageID: r.lastMessageID)" in mk, "本机看过且没有新消息的行不显示未读")
 check(m.count("let rows = cache.applyReadMarks(fetched)") == 2, "原生 / 网页两条刷新路径都套本机已读")
 check("guard page > 0 else { throw error }" in im, "陌生人列表翻页被 409 限流时保留第一页，不整表退回网页")
+import re
+check(not re.search(r"\bInt\((?:f|body|setting\?|core\?)\.int\(", im), "服务端数字一律截断转 Int，-1 / 超大值不崩")
+check("Int(truncatingIfNeeded: v)" in im and "n < 0 ? 0" in im, "计数负数当 0")
 sys.exit(1 if fails else 0)
