@@ -38,7 +38,6 @@ struct DYCommentImageDraft: Equatable { let data = Data(); let fileName = "image
 // 只测网页接口路径，原生接口全关
 struct DYCommentMeta { var sendCellMS = 0; var videoCellMS = 0; var enterFrom = "" }
 @MainActor enum DYCommentTiming { static func meta(_ id: String, enterFrom: String) -> DYCommentMeta { DYCommentMeta(enterFrom: enterFrom) } }
-@MainActor enum DYNativeSwitch { case comment; var on: Bool { false } }
 @MainActor enum DYNative { static var enabled = false; static var nativeOnly = false; static var writeEnabled = false
  static func replies(_ id: String, commentID: String, cursor: Int) async -> (items: [DYComment], cursor: Int, hasMore: Bool)? { nil }
  static func publishComment(_ a: String, text: String, replyID: String?, replyToReplyID: String?, meta: DYCommentMeta, ticketWeb: Any?, op: String) async -> DYNativePublishOutcome { .notSent("off") } }

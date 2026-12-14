@@ -5,7 +5,7 @@ import SwiftUI
 enum DYNativeSwitch: String, CaseIterable, Identifiable {
     case chatUI, forward
     case imText, conversationSetting, markRead, deleteMessage, stranger, dmBanner
-    case liveRoomID, loginCookie, postRead, comment
+    case liveRoomID, loginCookie, postRead
 
     var id: String { rawValue }
 
@@ -22,7 +22,6 @@ enum DYNativeSwitch: String, CaseIterable, Identifiable {
         case .liveRoomID: "douduo_native_live_room_v1"
         case .loginCookie: "douduo_native_login_check_v1"
         case .postRead: "douduo_native_post_read_v1"
-        case .comment: "douduo_native_comment_web_login_v1"
         }
     }
 
@@ -50,7 +49,6 @@ enum DYNativeSwitch: String, CaseIterable, Identifiable {
         case .liveRoomID: "直播间编号"
         case .loginCookie: "登录状态判断"
         case .postRead: "POST 形式的读接口"
-        case .comment: "发评论 / 回复（高风险）"
         }
     }
 
@@ -67,7 +65,6 @@ enum DYNativeSwitch: String, CaseIterable, Identifiable {
         case .liveRoomID: "进直播间不等页面加载就能发言点赞"
         case .loginCookie: "直接读登录 cookie，不问网页"
         case .postRead: "私信用户资料、合集列表、评论翻译"
-        case .comment: "App 自己签名直发，不经后台网页；带图评论仍走网页"
         }
     }
 
@@ -84,7 +81,6 @@ enum DYNativeSwitch: String, CaseIterable, Identifiable {
         case .liveRoomID: "dot.radiowaves.left.and.right"
         case .loginCookie: "person.badge.key.fill"
         case .postRead: "tray.and.arrow.down.fill"
-        case .comment: "text.bubble.fill"
         }
     }
 }
@@ -109,11 +105,7 @@ struct DYNativeSwitchScreen: View {
             } header: { Text("其他") } footer: {
                 Text("「POST 形式的读接口」以前同类请求出现过 403 和作废登录。原生没拿到数据会自动退回网页。")
             }
-            Section {
-                row(.comment)
-            } header: { Text("评论") } footer: {
-                Text("网页登录的账号用 App 自己算的签名发评论，以前试过第一条就 403、整个登录被作废。打开前做好重新登录的准备；被拒或结果不明都不会自动重发。")
-            }
+
             Section {
                 Button("全部恢复默认", role: .destructive) {
                     for s in DYNativeSwitch.allCases { UserDefaults.standard.removeObject(forKey: s.key) }
