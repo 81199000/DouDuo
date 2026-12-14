@@ -332,7 +332,10 @@ extension DouyinBridge {
         DYLiveModel.log("DDSEND comment op=\(operationID) phase=prepare")
         // 原生直发（纯文字/回复）：自己签 a_bogus + 登录票据，不等签名页 SDK。
         // 只有「确定没发出去」才回落网页；明确拒绝、结果不明都不再发第二次。
-        if image == nil, DYNative.enabled, DYNative.writeEnabled {
+        // 原生开关「发评论 / 回复」：网页登录的会话也直发（借网页票据 HMAC 签名，高风险，默认关）
+        let nativeComment = DYNative.writeEnabled || DYNativeSwitch.comment.on
+        if image == nil, DYNative.enabled, nativeComment {
+            DYLiveModel.log("DDSEND comment op=\(operationID) phase=native-start session=\(DYNativeTicket.hasTicket ? "native-login" : "web-login")")
             let identity = try? await selfProfile()
             let t0 = Date().timeIntervalSince1970
             switch await DYNative.publishComment(awemeID, text: text, replyID: replyID, replyToReplyID: replyToReplyID,
