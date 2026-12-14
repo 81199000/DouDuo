@@ -585,7 +585,7 @@ struct PlayerPage: View {
     @State private var playbackID = UUID()
     /// 页面是否还挂着：延后执行的建播放器要先看它（页面被回收后不能再领预热池的播放器）
     @State private var pageLife = PageLife()
-    @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
+    @AppStorage(DYLetterboxFill.key) private var letterboxBlur = DYLetterboxFill.defaultOn
     @State private var videoScale: CGFloat = 1
     @Environment(\.dyUsesClassicVideoLayout) private var usesClassicVideoLayout
     @Environment(\.dyCommentVideoFrame) private var commentVideoFrame
@@ -655,15 +655,14 @@ struct PlayerPage: View {
         ZStack {
             // 视频画面区出画前与留边一律纯黑，不随亮色外观变白
             Color.black
-            // All playback entry points share this backdrop. Mask the player's
-            // opaque letterbox below so uncovered areas reveal the blurred cover.
-            // 实时环境光：盖在模糊封面上，出第一帧后淡入；VLC 兜底时没有 AVPlayerItem，保留封面
-            if ambientLevel > 0, vlc == nil, let player {
-                DYAmbientBackdrop(player: player, active: isActive, dim: DYVideoAmbient.dim, fillWidth: fillWidth)
+            // 黑边填充：封面模糊铺底，只处理一次封面、不取帧（VLC 兜底时也能用）
+            // 不等当前条：相邻条挂上就画好（预热池已提前算好），划过来即有填充
+            if letterboxBlur {
+                DYCoverBackdrop(url: posterURL)
                     // 侧栏评论时也铺满上下安全区（左右由外层裁剪），底部不留白边 / 黑边
                     .ignoresSafeArea(edges: restrictsPlaybackToPane ? .vertical : .all)
                     .allowsHitTesting(false)
-                    .accessibilityIdentifier("douyin.video.ambient")
+                    .accessibilityIdentifier("douyin.video.letterbox.cover")
             }
             if usesClassicVideoLayout {
                 GeometryReader { geometry in

@@ -3163,6 +3163,8 @@ final class DouDuoUITests: XCTestCase {
             XCTAssertTrue(app.switches["douyin.danmaku.enabled"].waitForExistence(timeout: 5))
         }
         openSettings()
+        // 弹幕细项默认折叠，先展开
+        if !app.buttons["douyin.danmaku.density"].exists { app.buttons["settings.danmaku.expand"].tap() }
         for title in ["稀疏", "密集", "标准"] {
             app.buttons["douyin.danmaku.density"].tap()
             let option = app.buttons[title]

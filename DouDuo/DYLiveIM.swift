@@ -247,7 +247,7 @@ enum DYLiveIM {
         case "WebcastLikeMessage":
             let user = nickname(p.sub(5))
             guard !user.isEmpty else { return nil }
-            return DYLiveIMEvent(id: id, kind: .like, user: user, text: "为主播点赞了", count: Int(p.int(2)))
+            return DYLiveIMEvent(id: id, kind: .like, user: user, text: "为主播点赞了", count: max(0, Int(truncatingIfNeeded: p.int(2))))
         case "WebcastSocialMessage":
             let user = nickname(p.sub(2))
             guard !user.isEmpty else { return nil }

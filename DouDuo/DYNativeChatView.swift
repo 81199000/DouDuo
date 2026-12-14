@@ -115,6 +115,11 @@ final class DYNativeChatModel: ObservableObject {
         var byID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // 本地「发送中」占位：服务端出现同一人、同正文、时间相近（±2 分钟）的消息就替换掉
         for (k, local) in byID where local.serverID == 0 {
+            if !local.clientID.isEmpty, incoming.contains(where: { $0.serverID > 0 && $0.clientID == local.clientID }) {
+                byID[k] = nil
+                continue
+            }
+            if local.status == DYIMMessage.sendUnconfirmed { continue }
             if incoming.contains(where: { $0.serverID > 0 && $0.sender == local.sender && $0.text == local.text
                 && Int64($0.createdMS) - Int64(local.createdMS) > -120_000 && Int64($0.createdMS) - Int64(local.createdMS) < 120_000 }) {
                 byID[k] = nil
@@ -130,13 +135,25 @@ final class DYNativeChatModel: ObservableObject {
     }
 
     /// 发送后先放一条本地消息占位（发送中），回执到了由 merge 替换
-    func appendLocal(_ text: String) {
+    func appendLocal(_ text: String, clientID: String? = nil) {
         let content = (try? JSONSerialization.data(withJSONObject: ["aweType": 700, "text": text]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? ""
         var m = DYIMMessage(serverID: 0, type: 7, sender: selfUID, createdMS: UInt64(Date().timeIntervalSince1970 * 1000), content: content)
-        m.clientID = "local-" + UUID().uuidString
-        m.status = -1
+        m.clientID = clientID ?? ("local-" + UUID().uuidString)
+        m.status = DYIMMessage.sending
         messages.append(m)
+        revision += 1
+    }
+
+    /// 原生发送有结果后改本地气泡：成功立即转正（不等下一轮拉取），没发出去就撤掉，未确认留着并标出来
+    func markLocal(_ clientID: String, conversation: String, outcome: DYChatSendOutcome) {
+        guard conversation == conversationID,
+              let i = messages.firstIndex(where: { $0.serverID == 0 && $0.clientID == clientID }) else { return }
+        switch outcome {
+        case .sent: messages[i].status = 0
+        case .failed: messages.remove(at: i)
+        case .unconfirmed: messages[i].status = DYIMMessage.sendUnconfirmed
+        }
         revision += 1
     }
 
@@ -155,6 +172,14 @@ final class DYNativeChatModel: ObservableObject {
     }
 
     func bumpPolling() { startPolling() }
+
+    /// 服务端确认删除后从界面和本地缓存移除
+    func removeLocal(_ id: String) {
+        guard messages.contains(where: { $0.id == id }) else { return }
+        messages.removeAll { $0.id == id }
+        revision += 1
+        DYNativeChatStore.save(conversationID, Array(messages.suffix(60)))
+    }
 }
 
 /// 每个会话最近 60 条消息落盘：再次打开立刻有内容
@@ -193,6 +218,8 @@ struct DYNativeChatView: View {
     /// 加密图片解密后的原图（点开看大图用）
     var onPhotoData: (UIImage) -> Void = { _ in }
     var onProfile: (() -> Void)?
+    /// 长按删除（设置 › 原生开关 › 删除单条消息 打开时才有）
+    var onDelete: ((DYIMMessage) -> Void)? = nil
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
 
@@ -205,13 +232,13 @@ struct DYNativeChatView: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 8)
                             .onAppear { Task { await model.loadOlder() } }
                     }
-                    ForEach(Array(model.messages.enumerated()), id: \.element.id) { i, m in
+                    ForEach(Array(model.messages.enumerated()), id: \.element.rowKey) { i, m in
                         if showsTime(at: i) {
                             Text(DYNativeChatView.timeLabel(m.createdMS))
                                 .font(.caption2).foregroundStyle(.secondary)
                                 .padding(.top, 6)
                         }
-                        bubbleRow(m).id(m.id)
+                        bubbleRow(m).id(m.rowKey)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -233,7 +260,7 @@ struct DYNativeChatView: View {
                     Text(e).font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .onChange(of: model.messages.last?.id) { old, _ in
+            .onChange(of: model.messages.last?.rowKey) { old, _ in
                 // 第一次出内容直接跳到底；之后来新消息才动画滚
                 if old == nil { proxy.scrollTo("bottom", anchor: .bottom) }
                 else { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) } }
@@ -270,9 +297,17 @@ struct DYNativeChatView: View {
             Text(t).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         } else {
             HStack(alignment: .top, spacing: 8) {
-                if mine { Spacer(minLength: 48) } else { avatar(for: m) }
+                if mine {
+                    Spacer(minLength: 48)
+                    if m.serverID == 0 { DYSendStateBadge(status: m.status) }
+                } else { avatar(for: m) }
                 content(m, mine: mine, body: body)
-                    .opacity(m.status == -1 ? 0.6 : 1)
+                    .contextMenu {
+                        if let onDelete, m.serverID > 0 {
+                            Button("删除", systemImage: "trash", role: .destructive) { onDelete(m) }
+                                .accessibilityIdentifier("douyin.chat.native.delete")
+                        }
+                    }
                 if mine { avatarMine } else { Spacer(minLength: 48) }
             }
         }
@@ -476,5 +511,33 @@ extension DYNativeChatModel {
                                  music: "", userDigged: nil, isCollect: nil))
         }
         return cards
+    }
+}
+
+enum DYChatSendOutcome { case sent, failed, unconfirmed }
+
+/// 自己刚发的气泡旁的小标记：发送中超过 0.6 秒才出转圈（快的时候什么都不显示），未确认显示感叹号
+struct DYSendStateBadge: View {
+    let status: Int
+    @State private var slow = false
+
+    var body: some View {
+        Group {
+            if status == DYIMMessage.sendUnconfirmed {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 16)).foregroundStyle(.red)
+                    .accessibilityLabel("发送结果未确认")
+            } else if status == DYIMMessage.sending, slow {
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .frame(width: 18, height: 18)
+        .padding(.top, 9)
+        .task(id: status) {
+            slow = false
+            guard status == DYIMMessage.sending else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { withAnimation(.easeIn(duration: 0.15)) { slow = true } }
+        }
     }
 }

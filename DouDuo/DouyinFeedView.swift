@@ -940,6 +940,12 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
 
     /// 是否已登录（登录后推荐流才跟着账号走）
     func isLoggedIn() async -> Bool {
+        // 原生开关：直接读共享 cookie 里的登录票据，不用等网页
+        if DYNativeSwitch.loginCookie.on {
+            let ok = await DYNativeCookies.loggedIn()
+            DYLiveModel.log("DDACT login check native -> \(ok)")
+            return ok
+        }
         let r = try? await web.callAsyncJavaScript(Self.loginJS, arguments: [:], contentWorld: .page)
         let s = (r as? String) ?? ""
         #if DEBUG
@@ -1701,7 +1707,11 @@ final class DYPreloader {
                 DispatchQueue.main.async { p?.preroll(atRate: 1) { _ in } }
             }
         }
-        if let c = a.cover.flatMap(URL.init(string:)) { Task { _ = await ImageCache.shared.load(c) } }
+        if let c = a.cover.flatMap(URL.init(string:)) {
+            // 封面类黑边填充：预热时顺手把封面色 / 模糊图算好缓存，页面出现时同步取到
+            let art = DYLetterboxFill.on
+            Task { if art { _ = await DYCoverArt.load(c) } else { _ = await ImageCache.shared.load(c) } }
+        }
     }
 
     /// 页面起播时来领；领走后由页面负责释放
@@ -6387,6 +6397,7 @@ struct DYCommentPanel: View {
                 TextField(replyTo == nil ? "说点什么…" : "回复 \(replyTo!.name)", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($inputFocused)
+                    .onChange(of: inputFocused) { _, on in if on { DYCommentTiming.composeBegan() } }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(minHeight: usesClassicComments ? 44 : nil)
                     .background(Capsule().fill(Color.primary.opacity(0.08)))

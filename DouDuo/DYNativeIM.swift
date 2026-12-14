@@ -126,6 +126,7 @@ struct DYIMMessage: Equatable, Identifiable {
     let content: String     // JSON 原文
     var secSender: String = ""
     var index: UInt64 = 0           // index_in_conversation（翻页游标）
+    var indexV2: UInt64 = 0         // index_in_conversation_v2（已读上报用）
     var status: Int = 0             // 12 status
     var clientID: String = ""       // ext s:client_message_id
     var ext: [String: String] = [:]
@@ -141,6 +142,10 @@ struct DYIMMessage: Equatable, Identifiable {
         return true
     }
     var id: String { serverID > 0 ? String(serverID) : clientID }
+    /// 列表行标识：本地「发送中」气泡和服务端回来的同一条共用 client_message_id，换成正式消息时不重建、不闪
+    var rowKey: String { clientID.isEmpty ? id : "c:" + clientID }
+    /// 本地发送状态（只在自己刚发的气泡上）：-1 发送中 / -2 没发出去 / -3 结果未确认
+    static let sending = -1, sendFailed = -2, sendUnconfirmed = -3
     var json: [String: Any] {
         guard let d = content.data(using: .utf8),
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
@@ -305,16 +310,39 @@ enum DYIMError: LocalizedError {
     }
 }
 
+struct DYIMStranger {
+    let id: String
+    let shortID: UInt64
+    let unread: Int
+    var last: DYIMMessage?
+    var peerUID: UInt64 = 0
+    var peerSec = ""
+}
+
 // MARK: - 客户端
 
 @MainActor
 final class DYNativeIM {
     static let shared = DYNativeIM()
     static let host = "https://imapi.douyin.com"
-    enum Cmd: Int { case send = 100, messages = 301, deleteConversation = 603, info = 610, initSync = 2043 }
+    enum Cmd: Int {
+        case send = 100, messages = 301, deleteConversation = 603, info = 610, deleteMessage = 701
+        case setSetting = 921, strangerList = 1001, markRead = 2002, initSync = 2043
+        /// 请求体在 RequestBody 里的字段号。多数与命令号相同；已读上报 V3（2002）仍用 mark_conversation_read_body（604），
+        /// 陌生人会话列表（1001）用 get_stranger_conversation_body（1000）——照官方私信网页 IM SDK 的 protobuf 定义
+        var bodyField: Int {
+            switch self {
+            case .markRead: 604
+            case .strangerList: 1000
+            default: rawValue
+            }
+        }
+    }
     static let paths: [Cmd: String] = [.send: "/v1/message/send", .messages: "/v1/message/get_by_conversation",
                                        .info: "/v2/conversation/get_info_list", .initSync: "/v1/message/get_message_by_init",
-                                       .deleteConversation: "/v1/conversation/delete"]
+                                       .deleteConversation: "/v1/conversation/delete", .deleteMessage: "/v1/message/delete",
+                                       .setSetting: "/v1/conversation/set_setting_info", .markRead: "/v3/conversation/mark_read",
+                                       .strangerList: "/v1/stranger/get_conversation_list"]
 
     private var seq = UInt64(10000 + Int(Date().timeIntervalSince1970) % 50000)
     private(set) var selfUID: UInt64 = 0
@@ -348,7 +376,7 @@ final class DYNativeIM {
         ]
         var d = DYPB.field(1, UInt64(cmd.rawValue)) + DYPB.field(2, seq) + DYPB.field(3, "0.1.8") + DYPB.field(4, "")
         d += DYPB.field(5, 3) + DYPB.field(6, 0) + DYPB.field(7, "0d50935:feat/pc-im-group")
-        d += DYPB.field(8, DYPB.field(cmd.rawValue, payload)) + DYPB.field(9, "0") + DYPB.field(11, "douyin_pc")
+        d += DYPB.field(8, DYPB.field(cmd.bodyField, payload)) + DYPB.field(9, "0") + DYPB.field(11, "douyin_pc")
         d += DYPB.field(14, "360000")
         for (k, v) in meta { d += DYPB.field(15, DYPB.field(1, k) + DYPB.field(2, v)) }
         d += DYPB.field(18, 1) + DYPB.field(21, "douyin_web") + DYPB.field(22, "web_sdk")
@@ -541,7 +569,7 @@ final class DYNativeIM {
             throw DYIMError.rejected("\(status) \(msg)")
         }
         if let uid = top.int(13), uid > 0 { selfUID = uid }
-        return top.sub(6)?.sub(cmd.rawValue) ?? [:]
+        return top.sub(6)?.sub(cmd.bodyField) ?? [:]
     }
 
     /// 发一条命令。网络错误原样抛出（调用方据此区分「肯定没发」和「可能发了」）。
@@ -605,21 +633,21 @@ final class DYNativeIM {
             throw DYIMError.rejected("\(status) \(safeMsg)")
         }
         if let uid = top.int(13), uid > 0 { selfUID = uid }
-        guard let inner = top.sub(6)?.sub(cmd.rawValue) else { return [:] }
+        guard let inner = top.sub(6)?.sub(cmd.bodyField) else { return [:] }
         return inner
     }
 
     nonisolated private static func conversation(_ raw: Data) -> DYIMConversation? {
         guard let f = DYPB.decode(raw), let id = f.string(1), !id.isEmpty else { return nil }
         let core = f.sub(50), setting = f.sub(51)
-        var c = DYIMConversation(id: id, shortID: f.int(2) ?? 0, type: Int(f.int(3) ?? 0),
+        var c = DYIMConversation(id: id, shortID: f.int(2) ?? 0, type: Int(truncatingIfNeeded: f.int(3) ?? 0),
                                  ticket: f.string(4) ?? "", name: core?.string(5) ?? "")
         c.avatar = core?.string(7) ?? ""
-        c.badge = Int(f.int(10) ?? 0)
-        c.readBadge = Int(setting?.int(16) ?? 0)
+        c.badge = Self.count(f.int(10) ?? 0)
+        c.readBadge = Self.count(setting?.int(16) ?? 0)
         c.pinned = (setting?.int(7) ?? 0) != 0
         c.muted = (setting?.int(6) ?? 0) != 0
-        c.mode = Int(core?.int(16) ?? 0)
+        c.mode = Int(truncatingIfNeeded: core?.int(16) ?? 0)
         c.coreExt = Self.map(core?[11])
         c.settingExt = Self.map(setting?[9])
         // first_page_participants（6）= ParticipantsPage{1: [Participant{1 user_id, 5 sec_uid}]}
@@ -635,11 +663,12 @@ final class DYNativeIM {
     /// MessageBody（字段号取自官方网页 IM SDK 的 protobuf 定义）
     nonisolated static func message(_ raw: Data) -> DYIMMessage? {
         guard let f = DYPB.decode(raw) else { return nil }
-        var m = DYIMMessage(serverID: f.int(3) ?? 0, type: Int(f.int(6) ?? 0), sender: f.int(7) ?? 0,
+        var m = DYIMMessage(serverID: f.int(3) ?? 0, type: Int(truncatingIfNeeded: f.int(6) ?? 0), sender: f.int(7) ?? 0,
                             createdMS: f.int(10) ?? 0, content: f.string(8) ?? "")
         m.secSender = f.string(14) ?? ""
         m.index = f.int(4) ?? 0
-        m.status = Int(f.int(12) ?? 0)
+        m.indexV2 = f.int(17) ?? 0
+        m.status = Int(truncatingIfNeeded: f.int(12) ?? 0)
         m.ext = Self.map(f[9])
         m.clientID = m.ext["s:client_message_id"] ?? ""
         return m
@@ -804,11 +833,12 @@ final class DYNativeIM {
     }
 
     /// 同 `sendText`，但把 client_message_id 一起带出来：自动发送要靠它区分「我这条」和「今天早些时候同文的另一条」。
+    /// clientID 由调用方给时：界面先用它画「发送中」气泡，服务端回来的同一条按它对上，不闪不跳。
     func sendTextReceipt(_ text: String, to conversationID: String,
-                         baseline: DYIMMessageBaseline = .empty) async throws -> DYIMSendResult {
+                         baseline: DYIMMessageBaseline = .empty, clientID: String? = nil) async throws -> DYIMSendResult {
         let content = try JSONSerialization.data(withJSONObject: ["aweType": 700, "type": 0, "richTextInfos": [] as [Any], "text": text],
                                                  options: [.sortedKeys, .withoutEscapingSlashes])
-        return try await sendContent(content, msgType: 7, text: text, to: conversationID, baseline: baseline)
+        return try await sendContent(content, msgType: 7, text: text, to: conversationID, baseline: baseline, clientID: clientID)
     }
 
     /// 原生发视频卡片（aweType 800 / 消息类型 8）。字段照网页版官方转发发出的卡片：
@@ -821,20 +851,32 @@ final class DYNativeIM {
     }
 
     private func sendContent(_ content: Data, msgType: UInt64, text: String, to conversationID: String,
-                             baseline: DYIMMessageBaseline) async throws -> DYIMSendResult {
+                             baseline: DYIMMessageBaseline, clientID preset: String? = nil) async throws -> DYIMSendResult {
         guard var c = try await conversation(conversationID) else { throw DYIMError.badResponse("找不到会话") }
-        // 每次发送前都刷新会话拿最新发送票据（缓存票据会过期，过期时服务端回 status=1）
-        do { c = try await refresh(c) } catch {
+        let t0 = Date()
+        // 每次发送前都刷新会话拿最新发送票据（缓存票据会过期，过期时服务端回 status=1）；
+        // 身份安全令牌拿不到就不发（缺它直发会被当异常会话、作废登录）。两件互不依赖，并行取。
+        async let freshTask = refresh(c)
+        async let identityTask = identityTokenViaPage()
+        let freshResult: Result<DYIMConversation, Error>
+        do { freshResult = .success(try await freshTask) } catch { freshResult = .failure(error) }
+        let identityResult: Result<(token: String, deviceID: String), Error>
+        do { identityResult = .success(try await identityTask) } catch { identityResult = .failure(error) }
+        switch freshResult {
+        case .success(let fresh): c = fresh
+        case .failure(let error):
             DYLiveModel.log("DDNATIVEIM refresh fail \(error)")
             throw DYIMError.rejected("会话信息刷新失败")
         }
-        // 身份安全令牌：拿不到就不发（缺它直发会被当异常会话、作废登录）
         let identity: (token: String, deviceID: String)
-        do { identity = try await identityTokenViaPage() } catch {
+        switch identityResult {
+        case .success(let v): identity = v
+        case .failure(let error):
             DYLiveModel.log("DDNATIVEIM identity fail \(error)")
             throw DYIMError.rejected("身份令牌获取失败")
         }
-        let clientID = UUID().uuidString.lowercased()
+        DYLiveModel.log("DDNATIVEIM send prep ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+        let clientID = preset ?? UUID().uuidString.lowercased()
         let sentAt = UInt64(Date().timeIntervalSince1970 * 1000)
         let stime = String(format: "%.1f", Date().timeIntervalSince1970 * 1000)
         func ext(_ k: String, _ v: String) -> Data { DYPB.field(5, DYPB.field(1, k) + DYPB.field(2, v)) }
@@ -941,6 +983,109 @@ final class DYNativeIM {
             _ = try await sendViaPage(.deleteConversation, payload, identity: identity)
         }
         conversations.removeValue(forKey: c.id)
+    }
+
+    /// 写命令经网页 SDK 签名发出；被拒再带身份令牌重试一次（同删除会话）
+    private func writeViaPage(_ cmd: Cmd, _ payload: Data) async throws -> DYPB.Fields {
+        do {
+            return try await sendViaPage(cmd, payload, identity: nil)
+        } catch DYIMError.rejected(let why) {
+            DYLiveModel.log("DDNATIVEIM cmd=\(cmd.rawValue) reject=\(why) retry-with-identity")
+            let identity = try await identityTokenViaPage()
+            return try await sendViaPage(cmd, payload, identity: identity)
+        }
+    }
+
+    /// 刷新会话设置（置顶 / 免打扰 / 角标），保留列表同步带来的最后一条消息
+    func freshConversation(_ id: String) async throws -> DYIMConversation {
+        guard let c = try await conversation(id) else { throw DYIMError.badResponse("找不到会话") }
+        var fresh = try await refresh(c)
+        if fresh.last == nil { fresh.last = c.last }
+        if fresh.participants.isEmpty { fresh.participants = c.participants }
+        fresh.peerUID = c.peerUID; fresh.peerSec = c.peerSec
+        conversations[c.id] = fresh
+        return fresh
+    }
+
+    /// 置顶 / 免打扰（官方 SetConversationSettingHandler：cmd 921 / v1/conversation/set_setting_info，
+    /// SetConversationSettingInfoRequestBody：1 id / 2 short_id / 3 type / 4 set_stick_on_top / 5 set_mute）
+    func setConversationSetting(_ id: String, pin: Bool? = nil, mute: Bool? = nil) async throws {
+        guard let c = try await conversation(id) else { throw DYIMError.badResponse("找不到会话") }
+        var payload = DYPB.field(1, c.id) + DYPB.field(2, c.shortID) + DYPB.field(3, UInt64(c.type))
+        if let pin { payload += DYPB.field(4, pin ? 1 : 0) }
+        if let mute { payload += DYPB.field(5, mute ? 1 : 0) }
+        _ = try await writeViaPage(.setSetting, payload)
+        if let pin { conversations[c.id]?.pinned = pin }
+        if let mute { conversations[c.id]?.muted = mute }
+        DYLiveModel.log("DDNATIVEIM setting ok pin=\(pin.map { $0 ? 1 : 0 } ?? -1) mute=\(mute.map { $0 ? 1 : 0 } ?? -1)")
+    }
+
+    /// 已读上报（官方 MarkConversationReadHandler：cmd 2002 / v3/conversation/mark_read，请求体 mark_conversation_read_body）。
+    /// 1 id / 2 short_id / 3 type / 4 read_message_index / 5 conv_unread_count / 7 read_message_index_v2 /
+    /// 8 read_badge_count / 9 ticket / 10 server_message_id
+    func markRead(_ id: String, last seen: DYIMMessage?) async throws {
+        let c = try await freshConversation(id)
+        let last = [seen, c.last].compactMap { $0 }.filter { $0.serverID > 0 }.max { $0.index < $1.index }
+        guard let last, last.index > 0 else { throw DYIMError.badResponse("没有可上报的消息") }
+        var payload = DYPB.field(1, c.id) + DYPB.field(2, c.shortID) + DYPB.field(3, UInt64(c.type))
+        payload += DYPB.field(4, last.index) + DYPB.field(5, 0)
+        if last.indexV2 > 0 { payload += DYPB.field(7, last.indexV2) }
+        payload += DYPB.field(8, UInt64(max(0, c.badge))) + DYPB.field(9, c.ticket) + DYPB.field(10, last.serverID)
+        _ = try await sendViaPage(.markRead, payload, identity: nil)
+        conversations[c.id]?.readBadge = c.badge
+        DYLiveModel.log("DDNATIVEIM mark-read ok badge=\(c.badge)")
+    }
+
+    /// 删除一条消息（只从自己这边删，官方 sendDeleteMsgRequest：cmd 701 / v1/message/delete，
+    /// DeleteMessageRequestBody：1 id / 2 short_id / 3 type / 4 message_id）
+    func deleteMessage(_ id: String, serverID: UInt64) async throws {
+        guard serverID > 0, let c = try await conversation(id) else { throw DYIMError.badResponse("找不到会话") }
+        let payload = DYPB.field(1, c.id) + DYPB.field(2, c.shortID) + DYPB.field(3, UInt64(c.type)) + DYPB.field(4, serverID)
+        _ = try await writeViaPage(.deleteMessage, payload)
+        DYLiveModel.log("DDNATIVEIM delete-msg ok")
+    }
+
+    /// 陌生人会话列表（只读，cmd 1001 / v1/stranger/get_conversation_list，请求体字段 1000：1 cursor / 2 count / 3 show_total_unread；
+    /// 回应：1 next_cursor / 2 has_more / 3 total_unread / 4 StrangerConversation[1 short_id / 2 unread / 3 last_message / 4 id / 5 participants]）
+    /// 服务端计数转 Int：负数（-1 = 未知）当 0，过大夹到 99_999，不触发越界崩溃
+    nonisolated static func count(_ v: UInt64) -> Int {
+        let n = Int(truncatingIfNeeded: v)
+        return n < 0 ? 0 : min(n, 99_999)
+    }
+
+    func strangerConversations(maxPages: Int = 3) async throws -> (items: [DYIMStranger], total: Int) {
+        var out: [DYIMStranger] = []
+        var cursor: UInt64 = 0
+        var total = 0
+        for page in 0..<maxPages {
+            let body: DYPB.Fields
+            do { body = try await call(.strangerList, DYPB.field(1, cursor) + DYPB.field(2, 50) + DYPB.field(3, 1)) }
+            catch {
+                // 翻页紧跟着第一页常被回 409 限流：已经拿到的先用，不整张表退回网页
+                guard page > 0 else { throw error }
+                DYLiveModel.log("DDNATIVEIM stranger page=\(page) fail \(error) keep=\(out.count)")
+                break
+            }
+            // 翻页的回应里总未读可能是 -1（varint 解成 UInt64.max），Int(_:) 遇到越界会直接崩，一律按截断转再夹住
+            if let t = body.int(3) { total = Self.count(t) }
+            for v in body[4] ?? [] {
+                guard let f = v.data.flatMap(DYPB.decode), let id = f.string(4), !id.isEmpty else { continue }
+                var s = DYIMStranger(id: id, shortID: f.int(1) ?? 0, unread: Self.count(f.int(2) ?? 0))
+                s.last = f.data(3).flatMap(Self.message)
+                let people = (f[5] ?? []).compactMap { p -> (UInt64, String)? in
+                    guard let pf = p.data.flatMap(DYPB.decode), let uid = pf.int(1) else { return nil }
+                    return (uid, pf.string(5) ?? "")
+                }
+                let other = people.first { $0.0 != selfUID } ?? (peer(of: id), "")
+                s.peerUID = other.0
+                s.peerSec = other.1.isEmpty ? (s.last.flatMap { $0.sender == other.0 ? $0.secSender : nil } ?? "") : other.1
+                out.append(s)
+            }
+            guard (body.int(2) ?? 0) != 0, let next = body.int(1), next != cursor else { break }
+            cursor = next
+        }
+        DYLiveModel.log("DDNATIVEIM stranger n=\(out.count) total=\(total)")
+        return (out, total)
     }
 
     /// 发送后回读：最多 3 次、间隔 0.8 秒。

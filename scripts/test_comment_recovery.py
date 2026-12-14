@@ -36,9 +36,11 @@ struct DYCommentNeedsVerify: Error { let decision: String }
  static func run(decision: String) async -> Outcome { runs += 1; lastDecision = decision; return next } }
 struct DYCommentImageDraft: Equatable { let data = Data(); let fileName = "image"; let measured = DYImageXUploadResult(uri:"m",width:1,height:1,format:"jpeg") }
 // 只测网页接口路径，原生接口全关
+struct DYCommentMeta { var sendCellMS = 0; var videoCellMS = 0; var enterFrom = "" }
+@MainActor enum DYCommentTiming { static func meta(_ id: String, enterFrom: String) -> DYCommentMeta { DYCommentMeta(enterFrom: enterFrom) } }
 @MainActor enum DYNative { static var enabled = false; static var nativeOnly = false; static var writeEnabled = false
  static func replies(_ id: String, commentID: String, cursor: Int) async -> (items: [DYComment], cursor: Int, hasMore: Bool)? { nil }
- static func publishComment(_ a: String, text: String, replyID: String?, replyToReplyID: String?, ticketWeb: Any?, op: String) async -> DYNativePublishOutcome { .notSent("off") } }
+ static func publishComment(_ a: String, text: String, replyID: String?, replyToReplyID: String?, meta: DYCommentMeta, ticketWeb: Any?, op: String) async -> DYNativePublishOutcome { .notSent("off") } }
 enum DYNativePublishOutcome { case sent(DYComment), notSent(String), rejected(Int, String?), unknown, needsVerify(String) }
 enum DYNativeTicket { static var hasTicket = false }
 @MainActor final class DYCookieJar { static let shared = DYCookieJar(); func pullFromWebKit(tag: String) async {} }

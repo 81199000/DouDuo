@@ -22,8 +22,13 @@ final class DYNativeJS {
          "/web/aweme/detail/", "/web/user/profile/other/"].contains(where: { body.contains($0) })
     }
 
+    /// 形式上是 POST、实际只读数据的接口（原生开关「POST 形式的读接口」打开时按读接口走原生）
+    static let postReadPaths = ["/aweme/v1/web/im/user/info/", "/aweme/v1/web/aweme/listcollection/", "/aweme/v1/web/comment/translate/"]
+
     static func isWrite(_ body: String) -> Bool {
-        body.contains("'POST'") || body.contains("\"POST\"")
+        guard body.contains("'POST'") || body.contains("\"POST\"") else { return false }
+        if DYNativeSwitch.postRead.on, postReadPaths.contains(where: { body.contains($0) }) { return false }
+        return true
     }
 
     static func name(of body: String) -> String? {

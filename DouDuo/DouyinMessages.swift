@@ -109,7 +109,28 @@ final class DYMessageCache: ObservableObject {
             changed = true
         }
         if changed { save() }
+        // 陌生人列表（含「我没关注」的单聊）也清掉这一行，陌生人总未读跟着重算
+        clearStrangerBadge(rowID)
         return snapshot.conversations
+    }
+
+    /// 陌生人列表里看过的会话：清角标并重算总未读
+    func clearStrangerBadge(_ rowID: String) {
+        if let i = strangerRows.firstIndex(where: { $0.id == rowID }), !strangerRows[i].badge.isEmpty {
+            strangerRows[i].badge = ""
+            strangerUnread = strangerRows.reduce(0) { $0 + (Int($1.badge) ?? ($1.badge.isEmpty ? 0 : 1)) }
+        }
+        if let i = unfollowedRows.firstIndex(where: { $0.id == rowID }), !unfollowedRows[i].badge.isEmpty {
+            unfollowedRows[i].badge = ""
+        }
+    }
+
+    /// 服务端未读可能还没回写（或这次退回了网页列表）：本机看过、且没有更新消息的行不再显示未读
+    func applyReadMarks(_ rows: [DYConversationRow]) -> [DYConversationRow] {
+        rows.map { r in
+            guard !r.badge.isEmpty, readMarks.covers(r.id, lastMessageID: r.lastMessageID) else { return r }
+            var r = r; r.badge = ""; return r
+        }
     }
 
     func isUnfollowed(_ row: DYConversationRow) -> Bool {
@@ -401,13 +422,13 @@ final class DYMessageCache: ObservableObject {
     }
     /// 上一次成功拉到的通知未读数（入口红点用；接口失败时沿用）
     var lastNoticeBadge: Int?
-    /// 私信会话未读合计：隐藏的会话不算，陌生人面板有实数时用实数
+    /// 首页 / 导航胶囊「信息」角标里的私信未读：只算好友会话。
+    /// 陌生人和「我没关注」的会话只在信息页的陌生人入口上提示，不进首页角标
     var conversationUnread: Int {
         func n(_ r: DYConversationRow) -> Int { Int(r.badge) ?? (r.badge.isEmpty ? 0 : 1) }
-        let rows = snapshot.conversations.filter { hiddenConversations[$0.id] == nil && $0.muted != true }
-        let chats = rows.filter { !$0.stranger }.reduce(0) { $0 + n($1) }
-        let strangers = strangerUnread ?? rows.filter(\.stranger).reduce(0) { $0 + n($1) }
-        return chats + strangers
+        return snapshot.conversations
+            .filter { hiddenConversations[$0.id] == nil && $0.muted != true && !$0.stranger && !isUnfollowed($0) }
+            .reduce(0) { $0 + n($1) }
     }
     /// 底栏「信息」总角标：刚读过的分组从总数里扣掉（总数 700 是服务端合计，同样滞后）
     func maskedBadge(_ groups: [DYNoticeCount]) -> Int {
@@ -834,6 +855,10 @@ struct DYMessagesScreen: View {
                                     .ignoresSafeArea(.all, edges: [.top, .bottom])
                             } else if !navigation.hasDetail {
                                 theme.messages.sidebarTint.ignoresSafeArea()
+                            } else {
+                                // 进了分类 / 聊天也要自己铺满底色：右侧栏那一列原来没人画，靠系统给全屏页垫的底，
+                                // 切后台再回来那层底会丢，露出下面的视频
+                                (navigation.isChat ? Color.ddMessageChatBackground : Color.ddBackground).ignoresSafeArea()
                             }
                         }
                     }
@@ -938,6 +963,18 @@ struct DYMessagesScreen: View {
                 nativeChat.appendLocal(text)
                 nativeChat.bumpPolling()
                 Task { try? await Task.sleep(for: .milliseconds(600)); await nativeChat.refreshLatest() }
+            }
+            composer.onNativeStart = { [weak nativeChat] text, clientID in
+                guard DYNativeChat.enabled, let nativeChat else { return }
+                nativeChat.appendLocal(text, clientID: clientID)
+            }
+            composer.onNativeResult = { [weak nativeChat] conv, clientID, outcome in
+                guard DYNativeChat.enabled, let nativeChat else { return }
+                nativeChat.markLocal(clientID, conversation: conv, outcome: outcome)
+                if outcome == .sent {
+                    nativeChat.bumpPolling()
+                    Task { try? await Task.sleep(for: .milliseconds(600)); await nativeChat.refreshLatest() }
+                }
             }
             composer.onImageSent = { [weak nativeChat] in
                 guard DYNativeChat.enabled, let nativeChat else { return }
@@ -1104,9 +1141,14 @@ struct DYMessagesScreen: View {
                     let outer = column > 0 ? max(0, (column - Self.railWidth) / 2 + theme.media.expandedRailOpticalInset) : 12
                     // 内容区右侧要让出：栏宽 + 栏外留白 − 系统竖栏本身（那一列内容区本来就不占）
                     let reserve = max(0, Self.railWidth + outer * 2 - column)
+                    // 概念：胶囊贴边（离边 6），内容区从屏幕物理右边算，只让出胶囊 + 边距，
+                    // 系统竖栏那一列也拿来用；摄像头挖孔 / 横屏刘海另算，取大的
+                    let concept = conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue && edge == .trailing
+                    let conceptReserve = Self.conceptTrailingReserve(safe, column: column)
                     ZStack(alignment: edge == .leading ? .leading : .trailing) {
                         messagePanes
-                            .padding(edge == .leading ? .leading : .trailing, reserve)
+                            .padding(edge == .leading ? .leading : .trailing, concept ? conceptReserve : reserve)
+                            .ignoresSafeArea(.container, edges: concept ? .trailing : [])
                             .opacity(showingMine ? 0 : 1)
                             .allowsHitTesting(!showingMine)
                         if showingMine || mineMounted, let mineContent {
@@ -1114,8 +1156,11 @@ struct DYMessagesScreen: View {
                             // 否则页头（含「去登录」）被导航栏盖住、点不到。
                             mineContent
                                 .environment(\.dyMineVisible, showingMine)
+                                .environment(\.dyTrailingColumnClaimed, concept)
                                 .safeAreaPadding(.top, messageTopInset)
-                                .padding(edge == .leading ? .leading : .trailing, reserve)
+                                // 概念：「我的」整页铺满到屏幕右边，导航胶囊直接浮在上面
+                                .padding(edge == .leading ? .leading : .trailing, concept ? 0 : reserve)
+                                .ignoresSafeArea(.container, edges: concept ? .trailing : [])
                                 .opacity(showingMine ? 1 : 0)
                                 .allowsHitTesting(showingMine)
                                 .accessibilityHidden(!showingMine)
@@ -1212,6 +1257,27 @@ struct DYMessagesScreen: View {
 
     private static let railWidth: CGFloat = 54
 
+    /// 概念模式内容区离屏幕物理右边的距离：胶囊宽 + 离边 + 8 的间隙；
+    /// 硬件右侧安全区（横屏刘海）、压到右边的摄像头遮挡区比这个大就让到它们外面
+    @available(iOS 27.1, *)
+    private static func conceptTrailingReserve(_ geo: GeometryProxy, column: CGFloat) -> CGFloat {
+        let physicalWidth = geo.size.width + column
+        var r = max(DYConceptMetrics.trailingReserve, DYDuoMetrics.windowRightInset)
+        for region in geo.reservedRegions(kind: .occlusion) where region.isActive {
+            let f = region.frame
+            // 只认挖孔大小的遮挡（状态栏那种宽条不算），且在右半边
+            guard f.width > 1, f.height > 1, f.width <= 80, f.midX > physicalWidth / 2 else { continue }
+            r = max(r, physicalWidth - f.minX + 4)
+        }
+        let v = min(r, 140)
+        if v != lastConceptReserve {
+            lastConceptReserve = v
+            DYLiveModel.log("DDMSG concept-reserve=\(Int(v)) column=\(Int(column)) width=\(Int(physicalWidth))")
+        }
+        return v
+    }
+    @MainActor private static var lastConceptReserve: CGFloat = -1
+
     @ViewBuilder private var messageRail: some View {
         if conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue {
             conceptMessageRail
@@ -1226,8 +1292,8 @@ struct DYMessagesScreen: View {
         GeometryReader { screen in
             let h = screen.size.height
             let l = DYConceptRailLayout.forScreen(height: h, avatar: false)
-            let rows = showingMine ? 1 : (navigation.isChat ? 5 : 4)
-            let railHeight = DYConceptRailLayout.verticalPadding * 2 + l.rowHeight * CGFloat(rows) + l.spacing * CGFloat(rows - 1)
+            let rows = showingMine ? 0 : (navigation.isChat ? 5 : 4)
+            let railHeight = DYConceptRailLayout.verticalPadding * 2 + l.rowHeight * CGFloat(rows) + l.spacing * CGFloat(max(0, rows - 1))
             ZStack(alignment: .bottomTrailing) {
                 VStack(spacing: theme.media.actionGroupSpacing) {
                     if !showingMine && navigation.hasDetail {
@@ -1244,12 +1310,10 @@ struct DYMessagesScreen: View {
                         .accessibilityLabel("返回")
                         .accessibilityIdentifier("douyin.messages.back")
                     }
+                    // 「我的」不放分类胶囊：账号入口在名字旁的倒三角
+                    if !showingMine {
                     VStack(spacing: l.spacing) {
-                        if showingMine {
-                            conceptRailItem("person.2.circle", "账号", false, 0, id: "douyin.mine.accounts", l) {
-                                NotificationCenter.default.post(name: .dyOpenAccounts, object: nil)
-                            }
-                        } else {
+                        do {
                             conceptCategory(.interactive, "heart", "互动",
                                             (counts[DYNoticeGroup.comment.rawValue] ?? 0) + (counts[DYNoticeGroup.digg.rawValue] ?? 0), l)
                             conceptCategory(.fans, "person", "粉丝", counts[DYNoticeGroup.fans.rawValue] ?? 0, l)
@@ -1270,6 +1334,7 @@ struct DYMessagesScreen: View {
                     .frame(width: DYConceptMetrics.width)
                     .ddMediaGlassCapsule()
                     .frame(width: DYRailCapsule.columnWidth)
+                    }
                 }
                 .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
                 .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: railHeight))
@@ -1357,7 +1422,7 @@ struct DYMessagesScreen: View {
                 // 两页栏高一致，返回键不上下跳
                 VStack(spacing: theme.media.actionItemSpacing) {
                     railButton(icon: "person.2.circle", title: "账号", selected: false, badge: 0,
-                               id: "douyin.mine.accounts") { NotificationCenter.default.post(name: .dyOpenAccounts, object: nil) }
+                               id: "douyin.mine.accounts.rail") { NotificationCenter.default.post(name: .dyOpenAccounts, object: nil) }
                     .glassEffect(.regular, in: .capsule)
                     Spacer(minLength: 0)
                 }
@@ -1406,15 +1471,15 @@ struct DYMessagesScreen: View {
         }
     }
 
-    /// 导航胶囊「信息」角标：跟首页入口同一口径（免打扰、隐藏的会话不算），但用信息页手上最新的列表实时算，
+    /// 导航胶囊「信息」角标：跟首页入口同一口径（免打扰、隐藏、陌生人、我没关注的都不算），但用信息页手上最新的列表实时算，
     /// 看完消息回到列表就跟着变，不用退回视频页才刷新
     private var liveEntryBadge: Int {
         func n(_ r: DYConversationRow) -> Int { Int(r.badge) ?? (r.badge.isEmpty ? 0 : 1) }
         let notices = [DYNoticeGroup.comment, .digg, .fans, .system].reduce(0) { $0 + (counts[$1.rawValue] ?? 0) }
-        let rows = conversations.filter { cache.hiddenConversations[$0.id] == nil && $0.muted != true }
-        let chats = rows.filter { !$0.stranger }.reduce(0) { $0 + n($1) }
-        let strangers = cache.strangerUnread ?? rows.filter(\.stranger).reduce(0) { $0 + n($1) }
-        return notices + chats + strangers
+        let chats = conversations
+            .filter { cache.hiddenConversations[$0.id] == nil && $0.muted != true && !$0.stranger && !cache.isUnfollowed($0) }
+            .reduce(0) { $0 + n($1) }
+        return notices + chats
     }
 
     /// 信息页所有未读：互动 + 粉丝 + 系统 + 陌生人 + 聊天会话
@@ -1575,6 +1640,19 @@ struct DYMessagesScreen: View {
         cache.save()
     }
 
+    /// 原生气泡长按删除：只从自己这边删（同官方「删除」），服务端确认才从界面移除
+    private func deleteNativeMessage(_ m: DYIMMessage) async {
+        let id = nativeChat.conversationID
+        guard !id.isEmpty, m.serverID > 0 else { return }
+        do {
+            try await DYNativeIM.shared.deleteMessage(id, serverID: m.serverID)
+            nativeChat.removeLocal(m.id)
+        } catch {
+            DYLiveModel.log("DDNATIVECHAT delete-msg fail \(error)")
+            actionError = "删除没有完成，请稍后重试"
+        }
+    }
+
     /// 删除聊天里的一条消息：交给抖音网页自己的「删除」，没确认删掉就报出来。
     private func deleteChatMessage(_ token: String) async {
         guard let web = chatModel.web else { actionError = "聊天页还没准备好"; return }
@@ -1600,6 +1678,14 @@ struct DYMessagesScreen: View {
                     done = true
                 } catch {
                     DYLiveModel.log("DDCHGACT native-delete fail \(error) id=\(row.id.suffix(6)) fallback=web")
+                }
+            }
+            if action != .delete, DYNativeSwitch.conversationSetting.on, !row.stranger, row.id.hasPrefix("conversation:") {
+                do {
+                    try await DYNativeIM.shared.setConversationSetting(String(row.id.dropFirst("conversation:".count)), pin: action == .pin)
+                    done = true
+                } catch {
+                    DYLiveModel.log("DDCHGACT native-pin fail \(error) id=\(row.id.suffix(6)) fallback=web")
                 }
             }
             if !done { try await DYChatOpener.change(row, action: action, web: web) }
@@ -1739,6 +1825,8 @@ struct DYMessagesScreen: View {
         chatPlaceholder = nil
         navigation.openChat(row.id, from: nil)
         composerAttachFailed = nil
+        composer.setAccountScope(cache.accountScope)
+        composer.attachNative(id: row.id)
         composerAttach = Task { await attachComposer(row) }
         await nativeChat.open(row.id)
         markChatRead(row.id, fallbackLast: row.lastMessageID)
@@ -1752,6 +1840,19 @@ struct DYMessagesScreen: View {
         let last = [seen, fallbackLast].compactMap { $0 }.max { (UInt64($0) ?? 0) < (UInt64($1) ?? 0) }
         let rows = cache.markConversationReadLocally(rowID, lastMessageID: last)
         if conversations != rows { conversations = rows }
+        if DYNativeSwitch.markRead.on {
+            let convID = String(rowID.dropFirst("conversation:".count))
+            let lastSeen = nativeChat.conversationID == convID ? nativeChat.messages.last(where: { $0.serverID > 0 }) : nil
+            let web = chatModel.web
+            Task {
+                do { try await DYNativeIM.shared.markRead(convID, last: lastSeen) }
+                catch {
+                    DYLiveModel.log("DDNATIVECHAT mark-read native fail \(error) fallback=web")
+                    if let web { await DYChatOpener.reportRead(rowID, web: web) }
+                }
+            }
+            return
+        }
         guard let web = chatModel.web else { return }
         Task { await DYChatOpener.reportRead(rowID, web: web) }
     }
@@ -1990,7 +2091,14 @@ struct DYMessagesScreen: View {
                             DYStrangerListScreen(isActive: active, embedded: true, topInset: messageTopInset,
                                 onOpen: { row in
                                     navigation.openChat(row.id, from: .stranger)
-                                    if DYNativeChat.enabled, row.id.hasPrefix("conversation:") { Task { await nativeChat.open(row.id) } }
+                                    if DYNativeChat.enabled, row.id.hasPrefix("conversation:") {
+                                        Task {
+                                            await nativeChat.open(row.id)
+                                            markChatRead(row.id, fallbackLast: row.lastMessageID)
+                                        }
+                                    } else {
+                                        cache.markConversationReadLocally(row.id, lastMessageID: row.lastMessageID)
+                                    }
                                 },
                                 onOpeningChanged: { openingChat = $0 ? "stranger" : nil })
                         } else {
@@ -2050,7 +2158,8 @@ struct DYMessagesScreen: View {
                         }
                     },
                     onProfile: row.kind == 1 && !(row.sec ?? "").isEmpty
-                        ? { chatAuthor = .init(name: row.name, avatar: row.avatar, secUid: row.sec) } : nil)
+                        ? { chatAuthor = .init(name: row.name, avatar: row.avatar, secUid: row.sec) } : nil,
+                    onDelete: DYNativeSwitch.deleteMessage.on ? { m in Task { await deleteNativeMessage(m) } } : nil)
                     .task { await DYEmojiStore.shared.load(bridge: bridge) }
             }
             if !DYNativeChat.enabled, !chatDOMReady, navigation.isChat {
@@ -2708,6 +2817,7 @@ struct DYNoticeListScreen: View {
                 TextField("回复评论…", text: $replyDraft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($replyFocused)
+                    .onChange(of: replyFocused) { _, on in if on { DYCommentTiming.composeBegan() } }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(Capsule().fill(Color.primary.opacity(0.1)))
                     .accessibilityIdentifier("douyin.notice.reply.input")
@@ -3708,11 +3818,21 @@ struct DYStrangerListScreen: View {
     }
 
     private func refresh() async {
+        if DYNativeSwitch.stranger.on, let fetched = await DYNativeStrangers.rows() {
+            let rows = cache.applyReadMarks(fetched)
+            cache.strangerRows = rows
+            cache.strangerUnread = rows.reduce(0) { $0 + (Int($1.badge) ?? 0) }
+            Task { await cache.resolveFollow(rows.compactMap(\.sec)) }
+            status = rows.isEmpty ? "暂无陌生人消息" : ""
+            DYLiveModel.log("DDSTRANGER native rows=\(rows.count) unread=\(cache.strangerUnread ?? 0)")
+            return
+        }
         guard let web = cache.chatModel.web else { status = "私信页面还没加载好"; return }
-        guard let rows = await DYChatOpener.strangerRows(web) else {
+        guard let fetched = await DYChatOpener.strangerRows(web) else {
             DYLiveModel.log("DDSTRANGER rows=nil (box not ready)")
             status = "私信页面还没加载好，请稍后重试"; return
         }
+        let rows = cache.applyReadMarks(fetched)
         cache.strangerRows = rows
         cache.strangerUnread = rows.reduce(0) { $0 + (Int($1.badge) ?? ($1.badge.isEmpty ? 0 : 1)) }
         Task { await cache.resolveFollow(rows.compactMap(\.sec)) }
@@ -3727,6 +3847,12 @@ struct DYStrangerListScreen: View {
     /// 共用同一个网页聊天；嵌入模式由父级保存陌生人列表作为返回目的地。
     private func open(_ row: DYConversationRow) async {
         guard isActive, opening == nil else { return }
+        // 原生拿到的陌生人会话带真实会话 id：直接按原生聊天打开，不用展开网页面板
+        if DYNativeSwitch.stranger.on, DYNativeChat.enabled, row.id.hasPrefix("conversation:"), let onOpen {
+            cache.selectedChat = row
+            onOpen(row)
+            return
+        }
         guard let web = cache.chatModel.web else { return }
         opening = row.id
         onOpeningChanged(true)
@@ -3734,6 +3860,7 @@ struct DYStrangerListScreen: View {
         switch await DYChatOpener.open(row, web: web) {
         case .opened:
             cache.selectedChat = row
+            cache.markConversationReadLocally(row.id, lastMessageID: row.lastMessageID)
             if let onOpen { onOpen(row) } else { dismiss() }
         case .notReady: status = "私信页面还没加载好，请稍后重试"
         case .notFound:
@@ -4224,9 +4351,8 @@ struct DYForwardOfficialScreen: View {
     /// 转发走原生：朋友列表直接用私信会话（秒出），视频卡片用私信接口直接发，不再等网页分享框。
     /// 关掉时仍走网页分享框那套
     static var nativeCard: Bool {
-        // 实测发送成功后默认开（跟原生私信同开关）；设 douduo_native_forward_v1 = NO 可退回网页分享框
-        if let v = UserDefaults.standard.object(forKey: "douduo_native_forward_v1") as? Bool { return v }
-        return DYNativeChat.enabled
+        // 默认跟原生私信同开关；设置 › 原生开关 里可单独关掉，退回网页分享框
+        DYNativeSwitch.forward.on
     }
     @Published private(set) var accountScope = ""
     @Published var message = "正在打开抖音官方分享面板…"

@@ -70,7 +70,7 @@ enum DYTwoFingerSwipe {
         var title: String {
             switch self {
             case .standard: return "默认"
-            case .comments: return "打开 / 关闭评论区"
+            case .comments: return "打开评论（再滑收起）"
             case .author: return "打开 / 收起作者主页"
             case .immersive: return "进入 / 退出沉浸"
             case .none: return "不响应"

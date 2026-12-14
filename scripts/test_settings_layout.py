@@ -10,7 +10,11 @@ def check(ok, msg):
     if not ok: fails.append(msg)
 
 check("struct DDSettingRow" in s and "RoundedRectangle(cornerRadius: 7, style: .continuous)" in s, "图标行与 GuoDuo 同款")
-check('Toggle("环境光", isOn: ambientOn)' in s and "DYVideoAmbient.onLevel" in s, "环境光是开关")
+check('Toggle("黑边填充", isOn: $letterboxBlur)' in s and "DYVideoAmbient" not in s, "黑边填充只有一个开关（封面模糊 / 纯黑）")
+check("if danmakuEnabled, danmakuExpanded {" in s and "DDFoldChevron(expanded: $danmakuExpanded" in s, "弹幕细项默认折叠，开着弹幕才能展开")
+check("if twoFingerExpanded {" in s and "DDFoldChevron(expanded: $twoFingerExpanded" in s, "双指手势四个方向默认折叠")
+for gone in ("DYNativeSwitchScreen()", "DYDiagnosticsExport", 'Text("调试")', 'Text("诊断")'):
+    check(gone not in s, f"设置页已去掉：{gone}")
 for gone in ("刷新推荐", "不再推荐看过的视频", "Wi-Fi 省流量", "蜂窝数据省流量", "预缓存数量", "网页版 / 登录",
              "通知里显示会话名称", "onOpenWeb", "onRefresh", "DYSettingInfo"):
     check(gone not in s, f"已去掉：{gone}")

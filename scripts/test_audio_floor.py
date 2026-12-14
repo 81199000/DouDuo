@@ -28,6 +28,13 @@ check("passedForeign" in probe[probe.index("static func noteVLCStopping"):], "�
 check("for delay in [0.15, 0.3, 0.45, 0.6, 0.8" not in probe, "不再无条件连发 12 次补救")
 check("douyin_bg_play_v1" in guard[guard.index("static func permitsDeactivate"):], "后台播放开着时后台也拦第三方关会话")
 check("static let stopDelay: TimeInterval = 0.6" in warm, "直播延后 0.6 秒停播保留")
+recv = page[page.index("publisher(for: DDAudioFloor.changed)"):]
+recv = recv[:recv.index(".onChange(of: muted)")]
+check("DYFeedLiveWarm.plain else { return }" not in recv and "guard started else { return }" in recv,
+      "直播卡抬手静音不受预热开关影响（关掉预热后曾整段失效，划走要等停住才静音）")
+check("from == item.id" in recv and "silenceNow" in recv, "抬手从这间直播离开（from == 本条）就立刻静音，不靠 may()（原页抬手后仍 may）")
+check("c.pause()" in recv and ".resume()" in recv, "抬手静音同时暂停（清掉已排进系统输出的音频），回弹再继续")
+check("DDAudioFloor.leaving == nil" in page[page.index("private func unmuteSoon"):], "开播 3 秒拉音量循环在交接中停手，不解开抬手静音")
 
 # —— 真跑状态机
 harness = '''

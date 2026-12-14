@@ -324,19 +324,26 @@ extension DouyinBridge {
     /// 回复楼中楼：replyID = 一级评论 cid，replyToReplyID = 被回复的那条楼中楼 cid（网页 publishCommentItem 同款）
     /// image：已经传到 ImageX 的评论图片（`uploadCommentImage` 的结果）。带图时正文可以为空；一次一张（网页同款）
     func publishComment(_ awemeID: String, text: String, replyID: String? = nil, replyToReplyID: String? = nil,
-                        image: DYImageXUploadResult? = nil) async throws -> DYComment {
+                        image: DYImageXUploadResult? = nil, meta: DYCommentMeta? = nil) async throws -> DYComment {
+        // enterFrom 留空 = 网页路径按签名页当前地址自己判断；原生路径 referer 是视频页，固定 video_detail
+        let meta = meta ?? DYCommentTiming.meta(awemeID, enterFrom: "")
         let args: [String: Any] = ["id": awemeID, "text": text, "reply": replyID ?? "0", "replyTo": replyToReplyID ?? "0",
                                    "imgUri": image?.uri ?? "", "imgW": String(image?.width ?? 0),
-                                   "imgH": String(image?.height ?? 0), "imgFmt": image?.format ?? ""]
+                                   "imgH": String(image?.height ?? 0), "imgFmt": image?.format ?? "",
+                                   "sendCell": String(meta.sendCellMS), "videoCell": String(meta.videoCellMS),
+                                   "enterFrom": meta.enterFrom]
+        DYLiveModel.log("DDSEND comment meta send=\(meta.sendCellMS) video=\(meta.videoCellMS) from=\(meta.enterFrom)")
         let operationID = UUID().uuidString
         DYLiveModel.log("DDSEND comment op=\(operationID) phase=prepare")
         // 原生直发（纯文字/回复）：自己签 a_bogus + 登录票据，不等签名页 SDK。
         // 只有「确定没发出去」才回落网页；明确拒绝、结果不明都不再发第二次。
+        // 网页登录的会话不直发：App 自签直发评论连续第 4 条必被 403 并作废登录，评论只走签名页
         if image == nil, DYNative.enabled, DYNative.writeEnabled {
+            DYLiveModel.log("DDSEND comment op=\(operationID) phase=native-start session=\(DYNativeTicket.hasTicket ? "native-login" : "web-login")")
             let identity = try? await selfProfile()
             let t0 = Date().timeIntervalSince1970
             switch await DYNative.publishComment(awemeID, text: text, replyID: replyID, replyToReplyID: replyToReplyID,
-                                                 ticketWeb: web, op: operationID) {
+                                                 meta: meta, ticketWeb: web, op: operationID) {
             case .sent(let c):
                 DYLiveModel.log("DDSEND comment op=\(operationID) phase=acknowledged via=native")
                 return c
@@ -368,7 +375,7 @@ extension DouyinBridge {
                 case .passed:
                     if DYNativeTicket.hasTicket { await DYCookieJar.shared.pullFromWebKit(tag: "comment") }
                     switch await DYNative.publishComment(awemeID, text: text, replyID: replyID, replyToReplyID: replyToReplyID,
-                                                         ticketWeb: web, op: operationID) {
+                                                         meta: meta, ticketWeb: web, op: operationID) {
                     case .sent(let c):
                         DYLiveModel.log("DDSEND comment op=\(operationID) phase=acknowledged via=native-after-verify")
                         return c
@@ -603,14 +610,20 @@ extension DouyinBridge {
     const fp = ck('s_v_web_id') || ck('verifyFp');
     const ident = { msToken: ck('msToken'), webid: ck('webid'), verifyFp: fp, fp: fp };
     const haveIdent = Object.keys(ident).filter(k => ident[k]).join(',');
-    const P = q(Object.assign({ app_name: 'aweme', enter_from: 'video_detail', previous_page: 'video_detail' }, ident));
-    const body = new URLSearchParams({ aweme_id: id, text: text, text_extra: '[]', comment_send_celltime: '0', comment_video_celltime: '0' });
+    // 来源页跟 referer 一致：推荐页 recommend，其余（视频页等）video_detail
+    const loc = typeof location !== 'undefined' ? location : null;
+    const autoFrom = (loc && loc.pathname === '/' && /recommend=1/.test(loc.search)) ? 'recommend' : 'video_detail';
+    const from = (typeof enterFrom !== 'undefined' && typeof enterFrom === 'string' && enterFrom) ? enterFrom : autoFrom;
+    const P = q(Object.assign({ app_name: 'aweme', enter_from: from, previous_page: from }, ident));
+    // 字段与顺序照官方网页客户端：两个耗时报真实毫秒，粘贴标记与排序标记每条都带
+    const body = new URLSearchParams({ aweme_id: id, comment_send_celltime: String((typeof sendCell !== 'undefined' && sendCell) || '0'),
+                                       comment_video_celltime: String((typeof videoCell !== 'undefined' && videoCell) || '0'),
+                                       one_level_comment_rank: '-1', paste_edit_method: 'non_paste', text: text, text_extra: '[]' });
     if (reply && reply !== '0') { body.set('reply_id', reply); body.set('reply_to_reply_id', (replyTo && replyTo !== '0') ? replyTo : '0'); }
     // 带图：网页评论框传完图后往 body 里多放这几个字段；不带图时请求形状不变
     const hasImage = typeof imgUri === 'string' && imgUri !== '';
     if (hasImage) {
       body.set('image_uri_list', imgUri); body.set('image_widths', imgW); body.set('image_heights', imgH); body.set('image_formats', imgFmt);
-      body.set('paste_edit_method', 'non_paste'); body.set('one_level_comment_rank', '-1');
     }
     // 等安全 SDK 挂钩完成再发；x-secsdk-csrf-token: DOWNGRADE 是网页版写接口的 CSRF 降档标记
     const sdk = typeof sdkReady === 'function' ? await sdkReady(6000) : false;
@@ -2077,6 +2090,9 @@ struct DYSearchScreen: View {
     @AppStorage("douyin_search_history_v1") private var historyRaw = ""
 
     private var history: [String] { historyRaw.split(separator: "\n").map(String.init) }
+    /// 搜索历史默认只露 6 条，多了点「展开」
+    @State private var historyExpanded = false
+    private static let historyFold = 6
 
     var body: some View {
         NavigationStack {
@@ -2140,10 +2156,24 @@ struct DYSearchScreen: View {
                             HStack {
                                 Text("搜索历史").font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                                 Spacer()
-                                Button("清空") { historyRaw = "" }.font(.caption).foregroundStyle(Color.primary.opacity(0.6))
+                                if history.count > Self.historyFold {
+                                    Button {
+                                        withAnimation(.snappy(duration: 0.2)) { historyExpanded.toggle() }
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Text(historyExpanded ? "收起" : "展开")
+                                            Image(systemName: historyExpanded ? "chevron.up" : "chevron.down")
+                                                .font(.system(size: 9, weight: .semibold))
+                                        }
+                                    }
+                                    .font(.caption).foregroundStyle(Color.primary.opacity(0.6))
+                                    .accessibilityIdentifier("douyin.search.history.expand")
+                                    Text("·").font(.caption).foregroundStyle(Color.primary.opacity(0.3))
+                                }
+                                Button("清空") { historyRaw = ""; historyExpanded = false }.font(.caption).foregroundStyle(Color.primary.opacity(0.6))
                             }
                             .padding(16)
-                            FlowTags(tags: history) { w in state.keyword = w; run(w) }
+                            FlowTags(tags: historyExpanded ? history : Array(history.prefix(Self.historyFold))) { w in state.keyword = w; run(w) }
                                 .padding(.horizontal, 16)
                         }
                         if !state.hot.isEmpty && (state.suggestions.isEmpty || state.keyword.isEmpty) {
@@ -2488,7 +2518,7 @@ struct DYMineScreen: View {
                     if !embedded {
                         ToolbarItem(placement: .primaryAction) {
                             Button("账号", systemImage: "person.2.circle") { showAccounts = true }
-                                .accessibilityIdentifier("douyin.mine.accounts")
+                                .accessibilityIdentifier("douyin.mine.accounts.toolbar")
                         }
                     }
                 }
@@ -2967,7 +2997,8 @@ struct DYMineScreen: View {
         if let u = user {
             DYUserHeader(user: u,
                          onFollowing: { relations = DYRelationsTarget(kind: .following, user: u) },
-                         onFollowers: { relations = DYRelationsTarget(kind: .followers, user: u) })
+                         onFollowers: { relations = DYRelationsTarget(kind: .followers, user: u) },
+                         onAccounts: { showAccounts = true })
         } else if let e = userErr {
             VStack(spacing: 10) {
                 Text(e.contains("未登录") ? "还没登录抖音" : e).foregroundStyle(Color.primary.opacity(0.8)).font(.subheadline)
@@ -2999,6 +3030,7 @@ private struct DYMineList: View {
 /// 「我的」页顶部封面。没有 URL、URL 无效或图片失败时不画这层，页面仍是原来的黑底。
 private struct DYSelfProfileBackdrop: View {
     let cover: String?
+    @Environment(\.dyTrailingColumnClaimed) private var trailingClaimed
 
     private var url: URL? {
         guard let cover, !cover.isEmpty, let url = URL(string: cover),
@@ -3013,7 +3045,9 @@ private struct DYSelfProfileBackdrop: View {
             // 右边就画出容器、盖到右侧栏那一列（合屏时最明显）。顶部仍延伸到状态栏。
             GeometryReader { geo in
                 let inset = geo.safeAreaInsets
-                let width = max(0, geo.size.width - inset.leading - inset.trailing)
+                // 概念模式信息页把右侧系统竖栏那一列也给了内容区：那时右侧安全区是有意占用的，不能再扣，
+                // 否则封面只铺到原来的位置，跟下面的内容错开一截
+                let width = max(0, geo.size.width - inset.leading - (trailingClaimed ? 0 : inset.trailing))
                 CachedAsyncImage(url: url, thumbnailMaxPixel: 1600) { image in
                     image.resizable().scaledToFill()
                         .frame(width: width, height: 240)
@@ -3043,6 +3077,8 @@ struct DYUserHeader: View {
     /// 「关注 / 粉丝」数字可点（传了回调才显示为按钮）；不传保持纯展示，作者页不受影响
     var onFollowing: (() -> Void)? = nil
     var onFollowers: (() -> Void)? = nil
+    /// 自己的主页：名字旁加倒三角，点开账号管理（同官方 App）
+    var onAccounts: (() -> Void)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
@@ -3050,7 +3086,24 @@ struct DYUserHeader: View {
                     placeholder: { Color.primary.opacity(0.1) }
                     .frame(width: 72, height: 72).clipShape(Circle())
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(user.name).font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                    if let onAccounts {
+                        Button(action: onAccounts) {
+                            HStack(spacing: 8) {
+                                Text(user.name).font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                                Image(systemName: "arrowtriangle.down.fill")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(Color.primary.opacity(0.7))
+                                    .frame(width: 20, height: 20)
+                                    .background(Color.primary.opacity(0.1), in: Circle())
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(user.name)，切换账号")
+                        .accessibilityIdentifier("douyin.mine.accounts")
+                    } else {
+                        Text(user.name).font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                    }
                     if let ip = user.ip, !ip.isEmpty {
                         Text(ip).font(.caption).foregroundStyle(Color.primary.opacity(0.55))
                     }
@@ -3707,3 +3760,8 @@ private struct DYSelfProfileBackdropPreview: View {
 
 }
 #endif
+
+extension EnvironmentValues {
+    /// 外层已经把右侧安全区（系统竖栏那一列）划给内容区用：子视图别再按 safeAreaInsets.trailing 往回缩
+    @Entry var dyTrailingColumnClaimed = false
+}

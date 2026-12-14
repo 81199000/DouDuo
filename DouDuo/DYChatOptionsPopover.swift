@@ -80,10 +80,33 @@ struct DYChatOptionsPopover: View {
         return "ellipsis.circle"
     }
 
+    private var nativeID: String? {
+        guard DYNativeSwitch.conversationSetting.on, conversationID.hasPrefix("conversation:") else { return nil }
+        return String(conversationID.dropFirst("conversation:".count))
+    }
+
     private func reload() async {
         loading = true
         error = nil
         defer { loading = false }
+        // 原生：置顶 / 免打扰直接读会话设置（不到 1 秒）；网页里其余选项随后补上
+        if let id = nativeID {
+            do {
+                let c = try await DYNativeIM.shared.freshConversation(id)
+                let native = [DYChatOption(id: "native:pin", title: "置顶聊天", checked: c.pinned, disabled: false),
+                              DYChatOption(id: "native:mute", title: "消息免打扰", checked: c.muted, disabled: false)]
+                options = native
+                loading = false
+                DYLiveModel.log("DDCHATOPT native pin=\(c.pinned) mute=\(c.muted)")
+                if let rest = try? await DYChatWebBridge.options(web, id: conversationID) {
+                    let skip = ["置顶", "免打扰"]
+                    options = native + rest.filter { o in !skip.contains { o.title.contains($0) } }
+                }
+                return
+            } catch {
+                DYLiveModel.log("DDCHATOPT native fail \(error) fallback=web")
+            }
+        }
         do {
             options = try await DYChatWebBridge.options(web, id: conversationID)
             if options.isEmpty { error = "暂时无法读取聊天设置，请重试。" }
@@ -97,6 +120,16 @@ struct DYChatOptionsPopover: View {
         working = option.id
         defer { working = nil }
         do {
+            if option.id.hasPrefix("native:"), let id = nativeID {
+                let next = !(option.checked ?? false)
+                try await DYNativeIM.shared.setConversationSetting(id, pin: option.id == "native:pin" ? next : nil,
+                                                                   mute: option.id == "native:mute" ? next : nil)
+                if let i = options.firstIndex(where: { $0.id == option.id }) {
+                    options[i] = DYChatOption(id: option.id, title: option.title, checked: next, disabled: false)
+                }
+                onChange()
+                return
+            }
             try await DYChatWebBridge.performOption(option, web: web, id: conversationID)
             onChange()
             if option.checked == nil { dismiss() } else { await reload() }

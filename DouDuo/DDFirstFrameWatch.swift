@@ -7,7 +7,7 @@ import UIKit
 /// 时间轴照走（声音在出），可一帧像素都没解出来（presentationSize=0）——用户看到的就是干等黑屏。
 /// 只有「拿到 pixel buffer」才算画面真出来了。
 ///
-/// 输出必须在播放器还停着时挂上（起播中给 item 加 VideoOutput 会让管线重建、回弹一帧，见 DYAmbientFrameView），
+/// 输出必须在播放器还停着时挂上（起播中给 item 加 VideoOutput 会让管线重建、回弹一帧），
 /// 所以 attach 在 setup 里做，begin 在页面接管起播时做。
 @MainActor
 final class DDFirstFrameWatch {

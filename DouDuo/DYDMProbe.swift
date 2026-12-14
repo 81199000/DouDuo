@@ -1092,7 +1092,8 @@ final class DYChatWebSession {
             }
             let kind = event.incoming > 0 ? "incoming" : (event.outgoing > 0 ? "outgoing" : "activity")
             DYLiveModel.log("DDDM event class=\(kind) src=\(event.src) in=\(event.incoming) out=\(event.outgoing) reorder=\(event.reorder) badge=\(event.badge) rebuild=\(event.rebuild) activity=\(event.activity) dup=\(duplicateCount) lagMs=\(event.lagMs) rttMs=\(rttMs) window=\(window) ready=\(event.ready) hidden=\(event.hidden) obs=\(event.observer) genOk=1")
-            if event.incoming > 0 {
+            // 原生横幅打开时由 DYNativeDMBanner 负责，网页监听不再重复弹
+            if event.incoming > 0, !DYNativeSwitch.dmBanner.on {
                 guard DYDMBannerCenter.shared.noteIncoming(generation: DYMessageCache.shared.scopeGeneration, epoch: epoch,
                     aliasOnly: event.aliasOnly, kind: event.faceKind, name: event.faceName, avatar: event.faceAvatar) else { return }
                 if event.directReady, let pending = pendingRoute, pending.seq == event.seq {

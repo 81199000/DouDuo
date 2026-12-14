@@ -5,8 +5,7 @@ import SwiftUI
 
 enum DYNativeChat {
     static var enabled: Bool {
-        if let v = UserDefaults.standard.object(forKey: "douduo_native_chat_ui_v1") as? Bool { return v }
-        return DYNative.enabled
+        DYNativeSwitch.chatUI.on
     }
 }
 
@@ -97,6 +96,8 @@ enum DYNativeConversationSync {
         }
         out.rows = merged
         if merged.isEmpty { out.status = "还没有私信" }
+        DYNativeDMBanner.observe(rows, senders: Dictionary(list.compactMap { c in c.last.map { ("conversation:" + c.id, $0.sender) } },
+                                                            uniquingKeysWith: { a, _ in a }), account: account)
         // 关注关系：im/user/info 已带回来就直接用；没带回来的才走旧的网页查询
         var pairs: [String: (follow: Int, follower: Int?)] = [:]
         for c in list where c.type == 1 {
