@@ -20,6 +20,7 @@ check("DYRainbowCapsuleView()" in ring and "v.setStyle(width:" in ring, "跟导�
 check("if r.width > r.height {" in chrome, "横胶囊路径（灵动岛）")
 check("if islandRing, DYImmersiveState.shared.on, immersiveOn" in feed, "只在沉浸模式播放时画（直播、暂停不画）")
 check("progressOnRail || DYImmersiveState.shared.on" in player, "沉浸模式下任何界面都推送进度")
+check("!currentIsLiveCard {" in feed and "?.live != nil" in feed, "推荐里刷到直播卡时收起")
 check('Toggle("灵动岛进度圈", isOn: $islandRing)' in settings, "设置里能关")
 check(".allowsHitTesting(false)" in ring, "不挡手势")
 sys.exit(1 if fails else 0)
