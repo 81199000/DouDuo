@@ -109,6 +109,9 @@ enum DYLaunchMute {
     static let mutedKey = "douyin_muted_v1"
     nonisolated(unsafe) private static var lastMuted: Bool?
     nonisolated(unsafe) private static var observer: NSObjectProtocol?
+    nonisolated(unsafe) private static var volumeObserver: NSKeyValueObservation?
+    nonisolated(unsafe) private static var routeObserver: NSObjectProtocol?
+    nonisolated(unsafe) private static var lastRouteChange = Date.distantPast
 
     /// 静音时音频会话带「与其他 App 混音」：不打断用户自己在放的音乐（原生抖音同款）；取消静音恢复独占
     static var sessionOptions: AVAudioSession.CategoryOptions {
@@ -126,6 +129,25 @@ enum DYLaunchMute {
             let s = AVAudioSession.sharedInstance()
             try? s.setCategory(.playback, mode: .moviePlayback, options: sessionOptions)
             if !now { try? s.setActive(true) }
+        }
+        watchVolumeKeys()
+    }
+
+    /// 默认静音开着时，按音量 + / − 就解除静音。
+    /// 系统音量变化来自音量键；耳机插拔等换路由也会让 outputVolume 跳变，路由刚变化的 0.6 秒内不算。
+    private static func watchVolumeKeys() {
+        guard volumeObserver == nil else { return }
+        routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { _ in
+            lastRouteChange = Date()
+        }
+        volumeObserver = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.old, .new]) { _, change in
+            guard let old = change.oldValue, let new = change.newValue, abs(old - new) > 0.001 else { return }
+            DispatchQueue.main.async {
+                guard Date().timeIntervalSince(lastRouteChange) > 0.6 else { return }
+                let d = UserDefaults.standard
+                guard d.bool(forKey: key), d.bool(forKey: mutedKey) else { return }
+                d.set(false, forKey: mutedKey)
+            }
         }
     }
 }

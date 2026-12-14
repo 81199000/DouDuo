@@ -535,12 +535,16 @@ struct PlayerPage: View {
     @AppStorage("douyin_playback_rate_v1") private var playbackRate = 1.0
     /// 长按下滑锁定的 2 倍速：只锁当前这条视频，滑到下一条自动回到设置速度
     @State private var lockedBoost = false
+    /// 界面上的倍速按钮给「本条视频」选的速度：只作用当前这条，滑走即清掉、回到设置里的速度
+    @State private var rateOverride: Double?
+    private static let cycleRates = [0.75, 1.0, 1.25, 1.5, 2.0]
 
     /// 当前实际速度：本视频锁了 2 倍就 2 倍，否则跟设置走
     /// 设置里的倍速，直接读 UserDefaults。
     /// 时间观察器和 VLC 回调是播放器创建（预加载）时挂的闭包，里面拿到的 @AppStorage 是当时的旧值，
     /// 之后在「更多」里改倍速，这些闭包还会把播放速率拉回旧值，于是当前视频不变速，滑到下一条才生效。
     private var liveRate: Double {
+        if let rateOverride { return rateOverride }
         let v = UserDefaults.standard.double(forKey: "douyin_playback_rate_v1")
         return v > 0 ? v : 1.0
     }
@@ -760,12 +764,17 @@ struct PlayerPage: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            playbackBadge(offlinePosition: offlinePosition)
-                // Duo 上 66pt 正好在顶栏下面；其他手机的顶栏让到了安全区下沿，角标跟着往下让
-                .padding(.leading, 14)
-                .padding(.top, DYDuoMetrics.isDuoHardware ? 66 * ui : DYDuoMetrics.windowSafeTop + 56)
-                .animation(commentReduceMotion ? nil : .easeOut(duration: 0.18), value: offlineBadgeVisible)
-                .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 6) {
+                playbackBadge(offlinePosition: offlinePosition)
+                    .allowsHitTesting(false)
+                if isActive, !cleanScreen, !seeking, canControlPlayback, player != nil || vlc != nil {
+                    speedButton.opacity(rateBoost ? 0 : 1)
+                }
+            }
+            // Duo 上 66pt 正好在顶栏下面；其他手机的顶栏让到了安全区下沿，角标跟着往下让
+            .padding(.leading, 14)
+            .padding(.top, DYDuoMetrics.isDuoHardware ? 66 * ui : DYDuoMetrics.windowSafeTop + 56)
+            .animation(commentReduceMotion ? nil : .easeOut(duration: 0.18), value: offlineBadgeVisible)
         }
         .overlay(alignment: .bottom) {
             // 沉浸模式平时不画进度条；横滑快进期间临时显示一条只读进度，松手即收
@@ -950,15 +959,15 @@ struct PlayerPage: View {
         .onChange(of: playbackRate) { _, newRate in
             // 只有当前这一页自己响应：预加载的相邻页不动，滑过去时由 isActive 路径按新速度起播
             guard isActive else { return }
+            rateOverride = nil
             if !rateBoost { lockedBoost = false }
-            let target = rateBoost ? 2 : newRate
-            // 起播一律原生声音；播放中改速度交给 seamAudio.setRate：原生时就地交接给独立引擎（不断声），
-            // 已在引擎上就直接改引擎速率。不再按 1x / 非 1x 换声音通路。
-            if let v = vlc { v.setRate(Float(target)); dmClock.sync(v.current, playing: v.isPlaying, rate: target) }
-            else if isPlaying {
-                seamAudio.setRate(Float(target))
-                dmClock.sync(seamAudio.currentMediaTime ?? player?.currentTime().seconds ?? current, playing: isPlaying, rate: target)
-            }
+            applyRate(rateBoost ? 2 : newRate)
+        }
+        // 倍速按钮：只改当前这条
+        .onChange(of: rateOverride) { _, _ in
+            guard isActive else { return }
+            if !rateBoost { lockedBoost = false }
+            applyRate(rateBoost ? 2 : liveRate)
         }
         // 锁定/解锁（含锁屏控件改速度）：交给独立音频引擎即时生效
         .onChange(of: lockedBoost) { _, _ in
@@ -975,7 +984,7 @@ struct PlayerPage: View {
                 vlcDeadline?.cancel()
                 vlcDeadline = nil
             }
-            if !active { lockedBoost = false; videoScale = DYVideoFit.releasedScale }   // 滑走就解锁：只锁「当前这条」
+            if !active { lockedBoost = false; rateOverride = nil; videoScale = DYVideoFit.releasedScale }   // 滑走就解锁：只锁「当前这条」
             if active { bindRemote() }
             // Returning from a search result is not a request to play a video
             // the user paused before opening search.
@@ -1107,6 +1116,39 @@ struct PlayerPage: View {
         guard isActive, progressOnRail else { return }
         let pos = seeking ? seekPreview : current
         DDRailProgress.shared.update(id: id, fraction: duration > 0 ? pos / duration : 0, seeking: seeking)
+    }
+
+    /// 播放中改速度：起播一律原生声音；播放中交给 seamAudio.setRate，原生时就地交接给独立引擎（不断声），
+    /// 已在引擎上就直接改引擎速率。不再按 1x / 非 1x 换声音通路。
+    private func applyRate(_ target: Double) {
+        if let v = vlc { v.setRate(Float(target)); dmClock.sync(v.current, playing: v.isPlaying, rate: target) }
+        else if isPlaying {
+            seamAudio.setRate(Float(target))
+            dmClock.sync(seamAudio.currentMediaTime ?? player?.currentTime().seconds ?? current, playing: isPlaying, rate: target)
+        }
+    }
+
+    /// 倍速按钮：在 0.75 / 1 / 1.25 / 1.5 / 2 之间循环，只作用当前这条
+    private func cycleRate() {
+        let rates = Self.cycleRates
+        let now = liveRate
+        let idx = rates.firstIndex { abs($0 - now) < 0.01 }
+        rateOverride = rates[((idx ?? rates.firstIndex(of: 1.0) ?? 0) + 1) % rates.count]
+    }
+
+    private var speedButton: some View {
+        Button(action: cycleRate) {
+            Label(rateText(liveRate), systemImage: "speedometer")
+                .font(.caption.weight(.bold)).monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 32)
+                .background(.black.opacity(0.45), in: .capsule)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("倍速 " + rateText(liveRate))
+        .accessibilityIdentifier("douyin.speedButton")
     }
 
     /// 长按加速开始/结束。手势层和右侧按钮（DYBoostControl）共用。
