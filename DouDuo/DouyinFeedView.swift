@@ -2513,7 +2513,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                  onAuthor: { a in showMessages = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { authorTarget = a.author } },
                                  embedded: true)),
                              startsOnMine: messagesStartOnMine,
-                             conceptNav: chromeMode == .conceptRail ? { mine, setMine in AnyView(messagesNavDock(mine: mine, setMine: setMine)) } : nil,
+                             conceptNav: chromeMode == .conceptRail ? { mine, unread, setMine in AnyView(messagesNavDock(mine: mine, unread: unread, setMine: setMine)) } : nil,
                              onWeb: { u in
                 showMessages = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { web = DYWebTarget(url: u) }
@@ -2969,10 +2969,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     /// 概念简洁：信息 / 我的页右下角也是这根导航胶囊。点推荐 / 直播关掉信息页回首页对应频道；信息 / 我的原地切换
     @ViewBuilder
-    private func messagesNavDock(mine: Bool, setMine: @escaping (Bool) -> Void) -> some View {
+    private func messagesNavDock(mine: Bool, unread: Int, setMine: @escaping (Bool) -> Void) -> some View {
         if #available(iOS 27.1, *) {
             DYConceptNavCapsule(channel: nil, mineSelected: mine, messagesSelected: !mine,
-                                unread: noticeUnread, immersive: false,
+                                unread: unread, immersive: false,
                                 onChannel: { c in
                                     // 回到原来就在的频道只关页，不顺手触发「再点推荐 = 刷新」
                                     showMessages = false

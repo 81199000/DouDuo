@@ -694,7 +694,7 @@ struct DYMessagesScreen: View {
     /// 打开时先显示哪一页：点「我的」进来就是「我的」，点「信息」进来就是信息
     var startsOnMine = false
     /// 概念简洁：右下角换成首页那根导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），参数 = 当前是否在「我的」、切信息/我的
-    var conceptNav: ((Bool, @escaping (Bool) -> Void) -> AnyView)? = nil
+    var conceptNav: ((Bool, Int, @escaping (Bool) -> Void) -> AnyView)? = nil
     @State private var showingMine = false
     /// 「我的」第一次切过去后就常驻（隐藏而不销毁），之后信息 ⇄ 我的来回切不再重建、不重拉资料和作品
     @State private var mineMounted = false
@@ -1276,7 +1276,7 @@ struct DYMessagesScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .themeShadow(.mediaLabel)
                 if keyboardFrame == nil, let conceptNav {
-                    conceptNav(showingMine) { mine in
+                    conceptNav(showingMine, liveEntryBadge) { mine in
                         withAnimation(.easeOut(duration: 0.18)) { showingMine = mine }
                     }
                 }
@@ -1404,6 +1404,17 @@ struct DYMessagesScreen: View {
             if showingMine { showingMine = false }
             selectCategory(route)
         }
+    }
+
+    /// 导航胶囊「信息」角标：跟首页入口同一口径（免打扰、隐藏的会话不算），但用信息页手上最新的列表实时算，
+    /// 看完消息回到列表就跟着变，不用退回视频页才刷新
+    private var liveEntryBadge: Int {
+        func n(_ r: DYConversationRow) -> Int { Int(r.badge) ?? (r.badge.isEmpty ? 0 : 1) }
+        let notices = [DYNoticeGroup.comment, .digg, .fans, .system].reduce(0) { $0 + (counts[$1.rawValue] ?? 0) }
+        let rows = conversations.filter { cache.hiddenConversations[$0.id] == nil && $0.muted != true }
+        let chats = rows.filter { !$0.stranger }.reduce(0) { $0 + n($1) }
+        let strangers = cache.strangerUnread ?? rows.filter(\.stranger).reduce(0) { $0 + n($1) }
+        return notices + chats + strangers
     }
 
     /// 信息页所有未读：互动 + 粉丝 + 系统 + 陌生人 + 聊天会话
