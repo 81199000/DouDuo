@@ -1544,6 +1544,7 @@ struct DYListPlayer: View {
                 return
             }
             preloader.update(playback.items, current: i)
+            noteItemsWatched(playback.items)
             // 不再预解首帧：界面已不用首帧图顶替，省 CPU 和解码
             loadOlderIfNeeded(around: i)
             if i >= playback.items.count - 4, let loadMore, !playback.loadingMore {
@@ -1551,6 +1552,7 @@ struct DYListPlayer: View {
                 Task {
                     let more = await loadMore()
                     playback.mergeIncoming(more, prepend: false)
+                    noteItemsWatched(more)
                     playback.loadingMore = false
                 }
             }
@@ -1558,6 +1560,7 @@ struct DYListPlayer: View {
         .onAppear {
             if !offlineLibrary, let i = playback.items.firstIndex(where: { $0.id == playback.currentID }) {
                 preloader.update(playback.items, current: i)
+                noteItemsWatched(playback.items)
                 loadOlderIfNeeded(around: i)
             }
         }
@@ -1677,6 +1680,14 @@ struct DYListPlayer: View {
     /// 自动连播翻页带滑动动画；分页代理没接上时退回直接切
     private func advance(from: String, to: String) {
         if !DYPagerAdvance.request(from: from, to: to) { withAnimation { playback.currentID = to } }
+    }
+
+    /// 这个播放器里的视频（搜索结果、作者作品等）不是推荐流的「待看」：缓存入库时就记成已看，
+    /// 下次启动不会被当成秒开池塞回推荐。
+    private func noteItemsWatched(_ list: [DYAweme]) {
+        guard !offlineLibrary else { return }
+        let ids = list.map(\.id)
+        Task { await DYVideoCache.shared.markListWatched(ids) }
     }
 
     @MainActor private func loadOlderIfNeeded(around i: Int) {
