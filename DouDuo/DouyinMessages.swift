@@ -803,6 +803,8 @@ struct DYMessagesScreen: View {
     @State private var autoLoadedMore = false
     /// 聊天里点朋友分享的视频 → 原生播放器（网页 ddMsg 通道触发）
     @State private var videoPlay: DYMessagePlay?
+    /// 点分享视频打不开时的短提示
+    @State private var videoTip: String?
     /// 私信里点开的图片（原生看大图）
     @State private var photo: DYPhotoViewerTarget?
     /// 顶部头像栏 = 朋友（互相关注），来自 familiar/atlist，不是粉丝
@@ -1812,6 +1814,10 @@ struct DYMessagesScreen: View {
                 DYLiveModel.log("DDMSGVIDEO jump \(id) via=native kind=\(item.images.isEmpty ? "video" : "gallery\(item.images.count)") list=\(items.count)")
             } catch {
                 DYLiveModel.log("DDMSGVIDEO detail fail \(id): \(error.localizedDescription)")
+                let tip = "视频暂时打不开，请稍后再试"
+                videoTip = tip
+                try? await Task.sleep(for: .seconds(2))
+                if videoTip == tip { videoTip = nil }
             }
         }
     }
@@ -2214,6 +2220,14 @@ struct DYMessagesScreen: View {
                 DYChatComposer(model: composer, active: navigation.isChat && openingChat == nil, bridge: bridge)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerBarHeight = $0 }
                     .padding(.horizontal, 16).padding(.bottom, composer.bottomInset + chatKeyboardOverlap)
+            }
+        }
+        .overlay(alignment: .center) {
+            if let tip = videoTip {
+                Text(tip).font(.footnote.weight(.medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Capsule().fill(.black.opacity(0.7)))
+                    .allowsHitTesting(false)
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { chatPaneFrame = $0 }
