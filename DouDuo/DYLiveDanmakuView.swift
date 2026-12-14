@@ -13,10 +13,13 @@ struct DYLiveDanmakuView: UIViewRepresentable {
     let fontSize: CGFloat
     var lanes: Int = 5
     var speed: CGFloat = 88        // pt/s，恒定速度，长屏也不拖慢
+    /// 飘屏弹幕：正文前带发言人昵称（「昵称：内容」，昵称用评论列表同款蓝）
+    var showsName = false
 
     func makeUIView(context: Context) -> DYLiveDanmakuUIView { DYLiveDanmakuUIView() }
 
     func updateUIView(_ v: DYLiveDanmakuUIView, context: Context) {
+        v.showsName = showsName
         v.configure(fontSize: fontSize, lanes: lanes, speed: speed)
         v.feed(events)
     }
@@ -53,6 +56,7 @@ private final class DYPaddedLabel: UILabel {
 }
 
 final class DYLiveDanmakuUIView: UIView {
+    var showsName = false
     private var fontSize: CGFloat = 16
     private var laneCount = 5
     private var speed: CGFloat = 88
@@ -191,6 +195,10 @@ final class DYLiveDanmakuUIView: UIView {
             .foregroundColor: UIColor.white,
         ]
         let out = NSMutableAttributedString()
+        if showsName, !e.user.isEmpty {
+            out.append(NSAttributedString(string: e.user + "：", attributes: attrs.merging(
+                [.foregroundColor: UIColor(DYLiveChatOverlay.nameColor)]) { _, new in new }))
+        }
         let s = e.text
         var buf = ""
         func flush() {
@@ -218,5 +226,16 @@ final class DYLiveDanmakuUIView: UIView {
         }
         flush()
         return out
+    }
+}
+
+
+/// 直播间飘屏弹幕：位置与视频弹幕一致（避开顶栏，到屏幕上三分之一为止）
+enum DYLiveFloatDanmaku {
+    static let key = "douduo_live_float_danmaku_v1"
+    static func region(size: CGSize, topInset: CGFloat) -> CGRect {
+        let top = max(0, topInset) + 100
+        let bottom = max(top + 64, size.height / 3)
+        return CGRect(x: 0, y: top, width: size.width, height: bottom - top)
     }
 }

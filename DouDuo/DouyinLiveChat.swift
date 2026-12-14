@@ -632,7 +632,7 @@ struct DYLiveChatOverlay: View {
     /// 一行大约多高（15pt 字 + 上下内边距 + 行距），按官方截图量的
     static let rowHeight: CGFloat = 30
     @ObservedObject private var emoji = DYEmojiStore.shared
-    private static let nameColor = Color(red: 0.6, green: 0.85, blue: 1.0)
+    static let nameColor = Color(red: 0.6, green: 0.85, blue: 1.0)
     private static let giftColor = Color(red: 1.0, green: 0.82, blue: 0.45)
 
     var body: some View {
