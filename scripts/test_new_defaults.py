@@ -20,4 +20,7 @@ check("DDNewDefaults.announce(shared.feed)" in feed, "首页出来后提示一�
 dock = feed[feed.index("    private var hidesConceptNavForLandscape: Bool {"):feed.index("    /// 概念简洁：信息 / 我的页右下角也是这根导航胶囊")]
 check("!DYDuoMetrics.isDuoHardware && vSize == .compact" in dock, "直板机横屏判断（折叠屏外屏横放不算）")
 check("if hidesConceptNavForLandscape {\n            EmptyView()" in dock, "横屏时不画黑色导航胶囊")
+rail = feed[feed.index("    private func conceptTopRail("):feed.index("    private var hidesConceptNavForLandscape: Bool {")]
+check("let navHidden = hidesConceptNavForLandscape" in rail and "DYConceptRailLayout.fitting(h - 24" in rail, "胶囊收起时按钮列按整屏高度取尺寸")
+check("navHidden ? max(12, (h - layout.height) / 2)" in rail, "胶囊收起时按钮列上下居中")
 sys.exit(1 if fails else 0)
