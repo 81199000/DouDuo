@@ -2165,10 +2165,15 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State private var wideToken = UUID()
 
     @AppStorage(DYCameraCutout.key) private var islandRing = true
+    /// 概念模式 Duo 外屏：消息 / 我的（独立全屏页，根视图管不到）也藏时间 / 信号，交给顶层遮罩窗口
+    private var coverStatusHidden: Bool {
+        chromeMode == .conceptRail && DYDuoMetrics.isDuoHardware && hingeClosed && (showMessages || showMine)
+    }
     /// 时间 / 信号：沉浸模式藏；概念模式只在 Duo 外屏播放时藏（外屏小，前摄两侧挤），直板机、Duo 内屏照常显示
+    /// 直板机沉浸也照常显示时间 / 电池（灵动岛进度圈在中间，两侧时间电池不挡）；Duo 沉浸照旧藏
     private var statusBarHidden: Bool {
-        guard immersiveOn else { return false }
-        return DYImmersiveState.shared.on || (DYDuoMetrics.isDuoHardware && hingeClosed)
+        guard immersiveOn, DYDuoMetrics.isDuoHardware else { return false }
+        return DYImmersiveState.shared.on || hingeClosed
     }
     /// 推荐里刷到的是直播卡：直播没有进度，灵动岛进度圈收起
     private var currentIsLiveCard: Bool {
@@ -2781,7 +2786,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         }
         // 沉浸模式同时藏时间 / 信号（根视图按 DDStatusBarPolicy 藏）
         .onChange(of: statusBarHidden, initial: true) { _, on in DDStatusBarPolicy.shared.immersive = on }
-        .onDisappear { DDStatusBarPolicy.shared.immersive = false }
+        .onChange(of: coverStatusHidden, initial: true) { _, on in DDStatusBarPolicy.shared.concept = on }
+        .onDisappear { DDStatusBarPolicy.shared.immersive = false; DDStatusBarPolicy.shared.concept = false }
         .fullScreenCover(isPresented: $showMine, onDismiss: { DDPlayback.shared.releaseCover() }) {
             DYMineScreen(bridge: bridge,
                          onLogin: { reloadAfterLogin() },
@@ -3802,7 +3808,12 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         // 概念模式：只在 Duo 外屏播放时藏时间 / 信号，暂停或盖着别的页面时再显示；直板机、Duo 内屏不藏
         let conceptPlaying = conceptMode && tab != .live && !overlayOpen && !showSettings
             && !DYPlaybackVisibility.shared.paused && DYDuoMetrics.isDuoHardware && hingeClosed
-        return cleanScreen || menuImmersive || conceptPlaying
+        // 直板机沉浸也照常显示时间 / 电池；Duo 沉浸照旧藏
+        return (DYDuoMetrics.isDuoHardware && (cleanScreen || menuImmersive)) || conceptPlaying
+    }
+    /// 概念模式 Duo 外屏：消息 / 我的也藏时间 / 信号
+    private var coverStatusHidden: Bool {
+        conceptMode && DYDuoMetrics.isDuoHardware && hingeClosed && (showMessages || showMine)
     }
     private var showMine: Bool {
         get { mainTab == .mine }
@@ -4564,7 +4575,8 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         .onChange(of: tab) { _, t in if t != .live { liveFromFeed = false } }
         // 沉浸模式（底栏按钮或更多菜单）同时藏时间 / 信号（根视图按 DDStatusBarPolicy 藏）
         .onChange(of: statusBarImmersive, initial: true) { _, on in DDStatusBarPolicy.shared.immersive = on }
-        .onDisappear { DDStatusBarPolicy.shared.immersive = false }
+        .onChange(of: coverStatusHidden, initial: true) { _, on in DDStatusBarPolicy.shared.concept = on }
+        .onDisappear { DDStatusBarPolicy.shared.immersive = false; DDStatusBarPolicy.shared.concept = false }
         .navigationDestination(item: Binding(get: { supportsSidePanel ? nil : authorTarget }, set: { if !supportsSidePanel { authorTarget = $0 } })) { a in
             DYAuthorScreen(bridge: bridge, author: a, onWeb: { u in web = DYWebTarget(url: u) },
                            onWorkPresentationChange: { authorWorkOpen = $0 })

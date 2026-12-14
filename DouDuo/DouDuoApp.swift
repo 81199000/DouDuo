@@ -473,7 +473,7 @@ final class DDStatusBarPolicy: ObservableObject {
     static let shared = DDStatusBarPolicy()
     @Published var liveRoom = false { didSet { if liveRoom != oldValue { trace("live") } } }
     @Published var immersive = false { didSet { if immersive != oldValue { trace("immersive") } } }
-    /// 全局藏时间 / 信号（所有界面都藏，含全屏页）。概念模式已不用它，常关；留着给以后整屏统一藏用
+    /// 盖在全屏页上也藏时间 / 信号（顶层遮罩窗口）：概念模式 Duo 外屏打开消息 / 我的时开
     @Published var concept = false { didSet { if concept != oldValue { DDStatusBarShield.sync(); trace("concept") } } }
     var hidden: Bool { liveRoom || immersive || concept }
     /// 诊断：谁改了状态栏策略，0.6 秒后窗口里状态栏实际藏没藏（DDSTATUSBAR policy …）
