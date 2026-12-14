@@ -2501,7 +2501,7 @@ struct DYMineScreen: View {
                     if !embedded {
                         ToolbarItem(placement: .primaryAction) {
                             Button("账号", systemImage: "person.2.circle") { showAccounts = true }
-                                .accessibilityIdentifier("douyin.mine.accounts")
+                                .accessibilityIdentifier("douyin.mine.accounts.toolbar")
                         }
                     }
                 }
@@ -2980,7 +2980,8 @@ struct DYMineScreen: View {
         if let u = user {
             DYUserHeader(user: u,
                          onFollowing: { relations = DYRelationsTarget(kind: .following, user: u) },
-                         onFollowers: { relations = DYRelationsTarget(kind: .followers, user: u) })
+                         onFollowers: { relations = DYRelationsTarget(kind: .followers, user: u) },
+                         onAccounts: { showAccounts = true })
         } else if let e = userErr {
             VStack(spacing: 10) {
                 Text(e.contains("未登录") ? "还没登录抖音" : e).foregroundStyle(Color.primary.opacity(0.8)).font(.subheadline)
@@ -3059,6 +3060,8 @@ struct DYUserHeader: View {
     /// 「关注 / 粉丝」数字可点（传了回调才显示为按钮）；不传保持纯展示，作者页不受影响
     var onFollowing: (() -> Void)? = nil
     var onFollowers: (() -> Void)? = nil
+    /// 自己的主页：名字旁加倒三角，点开账号管理（同官方 App）
+    var onAccounts: (() -> Void)? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
@@ -3066,7 +3069,24 @@ struct DYUserHeader: View {
                     placeholder: { Color.primary.opacity(0.1) }
                     .frame(width: 72, height: 72).clipShape(Circle())
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(user.name).font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                    if let onAccounts {
+                        Button(action: onAccounts) {
+                            HStack(spacing: 8) {
+                                Text(user.name).font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                                Image(systemName: "arrowtriangle.down.fill")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(Color.primary.opacity(0.7))
+                                    .frame(width: 20, height: 20)
+                                    .background(Color.primary.opacity(0.1), in: Circle())
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(user.name)，切换账号")
+                        .accessibilityIdentifier("douyin.mine.accounts")
+                    } else {
+                        Text(user.name).font(.title3.weight(.bold)).foregroundStyle(Color.primary)
+                    }
                     if let ip = user.ip, !ip.isEmpty {
                         Text(ip).font(.caption).foregroundStyle(Color.primary.opacity(0.55))
                     }

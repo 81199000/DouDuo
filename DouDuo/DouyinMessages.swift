@@ -1137,7 +1137,8 @@ struct DYMessagesScreen: View {
                                 .environment(\.dyMineVisible, showingMine)
                                 .environment(\.dyTrailingColumnClaimed, concept)
                                 .safeAreaPadding(.top, messageTopInset)
-                                .padding(edge == .leading ? .leading : .trailing, concept ? conceptReserve : reserve)
+                                // 概念：「我的」整页铺满到屏幕右边，导航胶囊直接浮在上面
+                                .padding(edge == .leading ? .leading : .trailing, concept ? 0 : reserve)
                                 .ignoresSafeArea(.container, edges: concept ? .trailing : [])
                                 .opacity(showingMine ? 1 : 0)
                                 .allowsHitTesting(showingMine)
@@ -1270,8 +1271,8 @@ struct DYMessagesScreen: View {
         GeometryReader { screen in
             let h = screen.size.height
             let l = DYConceptRailLayout.forScreen(height: h, avatar: false)
-            let rows = showingMine ? 1 : (navigation.isChat ? 5 : 4)
-            let railHeight = DYConceptRailLayout.verticalPadding * 2 + l.rowHeight * CGFloat(rows) + l.spacing * CGFloat(rows - 1)
+            let rows = showingMine ? 0 : (navigation.isChat ? 5 : 4)
+            let railHeight = DYConceptRailLayout.verticalPadding * 2 + l.rowHeight * CGFloat(rows) + l.spacing * CGFloat(max(0, rows - 1))
             ZStack(alignment: .bottomTrailing) {
                 VStack(spacing: theme.media.actionGroupSpacing) {
                     if !showingMine && navigation.hasDetail {
@@ -1288,12 +1289,10 @@ struct DYMessagesScreen: View {
                         .accessibilityLabel("返回")
                         .accessibilityIdentifier("douyin.messages.back")
                     }
+                    // 「我的」不放分类胶囊：账号入口在名字旁的倒三角
+                    if !showingMine {
                     VStack(spacing: l.spacing) {
-                        if showingMine {
-                            conceptRailItem("person.2.circle", "账号", false, 0, id: "douyin.mine.accounts", l) {
-                                NotificationCenter.default.post(name: .dyOpenAccounts, object: nil)
-                            }
-                        } else {
+                        do {
                             conceptCategory(.interactive, "heart", "互动",
                                             (counts[DYNoticeGroup.comment.rawValue] ?? 0) + (counts[DYNoticeGroup.digg.rawValue] ?? 0), l)
                             conceptCategory(.fans, "person", "粉丝", counts[DYNoticeGroup.fans.rawValue] ?? 0, l)
@@ -1314,6 +1313,7 @@ struct DYMessagesScreen: View {
                     .frame(width: DYConceptMetrics.width)
                     .ddMediaGlassCapsule()
                     .frame(width: DYRailCapsule.columnWidth)
+                    }
                 }
                 .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
                 .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: railHeight))
@@ -1401,7 +1401,7 @@ struct DYMessagesScreen: View {
                 // 两页栏高一致，返回键不上下跳
                 VStack(spacing: theme.media.actionItemSpacing) {
                     railButton(icon: "person.2.circle", title: "账号", selected: false, badge: 0,
-                               id: "douyin.mine.accounts") { NotificationCenter.default.post(name: .dyOpenAccounts, object: nil) }
+                               id: "douyin.mine.accounts.rail") { NotificationCenter.default.post(name: .dyOpenAccounts, object: nil) }
                     .glassEffect(.regular, in: .capsule)
                     Spacer(minLength: 0)
                 }
