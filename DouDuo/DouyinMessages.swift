@@ -4222,10 +4222,11 @@ struct DYForwardOfficialScreen: View {
 @MainActor final class DYForwardWebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     static let cachedNative = DYForwardWebModel(nativeOnly: true)
     /// 转发走原生：朋友列表直接用私信会话（秒出），视频卡片用私信接口直接发，不再等网页分享框。
-    /// 没打开时仍走网页分享框那套
+    /// 关掉时仍走网页分享框那套
     static var nativeCard: Bool {
-        // 实测通过前默认关；测试时用启动参数 -douduo_native_forward_v1 YES 单独打开
-        UserDefaults.standard.object(forKey: "douduo_native_forward_v1") != nil && UserDefaults.standard.bool(forKey: "douduo_native_forward_v1")
+        // 实测发送成功后默认开（跟原生私信同开关）；设 douduo_native_forward_v1 = NO 可退回网页分享框
+        if let v = UserDefaults.standard.object(forKey: "douduo_native_forward_v1") as? Bool { return v }
+        return DYNativeChat.enabled
     }
     @Published private(set) var accountScope = ""
     @Published var message = "正在打开抖音官方分享面板…"
@@ -4360,6 +4361,9 @@ struct DYForwardOfficialScreen: View {
         message = cache.hasContactsSnapshot ? "已恢复朋友缓存，后台同步变化" : "正在加载分享联系人…"
         DYLiveModel.log("DDPEOPLE restore contacts=\(contacts.count) warm=\(retainedWeb != nil)")
         if nativeOnly, DYNativeChat.enabled, !layoutFixture {
+            // 先用私信页手上的会话按最近聊天时间排一遍（秒排），网络刷新回来再校准
+            let recent = Self.recentOrder(Array(DYNativeIM.shared.conversations.values))
+            if cache.reorderContacts(recent: recent, scope: scope) { contacts = cache.contacts }
             refreshNativeContacts(scope: scope)
             return
         }
@@ -4372,6 +4376,12 @@ struct DYForwardOfficialScreen: View {
     private struct Snapshot: Decodable {
         let state: String; let items: [DYForwardContact]
         let isDelta: Bool?; let removed: [String]?; let revision: String?
+    }
+    /// 会话按最后一条消息时间倒序，转成转发联系人 id（单聊 "1|对方uid"，群聊 "2|会话id"）
+    static func recentOrder(_ convs: [DYIMConversation]) -> [String] {
+        convs.filter { !$0.hiddenInMainList && ($0.type == 1 || $0.type == 2) && !$0.onlySystem }
+            .sorted { ($0.last?.createdMS ?? 0) > ($1.last?.createdMS ?? 0) }
+            .map { "\($0.type)|" + ($0.type == 1 ? String($0.peerUID) : $0.id) }
     }
     private var nativeLoad: Task<Void, Never>?
     private var nativeConversationIDs: [String: String] = [:]
@@ -4404,6 +4414,8 @@ struct DYForwardOfficialScreen: View {
                 self.nativeConversationIDs = ids
                 let cache = DYPeopleCache.shared
                 cache.mergeContacts(rows, scope: scope, complete: false)
+                // 合并会保留缓存旧顺序，这里按最近聊天时间重排：刚聊过的排最前
+                cache.reorderContacts(recent: rows.map(\.id), scope: scope)
                 self.contacts = cache.contacts
                 self.loading = false; self.loginRequired = false
                 if !self.sending { self.message = self.contacts.isEmpty ? "还没有可转发的私信朋友" : "选择朋友转发当前作品" }
