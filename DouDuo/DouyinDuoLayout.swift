@@ -961,12 +961,15 @@ struct DYClosedPortraitAlignment: ViewModifier {
     let fills: Bool
     /// Fit 画面是否偏上摆放。评论把视频移到上方时由评论的位移接管，这里不再叠加。
     var raisesFit: Bool = true
+    /// 概念模式右侧按钮列上下居中：画面也放正中，跟点赞那一列对齐，不再偏上
+    @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     func body(content: Content) -> some View {
         let fitted = DYVideoFit.contentSize(container: viewport, videoAspect: videoAspect, fillWidth: fills)
+        let centered = chromeModeRaw == DDChromeMode.conceptRail.rawValue
         content.offset(x: DYDuoMetrics.closedPortraitVideoOffset(viewport: viewport, videoAspect: videoAspect,
                                                                  fills: fills, isDuo: DYDuoMetrics.isDuoHardware, isClosed: hingeClosed),
-                       y: raisesFit ? DYVideoFit.fitVerticalBias(viewport: viewport, fitted: fitted,
-                                                                 isDuo: DYDuoMetrics.isDuoHardware) : 0)
+                       y: raisesFit && !centered ? DYVideoFit.fitVerticalBias(viewport: viewport, fitted: fitted,
+                                                                               isDuo: DYDuoMetrics.isDuoHardware) : 0)
     }
 }
 
