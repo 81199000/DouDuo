@@ -43,6 +43,13 @@ class LiveChatSendTests(unittest.TestCase):
         self.assertIn("room_id_str", CHAT)
         self.assertIn("nativeRoomID", CHAT)
 
+    def test_native_live_write_off(self):
+        # 原生直连发言 / 点赞不带登录票据签名，会让服务端作废登录：必须关着，发言走网页编辑器
+        self.assertIn("static let liveWriteEnabled = false", API)
+        self.assertIn("DYNative.enabled && DYNative.liveWriteEnabled && logged", CHAT)
+        self.assertIn("if DYNative.enabled, DYNative.liveWriteEnabled, let rid", CHAT)
+        self.assertIn("guard DYNative.enabled, DYNative.liveWriteEnabled else", CHAT)
+
     def test_login_wall_detected(self):
         self.assertIn("需先登录", CHAT)
         self.assertIn(".loginRequired", CHAT)
