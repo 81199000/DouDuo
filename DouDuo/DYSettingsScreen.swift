@@ -13,6 +13,7 @@ struct DYSettingsScreen: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage(DDAppearance.key) private var appearance = DDAppearance.dark.rawValue
     @AppStorage(DDChromeMode.key) private var chromeMode = DDChromeMode.classic.rawValue
+    @AppStorage(DYConceptMetrics.railGlassKey) private var conceptRailGlass = true
     @AppStorage(DYLetterboxFill.key) private var letterboxBlur = DYLetterboxFill.defaultOn
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
     @AppStorage(DYLaunchMute.key) private var launchMuted = false
@@ -58,6 +59,13 @@ struct DYSettingsScreen: View {
                         }
                         .labelsHidden()
                         .accessibilityIdentifier("settings.chrome")
+                    }
+                    if chromeMode == DDChromeMode.conceptRail.rawValue {
+                        DDSettingRow(icon: "capsule.portrait", tint: DDSettingTint.gray, title: "按钮胶囊",
+                                     subtitle: conceptRailGlass ? "右侧按钮列带玻璃胶囊底" : "右侧按钮只显示图标") {
+                            Toggle("按钮胶囊", isOn: $conceptRailGlass).labelsHidden().tint(Color(uiColor: .systemGreen))
+                                .accessibilityIdentifier("settings.conceptRailGlass")
+                        }
                     }
                 } header: { Text("界面") }
 

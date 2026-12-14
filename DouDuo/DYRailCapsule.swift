@@ -29,6 +29,8 @@ struct DYRailCapsule: View {
     let slots: [DYRailSlot]
     var blocksTap: () -> Bool = { false }
     var boost: DYBoostControl? = nil
+    /// 概念模式的按钮列：胶囊底跟设置「按钮胶囊」走
+    var concept = false
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.horizontalSizeClass) private var hSize
@@ -47,7 +49,7 @@ struct DYRailCapsule: View {
         }
         .padding(.vertical, short ? 6 : 8)
         .frame(width: railWidth)
-        .ddMediaGlassCapsule()
+        .modifier(DYRailCapsuleBackground(concept: concept))
         .frame(width: Self.columnWidth)
     }
 
@@ -125,5 +127,12 @@ struct DYRailColumn<MoreMenu: View>: View {
                 .accessibilityIdentifier(moreID)
         }
         .themeShadow(.mediaLabel)
+    }
+}
+
+private struct DYRailCapsuleBackground: ViewModifier {
+    let concept: Bool
+    func body(content: Content) -> some View {
+        if concept { content.ddConceptRailBackground() } else { content.ddMediaGlassCapsule() }
     }
 }
