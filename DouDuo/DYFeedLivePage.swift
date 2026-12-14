@@ -80,7 +80,7 @@ struct DYFeedLivePage: View {
         ZStack {
             Color.black
             // 环境光：画面没铺满（横屏直播 / 竖屏直播在折叠屏外屏）时四周跟着画面颜色变，同视频页
-            if isCurrent, let style = letterbox.coverStyle {
+            if let style = letterbox.coverStyle {
                 // 直播封面一次性取色 / 模糊，不截画面；横屏直播放竖屏按 16:9 算
                 DYCoverBackdrop(url: live.cover.flatMap(URL.init(string:)), style: style,
                                 videoAspect: live.portrait ? 9.0 / 16.0 : 16.0 / 9.0, fillWidth: fillWidth)

@@ -62,7 +62,7 @@ final class DYCoverArt {
         self.blurred = blurred; self.top = top; self.bottom = bottom; self.left = left; self.right = right; self.mid = mid
     }
 
-    private static let cache = NSCache<NSURL, DYCoverArt>()
+    private static let cache: NSCache<NSURL, DYCoverArt> = { let c = NSCache<NSURL, DYCoverArt>(); c.countLimit = 120; return c }()
     private static let ci = CIContext(options: [.cacheIntermediates: false])
     /// 封面模糊铺底的亮度（宁暗勿亮）
     static let blurBrightness: Double = 0.38
@@ -148,11 +148,12 @@ struct DYCoverBackdrop: View {
                     }
                 }
             }
-            .opacity(art == nil ? 0 : 1)
-            .animation(.easeOut(duration: 0.25), value: art == nil)
         }
         .task(id: url) {
-            if art == nil || DYCoverArt.cached(url) !== art { art = await DYCoverArt.load(url) }
+            // 已预热的同步拿到（init 里），没预热的现算；不做淡入，免得划过来还要等一下
+            if let hit = DYCoverArt.cached(url) { if hit !== art { art = hit }; return }
+            art = nil
+            art = await DYCoverArt.load(url)
         }
     }
 

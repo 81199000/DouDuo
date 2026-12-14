@@ -27,4 +27,8 @@ check("DYCoverBackdrop(url: posterURL" in sv, "短视频封面填充用 posterUR
 check("ambientLevel > 0, letterbox.followsVideo" in lp and "DYCoverBackdrop(url: live.cover" in lp, "推荐直播：封面类不截画面")
 check("letterbox != .black ? .clear : .black" in lr, "直播间：非纯黑时画面留边透明")
 check("DYLetterboxFill.current == .lowPower ? 1.0 : interval" in la, "直播省电环境光每秒 1 张")
+fv = (R / "DouyinFeedView.swift").read_text()
+check("_ = await DYCoverArt.load(c)" in fv, "预热池提前算好封面色")
+check("if let style = letterbox.coverStyle {" in sv and "if let style = letterbox.coverStyle, isActive" not in sv, "封面填充不等当前条才画")
+check("if let hit = DYCoverArt.cached(url)" in f and ".animation(.easeOut(duration: 0.25), value: art == nil)" not in f, "已缓存的同步显示、不淡入")
 sys.exit(1 if fails else 0)

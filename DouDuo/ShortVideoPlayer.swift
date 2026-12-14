@@ -661,7 +661,8 @@ struct PlayerPage: View {
             // opaque letterbox below so uncovered areas reveal the blurred cover.
             // 实时环境光：盖在模糊封面上，出第一帧后淡入；VLC 兜底时没有 AVPlayerItem，保留封面
             // 封面取色 / 封面模糊：只处理一次封面，不取帧（VLC 兜底时也能用）
-            if let style = letterbox.coverStyle, isActive {
+            // 不等当前条：相邻条挂上就画好（预热池已提前算好封面色），划过来即有填充
+            if let style = letterbox.coverStyle {
                 DYCoverBackdrop(url: posterURL, style: style, videoAspect: videoAspect, fillWidth: fillsVideoPlane)
                     .ignoresSafeArea(edges: restrictsPlaybackToPane ? .vertical : .all)
                     .allowsHitTesting(false)
