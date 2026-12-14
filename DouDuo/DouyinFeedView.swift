@@ -3494,7 +3494,7 @@ struct DouyinFeedScreen: View {
 }
 
 extension DYLaunchMute {
-    static let notice = "已静音播放 · 在菜单里可取消静音"
+    static let notice = "已静音播放 · 按音量键或在菜单里取消静音"
     /// 开着「默认静音」且当前确实静音时才提示（用户在菜单里取消了静音就不再提示）
     @MainActor static func announce(_ feed: DYFeedModel) {
         guard UserDefaults.standard.bool(forKey: key), UserDefaults.standard.bool(forKey: mutedKey) else { return }
