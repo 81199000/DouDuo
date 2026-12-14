@@ -2090,6 +2090,9 @@ struct DYSearchScreen: View {
     @AppStorage("douyin_search_history_v1") private var historyRaw = ""
 
     private var history: [String] { historyRaw.split(separator: "\n").map(String.init) }
+    /// 搜索历史默认只露 6 条，多了点「展开」
+    @State private var historyExpanded = false
+    private static let historyFold = 6
 
     var body: some View {
         NavigationStack {
@@ -2153,10 +2156,24 @@ struct DYSearchScreen: View {
                             HStack {
                                 Text("搜索历史").font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                                 Spacer()
-                                Button("清空") { historyRaw = "" }.font(.caption).foregroundStyle(Color.primary.opacity(0.6))
+                                if history.count > Self.historyFold {
+                                    Button {
+                                        withAnimation(.snappy(duration: 0.2)) { historyExpanded.toggle() }
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Text(historyExpanded ? "收起" : "展开")
+                                            Image(systemName: historyExpanded ? "chevron.up" : "chevron.down")
+                                                .font(.system(size: 9, weight: .semibold))
+                                        }
+                                    }
+                                    .font(.caption).foregroundStyle(Color.primary.opacity(0.6))
+                                    .accessibilityIdentifier("douyin.search.history.expand")
+                                    Text("·").font(.caption).foregroundStyle(Color.primary.opacity(0.3))
+                                }
+                                Button("清空") { historyRaw = ""; historyExpanded = false }.font(.caption).foregroundStyle(Color.primary.opacity(0.6))
                             }
                             .padding(16)
-                            FlowTags(tags: history) { w in state.keyword = w; run(w) }
+                            FlowTags(tags: historyExpanded ? history : Array(history.prefix(Self.historyFold))) { w in state.keyword = w; run(w) }
                                 .padding(.horizontal, 16)
                         }
                         if !state.hot.isEmpty && (state.suggestions.isEmpty || state.keyword.isEmpty) {
