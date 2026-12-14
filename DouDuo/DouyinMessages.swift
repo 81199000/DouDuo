@@ -422,13 +422,13 @@ final class DYMessageCache: ObservableObject {
     }
     /// 上一次成功拉到的通知未读数（入口红点用；接口失败时沿用）
     var lastNoticeBadge: Int?
-    /// 私信会话未读合计：隐藏的会话不算，陌生人面板有实数时用实数
+    /// 首页 / 导航胶囊「信息」角标里的私信未读：只算好友会话。
+    /// 陌生人和「我没关注」的会话只在信息页的陌生人入口上提示，不进首页角标
     var conversationUnread: Int {
         func n(_ r: DYConversationRow) -> Int { Int(r.badge) ?? (r.badge.isEmpty ? 0 : 1) }
-        let rows = snapshot.conversations.filter { hiddenConversations[$0.id] == nil && $0.muted != true }
-        let chats = rows.filter { !$0.stranger }.reduce(0) { $0 + n($1) }
-        let strangers = strangerUnread ?? rows.filter(\.stranger).reduce(0) { $0 + n($1) }
-        return chats + strangers
+        return snapshot.conversations
+            .filter { hiddenConversations[$0.id] == nil && $0.muted != true && !$0.stranger && !isUnfollowed($0) }
+            .reduce(0) { $0 + n($1) }
     }
     /// 底栏「信息」总角标：刚读过的分组从总数里扣掉（总数 700 是服务端合计，同样滞后）
     func maskedBadge(_ groups: [DYNoticeCount]) -> Int {
@@ -1471,15 +1471,15 @@ struct DYMessagesScreen: View {
         }
     }
 
-    /// 导航胶囊「信息」角标：跟首页入口同一口径（免打扰、隐藏的会话不算），但用信息页手上最新的列表实时算，
+    /// 导航胶囊「信息」角标：跟首页入口同一口径（免打扰、隐藏、陌生人、我没关注的都不算），但用信息页手上最新的列表实时算，
     /// 看完消息回到列表就跟着变，不用退回视频页才刷新
     private var liveEntryBadge: Int {
         func n(_ r: DYConversationRow) -> Int { Int(r.badge) ?? (r.badge.isEmpty ? 0 : 1) }
         let notices = [DYNoticeGroup.comment, .digg, .fans, .system].reduce(0) { $0 + (counts[$1.rawValue] ?? 0) }
-        let rows = conversations.filter { cache.hiddenConversations[$0.id] == nil && $0.muted != true }
-        let chats = rows.filter { !$0.stranger }.reduce(0) { $0 + n($1) }
-        let strangers = cache.strangerUnread ?? rows.filter(\.stranger).reduce(0) { $0 + n($1) }
-        return notices + chats + strangers
+        let chats = conversations
+            .filter { cache.hiddenConversations[$0.id] == nil && $0.muted != true && !$0.stranger && !cache.isUnfollowed($0) }
+            .reduce(0) { $0 + n($1) }
+        return notices + chats
     }
 
     /// 信息页所有未读：互动 + 粉丝 + 系统 + 陌生人 + 聊天会话

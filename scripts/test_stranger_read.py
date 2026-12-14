@@ -20,6 +20,10 @@ check("readMarks.covers(r.id, lastMessageID: r.lastMessageID)" in mk, "本机看
 check(m.count("let rows = cache.applyReadMarks(fetched)") == 2, "原生 / 网页两条刷新路径都套本机已读")
 check("guard page > 0 else { throw error }" in im, "陌生人列表翻页被 409 限流时保留第一页，不整表退回网页")
 import re
+cu = m[m.index("    var conversationUnread: Int {"):m.index("    /// 底栏「信息」总角标")]
+check("!$0.stranger && !isUnfollowed($0)" in cu and "strangerUnread" not in cu, "首页信息角标不算陌生人 / 我没关注")
+lb = m[m.index("    private var liveEntryBadge: Int {"):m.index("    private var unreadTotal: Int {")]
+check("!$0.stranger && !cache.isUnfollowed($0)" in lb and "strangerUnread" not in lb, "导航胶囊信息角标同样不算陌生人")
 check(not re.search(r"\bInt\((?:f|body|setting\?|core\?)\.int\(", im), "服务端数字一律截断转 Int，-1 / 超大值不崩")
 check("Int(truncatingIfNeeded: v)" in im and "n < 0 ? 0" in im, "计数负数当 0")
 sys.exit(1 if fails else 0)
