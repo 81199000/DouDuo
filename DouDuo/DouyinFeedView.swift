@@ -3064,7 +3064,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @ViewBuilder private var liveChannelActions: some View {
         if chromeMode == .conceptRail {
             // 概念简洁：搜索 / 静音 / 设置都在导航胶囊的「更多」里，这里不再放更多
-            DYRailCapsule(slots: liveChannelSlots).themeShadow(.mediaLabel)
+            DYRailCapsule(slots: liveChannelSlots, concept: true).themeShadow(.mediaLabel)
         } else {
             liveChannelColumn
         }
@@ -5172,7 +5172,7 @@ struct DYUpstreamVideoPage: View {
         }
         .padding(.vertical, DYConceptRailLayout.verticalPadding)
         .frame(width: DYConceptMetrics.width)
-        .ddMediaGlassCapsule()
+        .ddConceptRailBackground()
         .frame(width: DYRailCapsule.columnWidth)
         .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
         .opacity(chromeHidden ? 0 : 1)

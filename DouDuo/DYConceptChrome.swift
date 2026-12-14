@@ -37,6 +37,8 @@ enum DYConceptMetrics {
     }
     /// 导航胶囊的黑色玻璃着色（调浅一点，背后画面能透出来）
     static let navTint: Double = 0.45
+    /// 设置「按钮胶囊」：关掉时右侧按钮列只留图标，不画玻璃胶囊底（导航胶囊不受影响）
+    static let railGlassKey = "douyin_concept_rail_glass_v1"
     /// 简介文字、进度条给右侧这一列让出的宽度
     static var trailingReserve: CGFloat { width + edge + 8 }
 }
@@ -674,4 +676,17 @@ struct DYConceptShareBubble: View {
             Text(label).font(.caption).foregroundStyle(fg.opacity(0.9))
         }
     }
+}
+
+
+/// 概念模式右侧按钮列的底：开 = 玻璃胶囊；关 = 只有图标（靠阴影在亮画面上压出轮廓）
+struct DYConceptRailBackground: ViewModifier {
+    @AppStorage(DYConceptMetrics.railGlassKey) private var glass = true
+    func body(content: Content) -> some View {
+        if glass { content.ddMediaGlassCapsule() } else { content.themeShadow(.mediaLabel) }
+    }
+}
+
+extension View {
+    func ddConceptRailBackground() -> some View { modifier(DYConceptRailBackground()) }
 }

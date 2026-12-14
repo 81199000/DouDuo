@@ -575,7 +575,7 @@ struct DYConceptLiveColumn: View {
         }
         .padding(.vertical, DYConceptRailLayout.verticalPadding)
         .frame(width: DYConceptMetrics.width)
-        .ddMediaGlassCapsule()
+        .ddConceptRailBackground()
         .frame(width: DYRailCapsule.columnWidth)
         .themeShadow(.mediaLabel)
     }

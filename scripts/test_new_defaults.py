@@ -23,4 +23,15 @@ check("if hidesConceptNavForLandscape {\n            EmptyView()" in dock, "横�
 rail = feed[feed.index("    private func conceptTopRail("):feed.index("    private var hidesConceptNavForLandscape: Bool {")]
 check("let navHidden = hidesConceptNavForLandscape" in rail and "DYConceptRailLayout.fitting(h - 24" in rail, "胶囊收起时按钮列按整屏高度取尺寸")
 check("navHidden ? max(12, (h - layout.height) / 2)" in rail, "胶囊收起时按钮列上下居中")
+chrome = (R / "DYConceptChrome.swift").read_text()
+settings = (R / "DYSettingsScreen.swift").read_text()
+live = (R / "DYFeedLivePage.swift").read_text()
+cap = (R / "DYRailCapsule.swift").read_text()
+check('Toggle("按钮胶囊", isOn: $conceptRailGlass)' in settings and "if chromeMode == DDChromeMode.conceptRail.rawValue {" in settings, "设置里有按钮胶囊开关（概念模式下显示）")
+check("if glass { content.ddMediaGlassCapsule() } else { content.themeShadow(.mediaLabel) }" in chrome, "关掉只留图标（带阴影）")
+col = feed[feed.index("    private func conceptColumn("):]
+col = col[:col.index(".modifier(DYHoldBoostArea")]
+check(".ddConceptRailBackground()" in col and ".ddMediaGlassCapsule()" not in col, "视频按钮列跟开关走")
+check(".ddConceptRailBackground()" in live, "直播频道按钮列跟开关走")
+check("DYRailCapsule(slots: liveChannelSlots, concept: true)" in feed and "if concept { content.ddConceptRailBackground() }" in cap, "直播列表按钮列跟开关走，其它模式不变")
 sys.exit(1 if fails else 0)
