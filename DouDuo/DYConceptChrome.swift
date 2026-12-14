@@ -467,12 +467,22 @@ final class DYRainbowCapsuleView: UIView {
             box.mask = mask
             layer.addSublayer(box)
         }
-        lineBox.opacity = Self.lineOpacity
-        glowBox.opacity = Self.glowOpacity
+        lineBox.opacity = lineOpacity
+        glowBox.opacity = glowOpacity
     }
     required init?(coder: NSCoder) { fatalError() }
-    private static let lineOpacity: Float = 0.42
-    private static let glowOpacity: Float = 0.12
+    private var lineOpacity: Float = 0.42
+    private var glowOpacity: Float = 0.12
+    private var baseWidth: CGFloat = 1.2
+
+    /// 灵动岛外圈用：更粗、更亮（导航胶囊外圈保持默认的淡反光）
+    func setStyle(width: CGFloat, line: Float, glow: Float, track trackAlpha: CGFloat) {
+        baseWidth = width; lineWidth = width
+        lineOpacity = line; glowOpacity = glow
+        lineBox.opacity = line; glowBox.opacity = glow
+        track.strokeColor = UIColor.white.withAlphaComponent(trackAlpha).cgColor
+        setNeedsLayout()
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -512,11 +522,21 @@ final class DYRainbowCapsuleView: UIView {
         spin()
     }
 
-    /// 竖胶囊：顶端正中出发，顺时针一圈
+    /// 胶囊：顶端正中出发，顺时针一圈（横着的灵动岛走横胶囊；方形即圆）
     static func capsulePath(_ r: CGRect) -> CGPath {
         let radius = min(r.width, r.height) / 2
         let p = UIBezierPath()
         p.move(to: CGPoint(x: r.midX, y: r.minY))
+        if r.width > r.height {
+            p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
+            p.addArc(withCenter: CGPoint(x: r.maxX - radius, y: r.midY), radius: radius,
+                     startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: true)
+            p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
+            p.addArc(withCenter: CGPoint(x: r.minX + radius, y: r.midY), radius: radius,
+                     startAngle: .pi / 2, endAngle: 1.5 * .pi, clockwise: true)
+            p.close()
+            return p.cgPath
+        }
         p.addArc(withCenter: CGPoint(x: r.midX, y: r.minY + radius), radius: radius,
                  startAngle: -.pi / 2, endAngle: 0, clockwise: true)
         p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
@@ -530,11 +550,11 @@ final class DYRainbowCapsuleView: UIView {
 
     /// 拖动进度时稍粗稍亮，方便看清位置；松手回到淡淡的反光
     func setSeeking(_ on: Bool) {
-        let w: CGFloat = on ? 2.5 : 1.2
+        let w: CGFloat = on ? max(2.5, baseWidth + 1) : baseWidth
         guard w != lineWidth else { return }
         lineWidth = w
-        lineBox.opacity = on ? 0.9 : Self.lineOpacity
-        glowBox.opacity = on ? 0.35 : Self.glowOpacity
+        lineBox.opacity = on ? max(0.9, lineOpacity) : lineOpacity
+        glowBox.opacity = on ? max(0.35, glowOpacity) : glowOpacity
         setNeedsLayout()
     }
 

@@ -14,6 +14,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DDAppearance.key) private var appearance = DDAppearance.dark.rawValue
     @AppStorage(DDChromeMode.key) private var chromeMode = DDChromeMode.classic.rawValue
     @AppStorage(DYConceptMetrics.railGlassKey) private var conceptRailGlass = true
+    @AppStorage(DYCameraCutout.key) private var islandRing = true
     @AppStorage(DYLetterboxFill.key) private var letterboxBlur = DYLetterboxFill.defaultOn
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
     @AppStorage(DYLaunchMute.key) private var launchMuted = false
@@ -66,6 +67,11 @@ struct DYSettingsScreen: View {
                             Toggle("按钮胶囊", isOn: $conceptRailGlass).labelsHidden().tint(Color(uiColor: .systemGreen))
                                 .accessibilityIdentifier("settings.conceptRailGlass")
                         }
+                    }
+                    DDSettingRow(icon: "circle.dashed", tint: DDSettingTint.gray, title: "灵动岛进度圈",
+                                 subtitle: "沉浸模式播放时，进度绕着灵动岛 / 前摄画一圈彩虹") {
+                        Toggle("灵动岛进度圈", isOn: $islandRing).labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.islandRing")
                     }
                 } header: { Text("界面") }
 
