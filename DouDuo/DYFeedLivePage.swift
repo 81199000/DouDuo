@@ -180,12 +180,17 @@ struct DYFeedLivePage: View {
             if (isRevoke && (from == item.id || !DDAudioFloor.may(item.id)))
                 || (!isRevoke && to != item.id && isCurrent) {
                 restoreTask?.cancel(); restoreTask = nil
-                DYFeedLiveWarm.silenceNow(warm?.controller ?? player)
-                DYLiveModel.log("DDLIVEAUDIO lift-mute room=\(live.roomID.suffix(6))")
+                let c = warm?.controller ?? player
+                DYFeedLiveWarm.silenceNow(c)
+                // 只静音不够：VLC 的静音是软件音量，只管还没送出去的音频；已经排进系统音频输出的
+                // 几百毫秒照样响完。暂停会当场停掉音频单元并清空这段缓冲，这才是手指一抬就没声。
+                c.pause()
+                DYLiveModel.log("DDLIVEAUDIO lift-mute+pause room=\(live.roomID.suffix(6))")
                 DDAudioFloor.noteRevoked(item.id, engine: "vlc-live")
             } else if phase == DDAudioFloor.Phase.cancel.rawValue, to == item.id, isCurrent, !muted {
                 // 没翻过去（回弹 / 手势取消）：声音还回来
                 DYLiveModel.log("DDLIVEAUDIO bounce-unmute room=\(live.roomID.suffix(6)) ep=\(DDAudioFloor.epoch)")
+                (warm?.controller ?? player).resume()
                 if DYFeedLiveWarm.plain { unmuteSoon(warm?.controller ?? player) }
                 else if let t = DDAudioFloor.token(item.id) { restoreVolume(warm?.controller ?? player, token: t) }
             }
