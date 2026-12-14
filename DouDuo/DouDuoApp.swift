@@ -234,9 +234,8 @@ struct DouDuoApp: App {
             .onAppear { DDAppearance.applyToWindows(appearance) }
             .onChange(of: appearance) { _, value in DDAppearance.applyToWindows(value) }
             .statusBarHidden(statusBar.hidden)
-            .onChange(of: chromeModeRaw, initial: true) { _, raw in
-                statusBar.concept = raw == DDChromeMode.conceptRail.rawValue
-            }
+            // 概念模式不再全局藏时间 / 信号：只在 Duo 外屏播放时藏，由首页按播放状态上报 immersive
+            .onAppear { statusBar.concept = false }
             #if DEBUG
             .overlay(alignment: .topLeading) { DDAppearanceStateProbe() }
             #endif
@@ -474,7 +473,7 @@ final class DDStatusBarPolicy: ObservableObject {
     static let shared = DDStatusBarPolicy()
     @Published var liveRoom = false { didSet { if liveRoom != oldValue { trace("live") } } }
     @Published var immersive = false { didSet { if immersive != oldValue { trace("immersive") } } }
-    /// 概念模式：任何界面都不显示时间 / 信号（灵动岛两侧那排）
+    /// 全局藏时间 / 信号（所有界面都藏，含全屏页）。概念模式已不用它，常关；留着给以后整屏统一藏用
     @Published var concept = false { didSet { if concept != oldValue { DDStatusBarShield.sync(); trace("concept") } } }
     var hidden: Bool { liveRoom || immersive || concept }
     /// 诊断：谁改了状态栏策略，0.6 秒后窗口里状态栏实际藏没藏（DDSTATUSBAR policy …）
