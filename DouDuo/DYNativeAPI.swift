@@ -294,9 +294,11 @@ enum DYNativePublishOutcome {
 extension DYNative {
     @MainActor
     static func publishComment(_ awemeID: String, text: String, replyID: String?, replyToReplyID: String?,
-                               ticketWeb: WKWebView?, op: String) async -> DYNativePublishOutcome {
-        var form: [(String, String)] = [("aweme_id", awemeID), ("text", text), ("text_extra", "[]"),
-                                        ("comment_send_celltime", "0"), ("comment_video_celltime", "0")]
+                               meta: DYCommentMeta, ticketWeb: WKWebView?, op: String) async -> DYNativePublishOutcome {
+        // 字段与顺序照官方网页客户端
+        var form: [(String, String)] = [("aweme_id", awemeID), ("comment_send_celltime", String(meta.sendCellMS)),
+                                        ("comment_video_celltime", String(meta.videoCellMS)), ("one_level_comment_rank", "-1"),
+                                        ("paste_edit_method", "non_paste"), ("text", text), ("text_extra", "[]")]
         if let replyID, !replyID.isEmpty, replyID != "0" {
             form.append(("reply_id", replyID))
             form.append(("reply_to_reply_id", (replyToReplyID?.isEmpty == false ? replyToReplyID! : "0")))

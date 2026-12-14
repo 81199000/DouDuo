@@ -28,6 +28,7 @@ final class DYPlaybackTelemetry {
         let local = (it?.asset as? AVURLAsset)?.url.isFileURL ?? false
         let t0 = Date(); startAt = t0
         let base = p.currentTime().seconds
+        DYCommentTiming.videoBegan(id)
         DYLiveModel.log("DDSWIPEIN \(id) dur=\(Int(duration)) ready=\(ready) buf=\(String(format: "%.1f", buf))s local=\(local)")
         // .initial：begin 时播放器可能已经在 playing（上一帧就 rate=1 了），只听 .new 会漏掉这次起播
         // 起播慢诊断：0.6 / 1.5 / 2.5 秒还没动，记下播放器在等什么、边下边播那边是什么状态

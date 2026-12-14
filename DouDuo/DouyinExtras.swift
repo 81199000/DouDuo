@@ -324,10 +324,15 @@ extension DouyinBridge {
     /// 回复楼中楼：replyID = 一级评论 cid，replyToReplyID = 被回复的那条楼中楼 cid（网页 publishCommentItem 同款）
     /// image：已经传到 ImageX 的评论图片（`uploadCommentImage` 的结果）。带图时正文可以为空；一次一张（网页同款）
     func publishComment(_ awemeID: String, text: String, replyID: String? = nil, replyToReplyID: String? = nil,
-                        image: DYImageXUploadResult? = nil) async throws -> DYComment {
+                        image: DYImageXUploadResult? = nil, meta: DYCommentMeta? = nil) async throws -> DYComment {
+        // enterFrom 留空 = 网页路径按签名页当前地址自己判断；原生路径 referer 是视频页，固定 video_detail
+        let meta = meta ?? DYCommentTiming.meta(awemeID, enterFrom: "")
         let args: [String: Any] = ["id": awemeID, "text": text, "reply": replyID ?? "0", "replyTo": replyToReplyID ?? "0",
                                    "imgUri": image?.uri ?? "", "imgW": String(image?.width ?? 0),
-                                   "imgH": String(image?.height ?? 0), "imgFmt": image?.format ?? ""]
+                                   "imgH": String(image?.height ?? 0), "imgFmt": image?.format ?? "",
+                                   "sendCell": String(meta.sendCellMS), "videoCell": String(meta.videoCellMS),
+                                   "enterFrom": meta.enterFrom]
+        DYLiveModel.log("DDSEND comment meta send=\(meta.sendCellMS) video=\(meta.videoCellMS) from=\(meta.enterFrom)")
         let operationID = UUID().uuidString
         DYLiveModel.log("DDSEND comment op=\(operationID) phase=prepare")
         // 原生直发（纯文字/回复）：自己签 a_bogus + 登录票据，不等签名页 SDK。
@@ -339,7 +344,7 @@ extension DouyinBridge {
             let identity = try? await selfProfile()
             let t0 = Date().timeIntervalSince1970
             switch await DYNative.publishComment(awemeID, text: text, replyID: replyID, replyToReplyID: replyToReplyID,
-                                                 ticketWeb: web, op: operationID) {
+                                                 meta: meta, ticketWeb: web, op: operationID) {
             case .sent(let c):
                 DYLiveModel.log("DDSEND comment op=\(operationID) phase=acknowledged via=native")
                 return c
@@ -371,7 +376,7 @@ extension DouyinBridge {
                 case .passed:
                     if DYNativeTicket.hasTicket { await DYCookieJar.shared.pullFromWebKit(tag: "comment") }
                     switch await DYNative.publishComment(awemeID, text: text, replyID: replyID, replyToReplyID: replyToReplyID,
-                                                         ticketWeb: web, op: operationID) {
+                                                         meta: meta, ticketWeb: web, op: operationID) {
                     case .sent(let c):
                         DYLiveModel.log("DDSEND comment op=\(operationID) phase=acknowledged via=native-after-verify")
                         return c
@@ -606,14 +611,20 @@ extension DouyinBridge {
     const fp = ck('s_v_web_id') || ck('verifyFp');
     const ident = { msToken: ck('msToken'), webid: ck('webid'), verifyFp: fp, fp: fp };
     const haveIdent = Object.keys(ident).filter(k => ident[k]).join(',');
-    const P = q(Object.assign({ app_name: 'aweme', enter_from: 'video_detail', previous_page: 'video_detail' }, ident));
-    const body = new URLSearchParams({ aweme_id: id, text: text, text_extra: '[]', comment_send_celltime: '0', comment_video_celltime: '0' });
+    // 来源页跟 referer 一致：推荐页 recommend，其余（视频页等）video_detail
+    const loc = typeof location !== 'undefined' ? location : null;
+    const autoFrom = (loc && loc.pathname === '/' && /recommend=1/.test(loc.search)) ? 'recommend' : 'video_detail';
+    const from = (typeof enterFrom !== 'undefined' && typeof enterFrom === 'string' && enterFrom) ? enterFrom : autoFrom;
+    const P = q(Object.assign({ app_name: 'aweme', enter_from: from, previous_page: from }, ident));
+    // 字段与顺序照官方网页客户端：两个耗时报真实毫秒，粘贴标记与排序标记每条都带
+    const body = new URLSearchParams({ aweme_id: id, comment_send_celltime: String((typeof sendCell !== 'undefined' && sendCell) || '0'),
+                                       comment_video_celltime: String((typeof videoCell !== 'undefined' && videoCell) || '0'),
+                                       one_level_comment_rank: '-1', paste_edit_method: 'non_paste', text: text, text_extra: '[]' });
     if (reply && reply !== '0') { body.set('reply_id', reply); body.set('reply_to_reply_id', (replyTo && replyTo !== '0') ? replyTo : '0'); }
     // 带图：网页评论框传完图后往 body 里多放这几个字段；不带图时请求形状不变
     const hasImage = typeof imgUri === 'string' && imgUri !== '';
     if (hasImage) {
       body.set('image_uri_list', imgUri); body.set('image_widths', imgW); body.set('image_heights', imgH); body.set('image_formats', imgFmt);
-      body.set('paste_edit_method', 'non_paste'); body.set('one_level_comment_rank', '-1');
     }
     // 等安全 SDK 挂钩完成再发；x-secsdk-csrf-token: DOWNGRADE 是网页版写接口的 CSRF 降档标记
     const sdk = typeof sdkReady === 'function' ? await sdkReady(6000) : false;

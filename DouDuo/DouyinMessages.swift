@@ -2745,6 +2745,7 @@ struct DYNoticeListScreen: View {
                 TextField("回复评论…", text: $replyDraft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($replyFocused)
+                    .onChange(of: replyFocused) { _, on in if on { DYCommentTiming.composeBegan() } }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(Capsule().fill(Color.primary.opacity(0.1)))
                     .accessibilityIdentifier("douyin.notice.reply.input")
