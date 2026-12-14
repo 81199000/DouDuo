@@ -2959,10 +2959,17 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .modifier(DYRailInputLock())
     }
 
+    /// 直板机横屏看视频：黑色导航胶囊挡画面，收起（折叠屏外屏横放仍要它切频道，不收）
+    private var hidesConceptNavForLandscape: Bool {
+        !DYDuoMetrics.isDuoHardware && vSize == .compact && tab != .live
+    }
+
     /// 概念简洁：右下角黑色导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），视频进度画在它外圈
     @ViewBuilder
     private var conceptNavDock: some View {
-        if #available(iOS 27.1, *) {
+        if hidesConceptNavForLandscape {
+            EmptyView()
+        } else if #available(iOS 27.1, *) {
             DYConceptNavCapsule(channel: tab, mineSelected: false, messagesSelected: false,
                                 unread: noticeUnread, immersive: DYImmersiveState.shared.on && tab != .live,
                                 onChannel: { tapChannel($0, switchTab: selectTab) },
@@ -3440,6 +3447,38 @@ enum DDChromeMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// 2.4.0 起的新默认：界面「概念」+ 黑边「封面模糊」。新装和从旧版升级上来的都只切一次，
+/// 之后在设置里改回别的就不再动；切过的在首页提示一句可以在设置里换。
+enum DDNewDefaults {
+    static let appliedKey = "douduo_defaults_2_4_0_applied"
+    static let noticeKey = "douduo_defaults_2_4_0_notice"
+    static let notice = "已换成「概念」界面和封面模糊黑边 · 可在设置 → 界面里切换"
+
+    static func apply(_ d: UserDefaults = .standard) {
+        guard !d.bool(forKey: appliedKey) else { return }
+        d.set(true, forKey: appliedKey)
+        var changed = false
+        // 概念模式要 iOS 27.1（液态玻璃）；更低的系统设置里本来就选不到，保持原样
+        if DDChromeMode.availableCases.contains(.conceptRail), d.string(forKey: DDChromeMode.key) != DDChromeMode.conceptRail.rawValue {
+            d.set(DDChromeMode.conceptRail.rawValue, forKey: DDChromeMode.key)
+            changed = true
+        }
+        if d.object(forKey: DYLetterboxFill.key) as? Bool != true {
+            d.set(true, forKey: DYLetterboxFill.key)
+            changed = true
+        }
+        if changed { d.set(true, forKey: noticeKey) }
+    }
+
+    /// 首页出来后提示一次（晚一点，免得跟「已静音播放」挤在一起）
+    @MainActor static func announce(_ feed: DYFeedModel) {
+        let d = UserDefaults.standard
+        guard d.bool(forKey: noticeKey) else { return }
+        d.removeObject(forKey: noticeKey)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { feed.showToast(notice) }
+    }
+}
+
 /// 当前安装的版本号与构建号，读自 Info.plist。
 enum DDAppVersion {
     static var display: String {
@@ -3635,7 +3674,7 @@ struct DouyinFeedScreen: View {
         .background(alignment: .topLeading) {
             DYDMMonitorHost()
         }
-        .task { DYLaunchMute.announce(shared.feed) }
+        .task { DYLaunchMute.announce(shared.feed); DDNewDefaults.announce(shared.feed) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             DYLaunchMute.announce(shared.feed)
         }

@@ -165,6 +165,7 @@ struct DouDuoApp: App {
 
     init() {
         DDChromeMode.migrateRetiredModes()
+        DDNewDefaults.apply()
         DispatchQueue.main.async { DYDebugSeed.applyIfPresent() }
         // 关于页「去关注」：在抖多自己的作者页里打开，不跳抖音官方 App
         ODDouyinAccount.openInApp = { DYClipboardLinkWatcher.shared.openUser(sec: $0) }

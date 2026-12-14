@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""新版默认：概念界面 + 封面模糊只切一次并提示可在设置里换；直板机横屏收起概念导航胶囊。"""
+import pathlib, sys
+R = pathlib.Path(__file__).resolve().parent.parent / "DouDuo"
+feed = (R / "DouyinFeedView.swift").read_text()
+app = (R / "DouDuoApp.swift").read_text()
+fails = []
+def check(ok, msg):
+    print(("PASS " if ok else "FAIL ") + msg)
+    if not ok: fails.append(msg)
+
+nd = feed[feed.index("enum DDNewDefaults {"):]
+nd = nd[:nd.index("\n}\n") + 3]
+check("guard !d.bool(forKey: appliedKey) else { return }" in nd and "d.set(true, forKey: appliedKey)" in nd, "只切一次，之后用户改回去不再动")
+check("DDChromeMode.availableCases.contains(.conceptRail)" in nd and "DDChromeMode.conceptRail.rawValue, forKey: DDChromeMode.key" in nd, "默认切到概念（系统不支持时不切）")
+check("d.set(true, forKey: DYLetterboxFill.key)" in nd, "黑边默认封面模糊")
+check("设置 → 界面里切换" in nd, "提示里说明可以在设置里换")
+check(app.index("DDNewDefaults.apply()") > app.index("DDChromeMode.migrateRetiredModes()"), "启动时在读取模式前套新默认")
+check("DDNewDefaults.announce(shared.feed)" in feed, "首页出来后提示一次")
+dock = feed[feed.index("    private var hidesConceptNavForLandscape: Bool {"):feed.index("    /// 概念简洁：信息 / 我的页右下角也是这根导航胶囊")]
+check("!DYDuoMetrics.isDuoHardware && vSize == .compact" in dock, "直板机横屏判断（折叠屏外屏横放不算）")
+check("if hidesConceptNavForLandscape {\n            EmptyView()" in dock, "横屏时不画黑色导航胶囊")
+sys.exit(1 if fails else 0)
