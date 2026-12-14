@@ -1051,8 +1051,15 @@ final class DYNativeIM {
         var out: [DYIMStranger] = []
         var cursor: UInt64 = 0
         var total = 0
-        for _ in 0..<maxPages {
-            let body = try await call(.strangerList, DYPB.field(1, cursor) + DYPB.field(2, 50) + DYPB.field(3, 1))
+        for page in 0..<maxPages {
+            let body: DYPB.Fields
+            do { body = try await call(.strangerList, DYPB.field(1, cursor) + DYPB.field(2, 50) + DYPB.field(3, 1)) }
+            catch {
+                // 翻页紧跟着第一页常被回 409 限流：已经拿到的先用，不整张表退回网页
+                guard page > 0 else { throw error }
+                DYLiveModel.log("DDNATIVEIM stranger page=\(page) fail \(error) keep=\(out.count)")
+                break
+            }
             total = Int(body.int(3) ?? UInt64(total))
             for v in body[4] ?? [] {
                 guard let f = v.data.flatMap(DYPB.decode), let id = f.string(4), !id.isEmpty else { continue }

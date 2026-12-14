@@ -50,10 +50,8 @@ struct DYFeedLivePage: View {
     @State private var restoreTask: Task<Void, Never>?
     @State private var stallTask: Task<Void, Never>?
     @State private var stallRetries = 0
-    /// 环境光跟视频共用设置（关 / 亮 / 中 / 暗 / 很暗）
-    @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
-    @AppStorage(DYLetterboxFill.key) private var letterboxRaw = DYLetterboxFill.defaultRaw
-    private var letterbox: DYLetterboxFill { DYLetterboxFill.from(letterboxRaw) }
+    /// 黑边填充跟视频共用设置
+    @AppStorage(DYLetterboxFill.key) private var letterboxBlur = DYLetterboxFill.defaultOn
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dyRootRailTab) private var rootRailTab
@@ -79,20 +77,11 @@ struct DYFeedLivePage: View {
     var body: some View {
         ZStack {
             Color.black
-            // 环境光：画面没铺满（横屏直播 / 竖屏直播在折叠屏外屏）时四周跟着画面颜色变，同视频页
-            if let style = letterbox.coverStyle {
-                // 直播封面一次性取色 / 模糊，不截画面；横屏直播放竖屏按 16:9 算
-                DYCoverBackdrop(url: live.cover.flatMap(URL.init(string:)), style: style,
-                                videoAspect: live.portrait ? 9.0 / 16.0 : 16.0 / 9.0, fillWidth: fillWidth)
+            // 黑边填充：画面没铺满（横屏直播 / 竖屏直播在折叠屏外屏）时用直播封面模糊铺底，只处理一次、不截画面
+            if letterboxBlur {
+                DYCoverBackdrop(url: live.cover.flatMap(URL.init(string:)))
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("douyin.feed.live.letterbox.cover")
-            }
-            if isCurrent, ambientLevel > 0, letterbox.followsVideo {
-                DYLiveAmbientBackdrop(controller: warm?.controller ?? player, active: isCurrent,
-                                      dim: DYVideoAmbient.dim, fillWidth: fillWidth)
-                    .id(warm?.roomID ?? "cold")
-                    .allowsHitTesting(false)
-                    .accessibilityIdentifier("douyin.feed.live.ambient")
             }
             if isCurrent {
                 // 预热过（上一条时已在后台连上）就用那一路，划到就有画面；否则现连

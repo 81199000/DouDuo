@@ -109,7 +109,28 @@ final class DYMessageCache: ObservableObject {
             changed = true
         }
         if changed { save() }
+        // 陌生人列表（含「我没关注」的单聊）也清掉这一行，陌生人总未读跟着重算
+        clearStrangerBadge(rowID)
         return snapshot.conversations
+    }
+
+    /// 陌生人列表里看过的会话：清角标并重算总未读
+    func clearStrangerBadge(_ rowID: String) {
+        if let i = strangerRows.firstIndex(where: { $0.id == rowID }), !strangerRows[i].badge.isEmpty {
+            strangerRows[i].badge = ""
+            strangerUnread = strangerRows.reduce(0) { $0 + (Int($1.badge) ?? ($1.badge.isEmpty ? 0 : 1)) }
+        }
+        if let i = unfollowedRows.firstIndex(where: { $0.id == rowID }), !unfollowedRows[i].badge.isEmpty {
+            unfollowedRows[i].badge = ""
+        }
+    }
+
+    /// 服务端未读可能还没回写（或这次退回了网页列表）：本机看过、且没有更新消息的行不再显示未读
+    func applyReadMarks(_ rows: [DYConversationRow]) -> [DYConversationRow] {
+        rows.map { r in
+            guard !r.badge.isEmpty, readMarks.covers(r.id, lastMessageID: r.lastMessageID) else { return r }
+            var r = r; r.badge = ""; return r
+        }
     }
 
     func isUnfollowed(_ row: DYConversationRow) -> Bool {
@@ -2070,7 +2091,14 @@ struct DYMessagesScreen: View {
                             DYStrangerListScreen(isActive: active, embedded: true, topInset: messageTopInset,
                                 onOpen: { row in
                                     navigation.openChat(row.id, from: .stranger)
-                                    if DYNativeChat.enabled, row.id.hasPrefix("conversation:") { Task { await nativeChat.open(row.id) } }
+                                    if DYNativeChat.enabled, row.id.hasPrefix("conversation:") {
+                                        Task {
+                                            await nativeChat.open(row.id)
+                                            markChatRead(row.id, fallbackLast: row.lastMessageID)
+                                        }
+                                    } else {
+                                        cache.markConversationReadLocally(row.id, lastMessageID: row.lastMessageID)
+                                    }
                                 },
                                 onOpeningChanged: { openingChat = $0 ? "stranger" : nil })
                         } else {
@@ -3790,7 +3818,8 @@ struct DYStrangerListScreen: View {
     }
 
     private func refresh() async {
-        if DYNativeSwitch.stranger.on, let rows = await DYNativeStrangers.rows() {
+        if DYNativeSwitch.stranger.on, let fetched = await DYNativeStrangers.rows() {
+            let rows = cache.applyReadMarks(fetched)
             cache.strangerRows = rows
             cache.strangerUnread = rows.reduce(0) { $0 + (Int($1.badge) ?? 0) }
             Task { await cache.resolveFollow(rows.compactMap(\.sec)) }
@@ -3799,10 +3828,11 @@ struct DYStrangerListScreen: View {
             return
         }
         guard let web = cache.chatModel.web else { status = "私信页面还没加载好"; return }
-        guard let rows = await DYChatOpener.strangerRows(web) else {
+        guard let fetched = await DYChatOpener.strangerRows(web) else {
             DYLiveModel.log("DDSTRANGER rows=nil (box not ready)")
             status = "私信页面还没加载好，请稍后重试"; return
         }
+        let rows = cache.applyReadMarks(fetched)
         cache.strangerRows = rows
         cache.strangerUnread = rows.reduce(0) { $0 + (Int($1.badge) ?? ($1.badge.isEmpty ? 0 : 1)) }
         Task { await cache.resolveFollow(rows.compactMap(\.sec)) }
@@ -3830,6 +3860,7 @@ struct DYStrangerListScreen: View {
         switch await DYChatOpener.open(row, web: web) {
         case .opened:
             cache.selectedChat = row
+            cache.markConversationReadLocally(row.id, lastMessageID: row.lastMessageID)
             if let onOpen { onOpen(row) } else { dismiss() }
         case .notReady: status = "私信页面还没加载好，请稍后重试"
         case .notFound:

@@ -1709,7 +1709,7 @@ final class DYPreloader {
         }
         if let c = a.cover.flatMap(URL.init(string:)) {
             // 封面类黑边填充：预热时顺手把封面色 / 模糊图算好缓存，页面出现时同步取到
-            let art = DYLetterboxFill.current.coverStyle != nil
+            let art = DYLetterboxFill.on
             Task { if art { _ = await DYCoverArt.load(c) } else { _ = await ImageCache.shared.load(c) } }
         }
     }

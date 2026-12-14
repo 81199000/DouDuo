@@ -25,16 +25,11 @@ enum DYNativeSwitch: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 没手动设置过时的默认值：已经在用的两项跟原生总开关走，新加的项默认关
-    var defaultOn: Bool {
-        switch self {
-        case .chatUI: DYNative.enabled
-        case .forward: DYNativeSwitch.chatUI.on
-        default: false
-        }
-    }
+    /// 全部验证过，默认全开；设置页不再露出开关页
+    var defaultOn: Bool { true }
 
-    var on: Bool { (UserDefaults.standard.object(forKey: key) as? Bool) ?? defaultOn }
+    /// 一律按开处理：旧版本在开关页手动关过的也不再生效（存值留着不读）
+    var on: Bool { true }
 
     var title: String {
         switch self {

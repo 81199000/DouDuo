@@ -26,7 +26,7 @@ check(".background(DYTouchSniffer" in stage and "cancelsTouchesInView = false" i
       "碰评论区重新计时且不拦截评论区手势")
 check("DYTouchpadPane(onTap: {" in stage and "padShown = false" in stage[stage.index("DYTouchpadPane(onTap: {"):stage.index("DYTouchpadPane(onTap: {")+320],
       "单击触控板回评论")
-check(stage.index("DYTouchpadPane(onTap:") < stage.index(".dyDeskLight(layout.resident"), "倒影在触控板上方投（黑底上看得见）")
+check(".dyDeskLight" not in stage, "桌面投光随环境光一起去掉（逐帧取图太耗电）")
 check("Color.black" in pad and "DYCornerBrackets()" in pad, "黑底 + 四角取景框")
 # 1B 手势
 check("if dy < -60 || p < -180 { page(1) } else if dy > 60 || p > 180 { page(-1) }" in pad, "上下滑翻页")

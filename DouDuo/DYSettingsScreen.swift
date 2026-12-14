@@ -13,7 +13,7 @@ struct DYSettingsScreen: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage(DDAppearance.key) private var appearance = DDAppearance.dark.rawValue
     @AppStorage(DDChromeMode.key) private var chromeMode = DDChromeMode.classic.rawValue
-    @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
+    @AppStorage(DYLetterboxFill.key) private var letterboxBlur = DYLetterboxFill.defaultOn
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
     @AppStorage(DYLaunchMute.key) private var launchMuted = false
     @AppStorage(DYHashtagFilter.storageKey) private var blockedHashtags = ""
@@ -21,8 +21,8 @@ struct DYSettingsScreen: View {
     @AppStorage(DYFeedExtras.adKey) private var feedAds = true
     @AppStorage(DYFeedExtras.productKey) private var feedProduct = true
     @AppStorage("douyin_danmaku_v1") private var danmakuEnabled = true
-    @AppStorage(DYVideoAmbient.styleKey) private var ambientStyle = 0
-    @AppStorage(DYLetterboxFill.key) private var letterboxRaw = DYLetterboxFill.defaultRaw
+    @State private var danmakuExpanded = false
+    @State private var twoFingerExpanded = false
     @AppStorage(DYDanmakuPolicy.densityKey) private var density = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.fontSizeKey) private var danmakuFontSize = DYDanmakuStyle.defaultFontSize
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = DYDanmakuStyle.defaultOpacity
@@ -34,22 +34,8 @@ struct DYSettingsScreen: View {
     @State private var cacheBytes: Int64?
     @State private var feedback = FCFeedbackStore.shared
     @ObservedObject private var notices = ODNoticeStore.shared
-    /// 诊断日志：生成后就地变成分享入口，不用再找文件。
-    @State private var diagnosticsURL: URL?
-    @State private var diagnosticsBusy = false
 
     private var accent: Color { theme.accent.color(for: scheme) }
-    private var ambientOn: Binding<Bool> {
-        Binding(get: { ambientLevel > 0 }, set: { ambientLevel = $0 ? DYVideoAmbient.onLevel : 0 })
-    }
-    /// 黑边填充：选了跟随画面的两种就把旧环境光开关一起打开，其余关掉，两边保持一致
-    private var letterboxFill: Binding<Int> {
-        Binding(get: { letterboxRaw }, set: {
-            letterboxRaw = $0
-            ambientLevel = DYLetterboxFill.from($0).followsVideo ? DYVideoAmbient.onLevel : 0
-        })
-    }
-
     var body: some View {
         NavigationStack {
             List {
@@ -96,52 +82,46 @@ struct DYSettingsScreen: View {
 
                 Section {
                     DDSettingRow(icon: "sun.max.fill", tint: DDSettingTint.orange, title: "黑边填充",
-                                 subtitle: DYLetterboxFill.from(letterboxRaw).note) {
-                        Picker("黑边填充", selection: letterboxFill) {
-                            ForEach(DYLetterboxFill.allCases) { Text($0.title).tag($0.rawValue) }
-                        }
-                        .labelsHidden()
-                        .accessibilityIdentifier("settings.letterbox")
-                    }
-                    if DYLetterboxFill.from(letterboxRaw) == .realtime {
-                    DDSettingRow(icon: "square.on.square.dashed", tint: DDSettingTint.orange, title: "黑边样式", subtitle: "倒影更暗淡，也更省电") {
-                        Picker("黑边样式", selection: $ambientStyle) {
-                            Text("延展").tag(0)
-                            Text("倒影").tag(1)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 120)
-                        .disabled(ambientLevel == 0)
-                        .accessibilityIdentifier("settings.ambient.style")
-                    }
+                                 subtitle: "没铺满时用封面模糊铺底；关掉为纯黑") {
+                        Toggle("黑边填充", isOn: $letterboxBlur).labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.letterbox")
                     }
                     DDSettingRow(icon: "speaker.slash.fill", tint: DDSettingTint.orange, title: "打开时默认静音", subtitle: "不打断正在放的音乐") {
                         Toggle("打开时默认静音", isOn: $launchMuted).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.launch.muted")
                     }
                     DDSettingRow(icon: "text.bubble.fill", tint: DDSettingTint.orange, title: "弹幕") {
-                        Toggle("显示弹幕", isOn: $danmakuEnabled).labelsHidden().tint(Color(uiColor: .systemGreen))
-                            .accessibilityIdentifier("douyin.danmaku.enabled")
-                    }
-                    DDSettingRow(icon: "line.3.horizontal.decrease", tint: DDSettingTint.orange, title: "弹幕密度") {
-                        Picker("弹幕密度", selection: $density) {
-                            ForEach(DYDanmakuPolicy.Density.allCases) { Text($0.title).tag($0.rawValue) }
+                        HStack(spacing: 10) {
+                            if danmakuEnabled {
+                                DDFoldChevron(expanded: $danmakuExpanded, id: "settings.danmaku.expand")
+                            }
+                            Toggle("显示弹幕", isOn: $danmakuEnabled).labelsHidden().tint(Color(uiColor: .systemGreen))
+                                .accessibilityIdentifier("douyin.danmaku.enabled")
                         }
-                        .labelsHidden()
-                        .disabled(!danmakuEnabled)
-                        .accessibilityIdentifier("douyin.danmaku.density")
                     }
-                    DDSettingRow(icon: "textformat.size", tint: DDSettingTint.orange, title: "弹幕字体大小", subtitle: "\(Int(danmakuFontSize.rounded())) pt") {
-                        Slider(value: $danmakuFontSize, in: DYDanmakuStyle.fontSizeRange, step: 1)
-                            .frame(width: 150)
-                            .disabled(!danmakuEnabled)
-                            .accessibilityIdentifier("douyin.danmaku.fontSize")
-                    }
-                    DDSettingRow(icon: "circle.lefthalf.filled", tint: DDSettingTint.orange, title: "弹幕透明度", subtitle: "\(Int((danmakuOpacity * 100).rounded()))%") {
-                        Slider(value: $danmakuOpacity, in: DYDanmakuStyle.opacityRange, step: 0.05)
-                            .frame(width: 150)
-                            .disabled(!danmakuEnabled)
-                            .accessibilityIdentifier("douyin.danmaku.opacity")
+                    .contentShape(Rectangle())
+                    .onTapGesture { if danmakuEnabled { withAnimation(.snappy(duration: 0.2)) { danmakuExpanded.toggle() } } }
+                    if danmakuEnabled, danmakuExpanded {
+                        DDSettingRow(icon: "line.3.horizontal.decrease", tint: DDSettingTint.orange, title: "弹幕密度") {
+                            Picker("弹幕密度", selection: $density) {
+                                ForEach(DYDanmakuPolicy.Density.allCases) { Text($0.title).tag($0.rawValue) }
+                            }
+                            .labelsHidden()
+                            .accessibilityIdentifier("douyin.danmaku.density")
+                        }
+                        .padding(.leading, 16)
+                        DDSettingRow(icon: "textformat.size", tint: DDSettingTint.orange, title: "弹幕字体大小", subtitle: "\(Int(danmakuFontSize.rounded())) pt") {
+                            Slider(value: $danmakuFontSize, in: DYDanmakuStyle.fontSizeRange, step: 1)
+                                .frame(width: 150)
+                                .accessibilityIdentifier("douyin.danmaku.fontSize")
+                        }
+                        .padding(.leading, 16)
+                        DDSettingRow(icon: "circle.lefthalf.filled", tint: DDSettingTint.orange, title: "弹幕透明度", subtitle: "\(Int((danmakuOpacity * 100).rounded()))%") {
+                            Slider(value: $danmakuOpacity, in: DYDanmakuStyle.opacityRange, step: 0.05)
+                                .frame(width: 150)
+                                .accessibilityIdentifier("douyin.danmaku.opacity")
+                        }
+                        .padding(.leading, 16)
                     }
                     DDSettingRow(icon: "pip.enter", tint: DDSettingTint.orange, title: "离开应用时自动画中画") {
                         Toggle("离开应用时自动画中画", isOn: $autoPiP).labelsHidden().tint(Color(uiColor: .systemGreen))
@@ -152,24 +132,21 @@ struct DYSettingsScreen: View {
                 }
 
                 Section {
-                    DYTwoFingerSettingRow(dir: .up, symbol: "arrow.up", title: "双指上滑")
-                    DYTwoFingerSettingRow(dir: .down, symbol: "arrow.down", title: "双指下滑")
-                    DYTwoFingerSettingRow(dir: .left, symbol: "arrow.left", title: "双指左滑")
-                    DYTwoFingerSettingRow(dir: .right, symbol: "arrow.right", title: "双指右滑")
-                } header: { Text("双指手势") } footer: {
+                    DDSettingRow(icon: "hand.draw.fill", tint: DDSettingTint.orange, title: "双指手势",
+                                 subtitle: twoFingerExpanded ? nil : "上下左右四个方向可分别设置") {
+                        DDFoldChevron(expanded: $twoFingerExpanded, id: "settings.twoFinger.expand")
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.snappy(duration: 0.2)) { twoFingerExpanded.toggle() } }
+                    if twoFingerExpanded {
+                        DYTwoFingerSettingRow(dir: .up, symbol: "arrow.up", title: "双指上滑").padding(.leading, 16)
+                        DYTwoFingerSettingRow(dir: .down, symbol: "arrow.down", title: "双指下滑").padding(.leading, 16)
+                        DYTwoFingerSettingRow(dir: .left, symbol: "arrow.left", title: "双指左滑").padding(.leading, 16)
+                        DYTwoFingerSettingRow(dir: .right, symbol: "arrow.right", title: "双指右滑").padding(.leading, 16)
+                    }
+                } header: { Text("手势") } footer: {
                     Text("在首页用两根手指滑动时触发。默认：上滑作者主页，下滑进出沉浸，左右滑切换分类。")
                 }
-
-                Section {
-                    NavigationLink {
-                        DYNativeSwitchScreen()
-                    } label: {
-                        DDSettingRow(icon: "bolt.horizontal.fill", tint: DDSettingTint.green, title: "原生开关", subtitle: "逐项把网页功能换成原生接口") {
-                            EmptyView()
-                        }
-                    }
-                    .accessibilityIdentifier("settings.native")
-                } header: { Text("调试") }
 
                 Section {
                     NavigationLink {
@@ -240,37 +217,6 @@ struct DYSettingsScreen: View {
                     }
                     .accessibilityIdentifier("settings.storage")
                 } header: { Text("存储") }
-
-                Section {
-                    if let diagnosticsURL {
-                        ShareLink(item: diagnosticsURL,
-                                  preview: SharePreview("DouDuo 诊断日志", image: Image(systemName: "doc.text.magnifyingglass"))) {
-                            DDSettingRow(icon: "doc.text.magnifyingglass", tint: DDSettingTint.blue,
-                                         title: "发送诊断日志", subtitle: "已生成，点这里发给开发者") { EmptyView() }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.diagnostics.share")
-                    } else {
-                        Button {
-                            guard !diagnosticsBusy else { return }
-                            diagnosticsBusy = true
-                            Task {
-                                diagnosticsURL = await DYDiagnosticsExport.makeFile()
-                                diagnosticsBusy = false
-                            }
-                        } label: {
-                            DDSettingRow(icon: "doc.text.magnifyingglass", tint: DDSettingTint.blue,
-                                         title: "导出诊断日志",
-                                         subtitle: diagnosticsBusy ? "正在生成…" : "生成日志文件，可直接发微信 / 邮件") {
-                                if diagnosticsBusy { ProgressView().controlSize(.small) } else { EmptyView() }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("settings.diagnostics.export")
-                    }
-                } header: { Text("诊断") } footer: {
-                    Text("只包含运行记录、机型与系统版本，不含登录凭据；最多最近 \(DYDiagnosticsExport.maxLines) 行。遇到卡顿/加载失败时，复现一次再导出最有帮助。")
-                }
 
                 Section {
                     NavigationLink { FCFeedbackScreen() } label: {
@@ -368,6 +314,25 @@ struct DDSettingRow<Trailing: View>: View {
             trailing()
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// 折叠行右侧的展开箭头：收起朝右，展开朝下
+struct DDFoldChevron: View {
+    @Binding var expanded: Bool
+    let id: String
+    var body: some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { expanded.toggle() } } label: {
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(expanded ? "收起" : "展开")
+        .accessibilityIdentifier(id)
     }
 }
 
