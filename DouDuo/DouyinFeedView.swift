@@ -2943,14 +2943,18 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         let actions: AnyView? = entry.map(\.actions) ?? (liveColumn ? AnyView(liveChannelActions) : nil)
         return GeometryReader { screen in
             let h = screen.size.height
-            let layout = DYConceptRailLayout.forScreen(height: h, avatar: false)
+            // 直板机横屏收起了导航胶囊：不用再给它让位，按整屏高度取尺寸、上下居中
+            let navHidden = hidesConceptNavForLandscape
+            let layout = navHidden ? DYConceptRailLayout.fitting(h - 24, avatar: false)
+                                   : DYConceptRailLayout.forScreen(height: h, avatar: false)
             DDBoostFade {
                 if let actions { actions.id(entry.map { "\($0.tab)-\($0.id)" } ?? "live-channel") }
             }
             .environment(\.dyConceptRailLayout, layout)
             // 列宽 54、胶囊宽 44 居中：右边距扣掉多出的一半，按钮和下面那根对齐
             .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
-            .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: layout.height))
+            .padding(.bottom, navHidden ? max(12, (h - layout.height) / 2)
+                                        : DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: layout.height))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .animation(.easeOut(duration: 0.2), value: layout)
         }
