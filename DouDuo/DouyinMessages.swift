@@ -834,6 +834,10 @@ struct DYMessagesScreen: View {
                                     .ignoresSafeArea(.all, edges: [.top, .bottom])
                             } else if !navigation.hasDetail {
                                 theme.messages.sidebarTint.ignoresSafeArea()
+                            } else {
+                                // 进了分类 / 聊天也要自己铺满底色：右侧栏那一列原来没人画，靠系统给全屏页垫的底，
+                                // 切后台再回来那层底会丢，露出下面的视频
+                                (navigation.isChat ? Color.ddMessageChatBackground : Color.ddBackground).ignoresSafeArea()
                             }
                         }
                     }
@@ -1116,9 +1120,14 @@ struct DYMessagesScreen: View {
                     let outer = column > 0 ? max(0, (column - Self.railWidth) / 2 + theme.media.expandedRailOpticalInset) : 12
                     // 内容区右侧要让出：栏宽 + 栏外留白 − 系统竖栏本身（那一列内容区本来就不占）
                     let reserve = max(0, Self.railWidth + outer * 2 - column)
+                    // 概念：胶囊贴边（离边 6），内容区从屏幕物理右边算，只让出胶囊 + 边距，
+                    // 系统竖栏那一列也拿来用；摄像头挖孔 / 横屏刘海另算，取大的
+                    let concept = conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue && edge == .trailing
+                    let conceptReserve = Self.conceptTrailingReserve(safe, column: column)
                     ZStack(alignment: edge == .leading ? .leading : .trailing) {
                         messagePanes
-                            .padding(edge == .leading ? .leading : .trailing, reserve)
+                            .padding(edge == .leading ? .leading : .trailing, concept ? conceptReserve : reserve)
+                            .ignoresSafeArea(.container, edges: concept ? .trailing : [])
                             .opacity(showingMine ? 0 : 1)
                             .allowsHitTesting(!showingMine)
                         if showingMine || mineMounted, let mineContent {
@@ -1127,7 +1136,8 @@ struct DYMessagesScreen: View {
                             mineContent
                                 .environment(\.dyMineVisible, showingMine)
                                 .safeAreaPadding(.top, messageTopInset)
-                                .padding(edge == .leading ? .leading : .trailing, reserve)
+                                .padding(edge == .leading ? .leading : .trailing, concept ? conceptReserve : reserve)
+                                .ignoresSafeArea(.container, edges: concept ? .trailing : [])
                                 .opacity(showingMine ? 1 : 0)
                                 .allowsHitTesting(showingMine)
                                 .accessibilityHidden(!showingMine)
@@ -1223,6 +1233,27 @@ struct DYMessagesScreen: View {
     // MARK: 右侧栏（样式、宽度、底部位置照搬视频页右侧栏：54pt 玻璃胶囊、27pt 线框图标、下方小字）
 
     private static let railWidth: CGFloat = 54
+
+    /// 概念模式内容区离屏幕物理右边的距离：胶囊宽 + 离边 + 8 的间隙；
+    /// 硬件右侧安全区（横屏刘海）、压到右边的摄像头遮挡区比这个大就让到它们外面
+    @available(iOS 27.1, *)
+    private static func conceptTrailingReserve(_ geo: GeometryProxy, column: CGFloat) -> CGFloat {
+        let physicalWidth = geo.size.width + column
+        var r = max(DYConceptMetrics.trailingReserve, DYDuoMetrics.windowRightInset)
+        for region in geo.reservedRegions(kind: .occlusion) where region.isActive {
+            let f = region.frame
+            // 只认挖孔大小的遮挡（状态栏那种宽条不算），且在右半边
+            guard f.width > 1, f.height > 1, f.width <= 80, f.midX > physicalWidth / 2 else { continue }
+            r = max(r, physicalWidth - f.minX + 4)
+        }
+        let v = min(r, 140)
+        if v != lastConceptReserve {
+            lastConceptReserve = v
+            DYLiveModel.log("DDMSG concept-reserve=\(Int(v)) column=\(Int(column)) width=\(Int(physicalWidth))")
+        }
+        return v
+    }
+    @MainActor private static var lastConceptReserve: CGFloat = -1
 
     @ViewBuilder private var messageRail: some View {
         if conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue {
