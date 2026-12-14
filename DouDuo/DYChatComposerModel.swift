@@ -48,8 +48,28 @@ final class DYChatComposerModel: ObservableObject {
         editRevision += 1
     }
 
+    /// 原生发文字打开时：不等后台网页切到这条会话，输入框立刻可用（网页连上后再补表情 / 图片等能力）
+    func attachNative(id: String) {
+        guard DYNativeSwitch.imText.on, id.hasPrefix("conversation:") else { return }
+        if conversationID != id {
+            disconnect()
+            conversationID = id
+        }
+        guard !ready else { return }
+        let draft = drafts.removeValue(forKey: id)
+        acknowledgedText = draft?.previous ?? ""
+        replaceLocalText(draft?.text ?? "")
+        deliveryUncertain = draft?.uncertain ?? false
+        if deliveryUncertain { error = "发送结果未确认，请先查看聊天记录。" }
+        ready = true
+        DYLiveModel.log("DDCHAT composer native-attach")
+    }
+
     func refresh(web: WKWebView, id: String) async {
-        if conversationID != id || self.web !== web {
+        if conversationID == id, self.web == nil, ready {
+            // 原生先接上的输入框：网页到了只补上网页，不清掉已经打的字
+            self.web = web
+        } else if conversationID != id || self.web !== web {
             disconnect()
             conversationID = id
             self.web = web
@@ -96,7 +116,8 @@ final class DYChatComposerModel: ObservableObject {
     }
 
     func sendImage(_ image: DYCommentImageDraft) async -> Bool {
-        guard !working, ready, let web else { return false }
+        guard !working, ready else { return false }
+        guard let web else { error = "图片要等网页输入框连上才能发，请稍后再试。"; return false }
         working = true
         defer { working = false }
         let id = conversationID
@@ -177,7 +198,7 @@ final class DYChatComposerModel: ObservableObject {
     }
 
     func perform(_ action: DYChatComposerBridge.Action) async {
-        guard !working, ready, let web, action != .send || canSend else { return }
+        guard !working, ready, action != .send || canSend else { return }
         working = true
         defer { working = false }
         let id = conversationID
@@ -186,16 +207,17 @@ final class DYChatComposerModel: ObservableObject {
         let previous = acknowledgedText
         error = nil
         // 原生直发私信（imapi）：不经过网页输入框。只有「确定没发出去」才回落网页。
-        if action == .send, DYNative.imSendEnabled, id.hasPrefix("conversation:") {
+        if action == .send, DYNativeSwitch.imText.on, id.hasPrefix("conversation:") {
             let convID = String(id.dropFirst("conversation:".count))
             do {
                 _ = try await DYNativeIM.shared.sendText(draft, to: convID)
                 guard conversationID == id, accountScope == scope else { return }
                 DYLiveModel.log("DDCHAT send via=native ok")
                 // 清空网页输入框里同步过的草稿，保持两边一致
-                _ = try? await DYChatComposerBridge.edit(web, id: id, previous: acknowledgedText, text: "")
+                if let web { _ = try? await DYChatComposerBridge.edit(web, id: id, previous: acknowledgedText, text: "") }
                 acknowledgedText = ""
                 replaceLocalText("")
+                onSent?(draft)
                 return
             } catch DYIMError.unconfirmed {
                 guard conversationID == id, accountScope == scope else { return }
@@ -211,6 +233,10 @@ final class DYChatComposerModel: ObservableObject {
             } catch {
                 DYLiveModel.log("DDCHAT send via=native not-sent fallback-web \(error)")
             }
+        }
+        guard let web else {
+            error = action == .send ? "没发出去，网页输入框还没连上，请稍后再点发送。" : "网页输入框还没连上，请稍后再试。"
+            return
         }
         if action == .send {
             do {

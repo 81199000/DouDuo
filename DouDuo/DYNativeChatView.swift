@@ -155,6 +155,14 @@ final class DYNativeChatModel: ObservableObject {
     }
 
     func bumpPolling() { startPolling() }
+
+    /// 服务端确认删除后从界面和本地缓存移除
+    func removeLocal(_ id: String) {
+        guard messages.contains(where: { $0.id == id }) else { return }
+        messages.removeAll { $0.id == id }
+        revision += 1
+        DYNativeChatStore.save(conversationID, Array(messages.suffix(60)))
+    }
 }
 
 /// 每个会话最近 60 条消息落盘：再次打开立刻有内容
@@ -193,6 +201,8 @@ struct DYNativeChatView: View {
     /// 加密图片解密后的原图（点开看大图用）
     var onPhotoData: (UIImage) -> Void = { _ in }
     var onProfile: (() -> Void)?
+    /// 长按删除（设置 › 原生开关 › 删除单条消息 打开时才有）
+    var onDelete: ((DYIMMessage) -> Void)? = nil
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
 
@@ -273,6 +283,12 @@ struct DYNativeChatView: View {
                 if mine { Spacer(minLength: 48) } else { avatar(for: m) }
                 content(m, mine: mine, body: body)
                     .opacity(m.status == -1 ? 0.6 : 1)
+                    .contextMenu {
+                        if let onDelete, m.serverID > 0 {
+                            Button("删除", systemImage: "trash", role: .destructive) { onDelete(m) }
+                                .accessibilityIdentifier("douyin.chat.native.delete")
+                        }
+                    }
                 if mine { avatarMine } else { Spacer(minLength: 48) }
             }
         }

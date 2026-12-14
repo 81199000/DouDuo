@@ -940,6 +940,12 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
 
     /// 是否已登录（登录后推荐流才跟着账号走）
     func isLoggedIn() async -> Bool {
+        // 原生开关：直接读共享 cookie 里的登录票据，不用等网页
+        if DYNativeSwitch.loginCookie.on {
+            let ok = await DYNativeCookies.loggedIn()
+            DYLiveModel.log("DDACT login check native -> \(ok)")
+            return ok
+        }
         let r = try? await web.callAsyncJavaScript(Self.loginJS, arguments: [:], contentWorld: .page)
         let s = (r as? String) ?? ""
         #if DEBUG

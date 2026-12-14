@@ -1575,6 +1575,19 @@ struct DYMessagesScreen: View {
         cache.save()
     }
 
+    /// 原生气泡长按删除：只从自己这边删（同官方「删除」），服务端确认才从界面移除
+    private func deleteNativeMessage(_ m: DYIMMessage) async {
+        let id = nativeChat.conversationID
+        guard !id.isEmpty, m.serverID > 0 else { return }
+        do {
+            try await DYNativeIM.shared.deleteMessage(id, serverID: m.serverID)
+            nativeChat.removeLocal(m.id)
+        } catch {
+            DYLiveModel.log("DDNATIVECHAT delete-msg fail \(error)")
+            actionError = "删除没有完成，请稍后重试"
+        }
+    }
+
     /// 删除聊天里的一条消息：交给抖音网页自己的「删除」，没确认删掉就报出来。
     private func deleteChatMessage(_ token: String) async {
         guard let web = chatModel.web else { actionError = "聊天页还没准备好"; return }
@@ -1600,6 +1613,14 @@ struct DYMessagesScreen: View {
                     done = true
                 } catch {
                     DYLiveModel.log("DDCHGACT native-delete fail \(error) id=\(row.id.suffix(6)) fallback=web")
+                }
+            }
+            if action != .delete, DYNativeSwitch.conversationSetting.on, !row.stranger, row.id.hasPrefix("conversation:") {
+                do {
+                    try await DYNativeIM.shared.setConversationSetting(String(row.id.dropFirst("conversation:".count)), pin: action == .pin)
+                    done = true
+                } catch {
+                    DYLiveModel.log("DDCHGACT native-pin fail \(error) id=\(row.id.suffix(6)) fallback=web")
                 }
             }
             if !done { try await DYChatOpener.change(row, action: action, web: web) }
@@ -1739,6 +1760,8 @@ struct DYMessagesScreen: View {
         chatPlaceholder = nil
         navigation.openChat(row.id, from: nil)
         composerAttachFailed = nil
+        composer.setAccountScope(cache.accountScope)
+        composer.attachNative(id: row.id)
         composerAttach = Task { await attachComposer(row) }
         await nativeChat.open(row.id)
         markChatRead(row.id, fallbackLast: row.lastMessageID)
@@ -1752,6 +1775,19 @@ struct DYMessagesScreen: View {
         let last = [seen, fallbackLast].compactMap { $0 }.max { (UInt64($0) ?? 0) < (UInt64($1) ?? 0) }
         let rows = cache.markConversationReadLocally(rowID, lastMessageID: last)
         if conversations != rows { conversations = rows }
+        if DYNativeSwitch.markRead.on {
+            let convID = String(rowID.dropFirst("conversation:".count))
+            let lastSeen = nativeChat.conversationID == convID ? nativeChat.messages.last(where: { $0.serverID > 0 }) : nil
+            let web = chatModel.web
+            Task {
+                do { try await DYNativeIM.shared.markRead(convID, last: lastSeen) }
+                catch {
+                    DYLiveModel.log("DDNATIVECHAT mark-read native fail \(error) fallback=web")
+                    if let web { await DYChatOpener.reportRead(rowID, web: web) }
+                }
+            }
+            return
+        }
         guard let web = chatModel.web else { return }
         Task { await DYChatOpener.reportRead(rowID, web: web) }
     }
@@ -2050,7 +2086,8 @@ struct DYMessagesScreen: View {
                         }
                     },
                     onProfile: row.kind == 1 && !(row.sec ?? "").isEmpty
-                        ? { chatAuthor = .init(name: row.name, avatar: row.avatar, secUid: row.sec) } : nil)
+                        ? { chatAuthor = .init(name: row.name, avatar: row.avatar, secUid: row.sec) } : nil,
+                    onDelete: DYNativeSwitch.deleteMessage.on ? { m in Task { await deleteNativeMessage(m) } } : nil)
                     .task { await DYEmojiStore.shared.load(bridge: bridge) }
             }
             if !DYNativeChat.enabled, !chatDOMReady, navigation.isChat {
@@ -3708,6 +3745,14 @@ struct DYStrangerListScreen: View {
     }
 
     private func refresh() async {
+        if DYNativeSwitch.stranger.on, let rows = await DYNativeStrangers.rows() {
+            cache.strangerRows = rows
+            cache.strangerUnread = rows.reduce(0) { $0 + (Int($1.badge) ?? 0) }
+            Task { await cache.resolveFollow(rows.compactMap(\.sec)) }
+            status = rows.isEmpty ? "暂无陌生人消息" : ""
+            DYLiveModel.log("DDSTRANGER native rows=\(rows.count) unread=\(cache.strangerUnread ?? 0)")
+            return
+        }
         guard let web = cache.chatModel.web else { status = "私信页面还没加载好"; return }
         guard let rows = await DYChatOpener.strangerRows(web) else {
             DYLiveModel.log("DDSTRANGER rows=nil (box not ready)")
@@ -3727,6 +3772,12 @@ struct DYStrangerListScreen: View {
     /// 共用同一个网页聊天；嵌入模式由父级保存陌生人列表作为返回目的地。
     private func open(_ row: DYConversationRow) async {
         guard isActive, opening == nil else { return }
+        // 原生拿到的陌生人会话带真实会话 id：直接按原生聊天打开，不用展开网页面板
+        if DYNativeSwitch.stranger.on, DYNativeChat.enabled, row.id.hasPrefix("conversation:"), let onOpen {
+            cache.selectedChat = row
+            onOpen(row)
+            return
+        }
         guard let web = cache.chatModel.web else { return }
         opening = row.id
         onOpeningChanged(true)
@@ -4224,9 +4275,8 @@ struct DYForwardOfficialScreen: View {
     /// 转发走原生：朋友列表直接用私信会话（秒出），视频卡片用私信接口直接发，不再等网页分享框。
     /// 关掉时仍走网页分享框那套
     static var nativeCard: Bool {
-        // 实测发送成功后默认开（跟原生私信同开关）；设 douduo_native_forward_v1 = NO 可退回网页分享框
-        if let v = UserDefaults.standard.object(forKey: "douduo_native_forward_v1") as? Bool { return v }
-        return DYNativeChat.enabled
+        // 默认跟原生私信同开关；设置 › 原生开关 里可单独关掉，退回网页分享框
+        DYNativeSwitch.forward.on
     }
     @Published private(set) var accountScope = ""
     @Published var message = "正在打开抖音官方分享面板…"

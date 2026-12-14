@@ -435,6 +435,18 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
     private func resolveNativeRoomID() async -> String? {
         guard let webRid = room else { return nil }
         if nativeRoomFor == webRid, let id = nativeRoomID, !id.isEmpty { return id }
+        // 原生开关：从匿名进房接口拿数字 room_id（不带登录、约 0.4 秒），不用等直播网页加载
+        if DYNativeSwitch.liveRoomID.on {
+            let t0 = Date()
+            if let s = await DYLiveEnterClient.streams(webRid: webRid), !s.id.isEmpty {
+                guard room == webRid else { return nil }
+                nativeRoomID = s.id
+                nativeRoomFor = webRid
+                DYLiveModel.log("DDLIVECHAT room-id via=native ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+                return s.id
+            }
+            DYLiveModel.log("DDLIVECHAT room-id native miss fallback=page")
+        }
         // 页面刚打开时 SSR 状态可能还没写好：能原生直发就多等几轮，别让用户为了一个 id 去等输入框
         let attempts = canSendNatively ? 10 : 1
         for attempt in 0..<attempts {

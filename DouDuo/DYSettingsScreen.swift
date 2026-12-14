@@ -148,6 +148,17 @@ struct DYSettingsScreen: View {
 
                 Section {
                     NavigationLink {
+                        DYNativeSwitchScreen()
+                    } label: {
+                        DDSettingRow(icon: "bolt.horizontal.fill", tint: DDSettingTint.green, title: "原生开关", subtitle: "逐项把网页功能换成原生接口") {
+                            EmptyView()
+                        }
+                    }
+                    .accessibilityIdentifier("settings.native")
+                } header: { Text("调试") }
+
+                Section {
+                    NavigationLink {
                         DYHashtagFilterScreen(currentTags: [], embedded: true)
                     } label: {
                         DDSettingRow(icon: "eye.slash.fill", tint: DDSettingTint.blue, title: "按关键词屏蔽视频") {
