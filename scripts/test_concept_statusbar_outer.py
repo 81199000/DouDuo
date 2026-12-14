@@ -4,11 +4,17 @@ from pathlib import Path
 import sys
 feed = (Path(__file__).resolve().parents[1] / "DouDuo" / "DouyinFeedView.swift").read_text()
 ok = all([
-    "return DYImmersiveState.shared.on || (DYDuoMetrics.isDuoHardware && hingeClosed)" in feed,
+    "guard immersiveOn, DYDuoMetrics.isDuoHardware else { return false }" in feed,
+    "return DYImmersiveState.shared.on || hingeClosed" in feed,
+    "return (DYDuoMetrics.isDuoHardware && (cleanScreen || menuImmersive)) || conceptPlaying" in feed,
     ".onChange(of: statusBarHidden, initial: true)" in feed,
     "!DYPlaybackVisibility.shared.paused && DYDuoMetrics.isDuoHardware && hingeClosed" in feed,
     "statusBar.concept = raw == DDChromeMode.conceptRail.rawValue" not in (Path(__file__).resolve().parents[1] / "DouDuo" / "DouDuoApp.swift").read_text(),
+    feed.count(".onChange(of: coverStatusHidden, initial: true) { _, on in DDStatusBarPolicy.shared.concept = on }") == 2,
+    "chromeMode == .conceptRail && DYDuoMetrics.isDuoHardware && hingeClosed && (showMessages || showMine)" in feed,
+    "conceptMode && DYDuoMetrics.isDuoHardware && hingeClosed && (showMessages || showMine)" in feed,
+    feed.count("DDStatusBarPolicy.shared.concept = false }") == 2,
     "guard tab != .live, !DYPlaybackVisibility.shared.paused else { return false }" in feed,
 ])
-print(("PASS" if ok else "FAIL") + " 概念模式只在 Duo 外屏播放时藏时间")
+print(("PASS" if ok else "FAIL") + " 概念模式只在 Duo 外屏播放时藏时间；外屏消息 / 我的也藏；直板机沉浸不藏")
 sys.exit(0 if ok else 1)
