@@ -89,6 +89,8 @@ struct DYTwoFingerSwipeInstaller: UIViewRepresentable {
             case .began:
                 startSpread = spread(g)
                 claimed = false
+                // 两根手指一落下就不可能是翻页：先把翻页 / 单指拖动停掉（捏合还留着），视频不被带着走
+                cancelCompetitors(of: g, pinch: false)
             case .changed:
                 guard !claimed, DYTwoFingerSwipe.claims(translation: g.translation(in: v), spreadRatio: ratio(g)) else { return }
                 claimed = true
@@ -107,7 +109,7 @@ struct DYTwoFingerSwipeInstaller: UIViewRepresentable {
         }
 
         /// 认定是双指滑动：同一批触摸上的捏合 / 滚动分页 / 单指拖动立即取消（开关一次 isEnabled 即取消当前识别）。
-        private func cancelCompetitors(of g: UIGestureRecognizer) {
+        private func cancelCompetitors(of g: UIGestureRecognizer, pinch: Bool = true) {
             var seen = Set<ObjectIdentifier>()
             for touchView in touchedViews(g) {
                 var node: UIView? = touchView
@@ -116,7 +118,7 @@ struct DYTwoFingerSwipeInstaller: UIViewRepresentable {
                         let id = ObjectIdentifier(r)
                         guard !seen.contains(id) else { continue }
                         seen.insert(id)
-                        guard r is UIPinchGestureRecognizer || r is UIPanGestureRecognizer,
+                        guard (pinch && r is UIPinchGestureRecognizer) || r is UIPanGestureRecognizer,
                               r.state == .began || r.state == .changed || r.state == .possible else { continue }
                         r.isEnabled = false
                         r.isEnabled = true
