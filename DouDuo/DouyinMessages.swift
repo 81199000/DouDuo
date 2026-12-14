@@ -1135,6 +1135,7 @@ struct DYMessagesScreen: View {
                             // 否则页头（含「去登录」）被导航栏盖住、点不到。
                             mineContent
                                 .environment(\.dyMineVisible, showingMine)
+                                .environment(\.dyTrailingColumnClaimed, concept)
                                 .safeAreaPadding(.top, messageTopInset)
                                 .padding(edge == .leading ? .leading : .trailing, concept ? conceptReserve : reserve)
                                 .ignoresSafeArea(.container, edges: concept ? .trailing : [])

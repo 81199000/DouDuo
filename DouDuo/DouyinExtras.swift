@@ -3012,6 +3012,7 @@ private struct DYMineList: View {
 /// 「我的」页顶部封面。没有 URL、URL 无效或图片失败时不画这层，页面仍是原来的黑底。
 private struct DYSelfProfileBackdrop: View {
     let cover: String?
+    @Environment(\.dyTrailingColumnClaimed) private var trailingClaimed
 
     private var url: URL? {
         guard let cover, !cover.isEmpty, let url = URL(string: cover),
@@ -3026,7 +3027,9 @@ private struct DYSelfProfileBackdrop: View {
             // 右边就画出容器、盖到右侧栏那一列（合屏时最明显）。顶部仍延伸到状态栏。
             GeometryReader { geo in
                 let inset = geo.safeAreaInsets
-                let width = max(0, geo.size.width - inset.leading - inset.trailing)
+                // 概念模式信息页把右侧系统竖栏那一列也给了内容区：那时右侧安全区是有意占用的，不能再扣，
+                // 否则封面只铺到原来的位置，跟下面的内容错开一截
+                let width = max(0, geo.size.width - inset.leading - (trailingClaimed ? 0 : inset.trailing))
                 CachedAsyncImage(url: url, thumbnailMaxPixel: 1600) { image in
                     image.resizable().scaledToFill()
                         .frame(width: width, height: 240)
@@ -3720,3 +3723,8 @@ private struct DYSelfProfileBackdropPreview: View {
 
 }
 #endif
+
+extension EnvironmentValues {
+    /// 外层已经把右侧安全区（系统竖栏那一列）划给内容区用：子视图别再按 safeAreaInsets.trailing 往回缩
+    @Entry var dyTrailingColumnClaimed = false
+}
