@@ -2165,6 +2165,11 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State private var wideToken = UUID()
 
     @AppStorage(DYCameraCutout.key) private var islandRing = true
+    /// 时间 / 信号：沉浸模式藏；概念模式只在 Duo 外屏播放时藏（外屏小，前摄两侧挤），直板机、Duo 内屏照常显示
+    private var statusBarHidden: Bool {
+        guard immersiveOn else { return false }
+        return DYImmersiveState.shared.on || (DYDuoMetrics.isDuoHardware && hingeClosed)
+    }
     /// 推荐里刷到的是直播卡：直播没有进度，灵动岛进度圈收起
     private var currentIsLiveCard: Bool {
         guard let id = currentID else { return false }
@@ -2775,7 +2780,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             }
         }
         // 沉浸模式同时藏时间 / 信号（根视图按 DDStatusBarPolicy 藏）
-        .onChange(of: immersiveOn, initial: true) { _, on in DDStatusBarPolicy.shared.immersive = on }
+        .onChange(of: statusBarHidden, initial: true) { _, on in DDStatusBarPolicy.shared.immersive = on }
         .onDisappear { DDStatusBarPolicy.shared.immersive = false }
         .fullScreenCover(isPresented: $showMine, onDismiss: { DDPlayback.shared.releaseCover() }) {
             DYMineScreen(bridge: bridge,
@@ -3794,9 +3799,9 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     private var statusBarImmersive: Bool {
         guard mainTab == .home else { return false }
         let menuImmersive = DYImmersiveState.shared.on && tab != .live && !DYPlaybackVisibility.shared.paused
-        // 概念模式：视频播放时藏起时间 / 信号（灵动岛两侧那排），暂停或盖着别的页面时再显示
+        // 概念模式：只在 Duo 外屏播放时藏时间 / 信号，暂停或盖着别的页面时再显示；直板机、Duo 内屏不藏
         let conceptPlaying = conceptMode && tab != .live && !overlayOpen && !showSettings
-            && !DYPlaybackVisibility.shared.paused
+            && !DYPlaybackVisibility.shared.paused && DYDuoMetrics.isDuoHardware && hingeClosed
         return cleanScreen || menuImmersive || conceptPlaying
     }
     private var showMine: Bool {
