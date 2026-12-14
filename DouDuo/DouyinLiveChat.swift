@@ -107,7 +107,7 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         }
         Task { [weak self] in
             let logged = await DYNativeCookies.loggedIn()
-            let ok = DYNative.enabled && logged
+            let ok = DYNative.enabled && DYNative.liveWriteEnabled && logged
             guard let self, self.room == webRid else { return }
             self.canSendNatively = ok
         }
@@ -118,7 +118,7 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         guard let targetRoom = room else { return "评论区连接中，请稍后再试" }
         let token = generation
         // 先走原生直发（跟发评论同一套签名），失败再回到网页里由官方编辑器提交
-        if DYNative.enabled, let rid = await resolveNativeRoomID() {
+        if DYNative.enabled, DYNative.liveWriteEnabled, let rid = await resolveNativeRoomID() {
             let outcome = await DYNative.sendLiveChat(roomID: rid, webRID: targetRoom, content: text)
             guard room == targetRoom, generation == token else {
                 return "直播间已切换，原发言结果未确认，请勿连续重发"
@@ -200,7 +200,7 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
             if pendingLikes > 0, room == targetRoom { scheduleLikeFlush(for: targetRoom) }
         }
         let token = generation
-        guard DYNative.enabled else { DYLiveModel.log("DDLIKE live state=unavailable why=native-off"); return }
+        guard DYNative.enabled, DYNative.liveWriteEnabled else { DYLiveModel.log("DDLIKE live state=unavailable why=native-off"); return }
         // 房间号取不到就多等几轮（页面刚重载 / 刚进房时 SSR 还没写好），仍取不到就静默放弃，不弹窗
         var rid: String?
         for _ in 0..<6 {
