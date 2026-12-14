@@ -1092,17 +1092,22 @@ enum DDIMNativeCapture {
             let me = DYNativeIM.shared.selfUID
             DYLiveModel.log("DDCARD start convs=\(list.count) self=\(me > 0)")
             var found = 0, mineFound = 0
-            for c in list.sorted(by: { ($0.last?.createdMS ?? 0) > ($1.last?.createdMS ?? 0) }).prefix(25) {
+            for c in list.sorted(by: { ($0.last?.createdMS ?? 0) > ($1.last?.createdMS ?? 0) }).prefix(60) {
                 guard found < 6 else { break }
                 let msgs = try await DYNativeIM.shared.recentMessages(c, limit: 50)
                 for m in msgs {
                     let awe = (m.json["aweType"] as? NSNumber)?.intValue ?? 0
                     guard (800...803).contains(awe) else { continue }
                     let mine = m.sender == me
-                    if !mine && mineFound == 0 && found >= 3 { continue }
+                    // 优先找网页版（aid 6383）发出的卡片：照它拼最像官网转发
+                    let web = m.ext["s:s_aid"] == "6383" || m.ext["source_aid"] == "6383"
+                    if !web && found >= 2 { continue }
+                    DYLiveModel.log("DDCARD web=\(web)")
                     found += 1; if mine { mineFound += 1 }
                     DYLiveModel.log("DDCARD hit conv=\(c.type) awe=\(awe) type=\(m.type) mine=\(mine) status=\(m.status)")
-                    DYLiveModel.log("DDCARD content=\(m.content.prefix(3000))")
+                    // 分段记全文（单行太长日志会截）
+                    var rest = Substring(m.content), part = 0
+                    while !rest.isEmpty { DYLiveModel.log("DDCARD content.\(part)=\(rest.prefix(1500))"); rest = rest.dropFirst(1500); part += 1 }
                     DYLiveModel.log("DDCARD ext=\(m.ext.map { "\($0.key)=\($0.value.prefix(200))" }.sorted().joined(separator: " ; ").prefix(3000))")
                     if found >= 6 { break }
                 }
