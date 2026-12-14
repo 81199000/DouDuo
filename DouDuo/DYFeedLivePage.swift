@@ -168,22 +168,26 @@ struct DYFeedLivePage: View {
             stallRetries = 0
             start()
         }
-        // 出声权由分页器统一交接（DDAudioFloor）：抬手撤权立刻静音；只有明确的回弹 / 取消才把声音还回来
+        // 离开直播的声音由分页器抬手事件驱动（DDAudioFloor），跟预热开不开无关：
+        // 短视频之间抬手后旧页还响到停住（无缝衔接），直播不行——抬手要从这一间离开就立刻静音，
+        // 不等约 0.22 秒后的停住 / isCurrent 变 false。只有明确的回弹 / 取消才把声音还回来。
         .onReceive(NotificationCenter.default.publisher(for: DDAudioFloor.changed)) { note in
-            guard started, !DYFeedLiveWarm.plain else { return }
+            guard started else { return }
             let phase = note.userInfo?["phase"] as? String
+            let from = note.userInfo?["from"] as? String
             let to = note.userInfo?["to"] as? String
-            // 撤权点名到这一间，或权被提交 / 还给了别的页：立刻静音（不等 isCurrent 变 false）
-            if (phase == DDAudioFloor.Phase.revoke.rawValue && !DDAudioFloor.may(item.id))
-                || (phase != DDAudioFloor.Phase.revoke.rawValue && to != item.id && isCurrent) {
+            let isRevoke = phase == DDAudioFloor.Phase.revoke.rawValue
+            if (isRevoke && (from == item.id || !DDAudioFloor.may(item.id)))
+                || (!isRevoke && to != item.id && isCurrent) {
                 restoreTask?.cancel(); restoreTask = nil
                 DYFeedLiveWarm.silenceNow(warm?.controller ?? player)
                 DYLiveModel.log("DDLIVEAUDIO lift-mute room=\(live.roomID.suffix(6))")
                 DDAudioFloor.noteRevoked(item.id, engine: "vlc-live")
-            } else if phase == DDAudioFloor.Phase.cancel.rawValue, to == item.id,
-                      isCurrent, !muted, let t = DDAudioFloor.token(item.id) {
-                DYLiveModel.log("DDLIVEAUDIO bounce-unmute room=\(live.roomID.suffix(6)) ep=\(t.epoch)")
-                restoreVolume(warm?.controller ?? player, token: t)
+            } else if phase == DDAudioFloor.Phase.cancel.rawValue, to == item.id, isCurrent, !muted {
+                // 没翻过去（回弹 / 手势取消）：声音还回来
+                DYLiveModel.log("DDLIVEAUDIO bounce-unmute room=\(live.roomID.suffix(6)) ep=\(DDAudioFloor.epoch)")
+                if DYFeedLiveWarm.plain { unmuteSoon(warm?.controller ?? player) }
+                else if let t = DDAudioFloor.token(item.id) { restoreVolume(warm?.controller ?? player, token: t) }
             }
         }
         .onChange(of: muted) { _, m in
@@ -488,7 +492,7 @@ struct DYFeedLivePage: View {
         c.outputMuted = false
         restoreTask = Task { @MainActor [weak c] in
             for _ in 0..<30 {
-                guard !Task.isCancelled, let c, !muted, started, isCurrent,
+                guard !Task.isCancelled, let c, !muted, started, isCurrent, DDAudioFloor.leaving == nil,
                       UIApplication.shared.applicationState == .active,
                       c === (warm?.controller ?? player) else { return }
                 if let a = c.mediaPlayer.audio {

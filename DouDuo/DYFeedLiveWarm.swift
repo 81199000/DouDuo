@@ -244,7 +244,12 @@ final class DYFeedLiveWarm {
     static func silenceNow(_ c: VLCPlayerController) {
         c.mediaPlayer.audio?.volume = 0
         c.mediaPlayer.audio?.isMuted = true
-        DYLiveModel.log("DDLIVEAUDIO leave-mute vol=\(c.mediaPlayer.audio?.volume ?? -9) mute=\(c.mediaPlayer.audio?.isMuted == true ? 1 : 0)")
+        // 静音 / 音量是发给音频输出的请求，当场读回来常常还是旧值；隔 120ms 再读一次才是真实结果
+        DYLiveModel.log("DDLIVEAUDIO leave-mute sinceLift=\(DDAudioFloor.sinceSwitch)ms")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak c] in
+            guard let c else { return }
+            DYLiveModel.log("DDLIVEAUDIO leave-check vol=\(c.mediaPlayer.audio?.volume ?? -9) mute=\(c.mediaPlayer.audio?.isMuted == true ? 1 : 0)")
+        }
     }
 
     /// 0.6 秒内又划回这间直播：取消还没执行的停播（否则刚重新开播就被停掉）
