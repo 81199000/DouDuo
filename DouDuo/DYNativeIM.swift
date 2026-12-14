@@ -1080,3 +1080,34 @@ enum DDIMNativeCapture {
     }
 }
 #endif
+
+/// 只读探针（启动参数 -douduo_card_probe YES）：在最近会话里找视频卡片消息，把 content / ext 原样记进日志，
+/// 给原生发视频卡片照着拼。不发任何消息。
+@MainActor enum DDCardShapeProbe {
+    static var enabled: Bool { UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["douduo_card_probe"] != nil }
+    static func run() async {
+        try? await Task.sleep(for: .seconds(8))
+        do {
+            let list = try await DYNativeIM.shared.loadConversations(maxPages: 2)
+            let me = DYNativeIM.shared.selfUID
+            DYLiveModel.log("DDCARD start convs=\(list.count) self=\(me > 0)")
+            var found = 0, mineFound = 0
+            for c in list.sorted(by: { ($0.last?.createdMS ?? 0) > ($1.last?.createdMS ?? 0) }).prefix(25) {
+                guard found < 6 else { break }
+                let msgs = try await DYNativeIM.shared.recentMessages(c, limit: 50)
+                for m in msgs {
+                    let awe = (m.json["aweType"] as? NSNumber)?.intValue ?? 0
+                    guard (800...803).contains(awe) else { continue }
+                    let mine = m.sender == me
+                    if !mine && mineFound == 0 && found >= 3 { continue }
+                    found += 1; if mine { mineFound += 1 }
+                    DYLiveModel.log("DDCARD hit conv=\(c.type) awe=\(awe) type=\(m.type) mine=\(mine) status=\(m.status)")
+                    DYLiveModel.log("DDCARD content=\(m.content.prefix(3000))")
+                    DYLiveModel.log("DDCARD ext=\(m.ext.map { "\($0.key)=\($0.value.prefix(200))" }.sorted().joined(separator: " ; ").prefix(3000))")
+                    if found >= 6 { break }
+                }
+            }
+            DYLiveModel.log("DDCARD done found=\(found) mine=\(mineFound)")
+        } catch { DYLiveModel.log("DDCARD fail \(error)") }
+    }
+}
