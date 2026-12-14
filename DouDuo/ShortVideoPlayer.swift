@@ -767,7 +767,9 @@ struct PlayerPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 playbackBadge(offlinePosition: offlinePosition)
                     .allowsHitTesting(false)
-                if isActive, !cleanScreen, !seeking, canControlPlayback, player != nil || vlc != nil {
+                // 平时不显示：长按下滑锁定倍速后才出现（之后点它在各档间切），滑走即收
+                if isActive, !cleanScreen, !seeking, canControlPlayback, player != nil || vlc != nil,
+                   lockedBoost || rateOverride != nil {
                     speedButton.opacity(rateBoost ? 0 : 1)
                 }
             }
@@ -1131,14 +1133,14 @@ struct PlayerPage: View {
     /// 倍速按钮：在 0.75 / 1 / 1.25 / 1.5 / 2 之间循环，只作用当前这条
     private func cycleRate() {
         let rates = Self.cycleRates
-        let now = liveRate
+        let now = effectiveRate
         let idx = rates.firstIndex { abs($0 - now) < 0.01 }
         rateOverride = rates[((idx ?? rates.firstIndex(of: 1.0) ?? 0) + 1) % rates.count]
     }
 
     private var speedButton: some View {
         Button(action: cycleRate) {
-            Label(rateText(liveRate), systemImage: "speedometer")
+            Label(rateText(effectiveRate), systemImage: "speedometer")
                 .font(.caption.weight(.bold)).monospacedDigit()
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
@@ -1147,7 +1149,7 @@ struct PlayerPage: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("倍速 " + rateText(liveRate))
+        .accessibilityLabel("倍速 " + rateText(effectiveRate))
         .accessibilityIdentifier("douyin.speedButton")
     }
 
