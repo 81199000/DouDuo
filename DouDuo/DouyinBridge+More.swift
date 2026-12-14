@@ -196,14 +196,31 @@ extension DouyinBridge {
     }
 
     /// 点消息进视频。GET，可测。
+    /// 签名页的详情接口回空包（常见于页面被安全验证拦住）时，改用原生引擎再取一次。
     func awemeDetail(_ id: String) async throws -> DYAweme {
         let d = try await call(Self.detailJS, args: ["id": id], attempts: 1)
+        do {
+            return try parseDetail(d, id: id)
+        } catch let first {
+            if DYNative.enabled, !DYNative.nativeOnly,
+               let s = await DYNativeJS.shared.run(prelude: Self.requestJS, body: Self.detailJS, args: ["id": id],
+                                                   name: "/aweme/v1/web/aweme/detail/"),
+               let nd = s.data(using: .utf8), let item = try? parseDetail(nd, id: id) {
+                DYLiveModel.log("DDDETAIL native-fallback ok id=\(id)")
+                return item
+            }
+            throw first
+        }
+    }
+
+    private func parseDetail(_ d: Data, id: String) throws -> DYAweme {
         let p = try JSONDecoder().decode(DYDetailPage.self, from: d)
         if let sh = p.shape {
             DYLiveModel.log("DDDETAILSHAPE id=\(id) type=\(sh.t.map(String.init) ?? "-") media=\(sh.m.map(String.init) ?? "-") dur=\(Int(sh.dur ?? 0))ms wh=\(sh.wh ?? "-") play=\(sh.play ?? 0) gears=\(sh.gears ?? 0) img=\(sh.img ?? 0) img0=\(sh.img0 ?? "-") music=\(sh.music == true) keys=\(sh.keys ?? "")")
         }
         if p.code == 8 { throw DYError.bad("抖音未登录") }
         guard p.status == 200, let item = p.item, item.play != nil || !item.images.isEmpty else {
+            DYLiveModel.log("DDDETAIL fail id=\(id) http=\(p.status) code=\(p.code.map(String.init) ?? "-") msg=\(p.msg ?? "-") hasItem=\(p.item != nil)")
             throw DYError.bad(p.msg?.isEmpty == false ? p.msg! : "打不开这条视频")
         }
         return item
