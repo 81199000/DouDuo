@@ -5015,11 +5015,31 @@ struct DYUpstreamVideoPage: View {
         }
     }
 
+    private var showsDanmakuEntry: Bool { chromeMode == .conceptRail && item.images.isEmpty && bridge != nil }
+
+    private func danmakuEntry(_ fg: Color) -> some View {
+        Button {
+            dm.showInput = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { danmakuFocused = true }
+        } label: {
+            Text("弹").font(.system(size: 15, weight: .bold)).foregroundStyle(fg)
+                .frame(width: 34, height: 34).ddMediaGlassCircle()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("发弹幕")
+        .accessibilityIdentifier("douyin.danmaku.entry")
+    }
+
     /// 小红书式左下信息区：头像 + 昵称 + 红色「关注」胶囊，下面文案 / 音乐
     private func info(_ fg: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            // 小黄车放在博主名上面
-            if let product = item.product { DYProductPill(product: product, foreground: fg) }
+            // 博主名上面一排：「弹」发弹幕（概念模式没有「更多」菜单，入口放这里，官方同位）、小黄车
+            if item.product != nil || showsDanmakuEntry {
+                HStack(spacing: 8) {
+                    if showsDanmakuEntry { danmakuEntry(fg) }
+                    if let product = item.product { DYProductPill(product: product, foreground: fg) }
+                }
+            }
             HStack(spacing: 8) {
                 Button(action: { if !boost.blocksTap { onAuthor() } }) {
                     HStack(spacing: 8) {
