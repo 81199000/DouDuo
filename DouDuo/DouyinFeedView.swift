@@ -2963,9 +2963,13 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .modifier(DYRailInputLock())
     }
 
-    /// 直板机横屏看视频：黑色导航胶囊挡画面，收起（折叠屏外屏横放仍要它切频道，不收）
+    /// 横屏看视频：黑色导航胶囊挡画面，收起。直板机看尺寸类；Duo 只在合上用外屏横放时收（展开的大屏不收）
     private var hidesConceptNavForLandscape: Bool {
-        !DYDuoMetrics.isDuoHardware && vSize == .compact && tab != .live
+        guard tab != .live else { return false }
+        if DYDuoMetrics.isDuoHardware {
+            return hingeClosed && (vSize == .compact || feedHost.width > feedHost.height)
+        }
+        return vSize == .compact
     }
 
     /// 概念简洁：右下角黑色导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），视频进度画在它外圈
@@ -3451,7 +3455,7 @@ enum DDChromeMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// 2.4.0 起的新默认：界面「概念」+ 黑边「封面模糊」。新装和从旧版升级上来的都只切一次，
+/// 3.0 起的新默认：界面「概念」+ 黑边「封面模糊」。新装和从旧版升级上来的都只切一次，
 /// 之后在设置里改回别的就不再动；切过的在首页提示一句可以在设置里换。
 enum DDNewDefaults {
     static let appliedKey = "douduo_defaults_2_4_0_applied"
