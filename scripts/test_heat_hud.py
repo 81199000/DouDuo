@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""发热监控浮窗：设置里能开关、采样项齐全、不挡手势、不顶高刷新率、日志节流。不联网、不编译。"""
+from pathlib import Path
+import sys
+
+R = Path(__file__).resolve().parents[1] / "DouDuo"
+hud = (R / "DDHeatMonitor.swift").read_text()
+app = (R / "DouDuoApp.swift").read_text()
+settings = (R / "DYSettingsScreen.swift").read_text()
+stream = (R / "DYStreamCache.swift").read_text()
+fails = 0
+
+
+def check(ok, msg):
+    global fails
+    print(("PASS " if ok else "FAIL ") + msg)
+    fails += 0 if ok else 1
+
+
+check('static let key = "douduo_heat_hud_v1"' in hud, "开关键")
+check('Toggle("发热监控浮窗", isOn: $heatHUD)' in settings, "设置里能开关")
+check("@AppStorage(DDHeatMonitor.key) private var heatHUD = false" in settings, "默认关")
+check(".onChange(of: heatHUD) { _, _ in DDHeatHUD.sync() }" in app, "开关即时生效")
+check("getrusage(RUSAGE_SELF" in hud, "CPU：本进程累计时间")
+check("TASK_POWER_INFO_V2" in hud and "task_gpu_utilisation" in hud, "GPU：本进程 GPU 时间")
+check("info.task_energy" in hud and "#if targetEnvironment(simulator)" in hud, "功耗：真机读能耗")
+check("ProcessInfo.processInfo.thermalState" in hud, "发热档位")
+check("DYStreamStore.shared.sessionBytes" in hud, "视频下载速率")
+check("ifi_ibytes" in hud, "整机网卡速率")
+check("var liveConnections: Int" in stream, "视频连接数")
+check("CAFrameRateRange(minimum: 10, maximum: 10, preferred: 10)" in hud, "浮窗自己不顶高刷新率")
+check("override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }" in hud, "点击穿透")
+check("logCountdown = 5" in hud and "DDHEAT cpu=" in hud, "日志每 5 秒一行")
+sys.exit(1 if fails else 0)

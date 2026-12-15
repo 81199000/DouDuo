@@ -16,6 +16,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DYConceptMetrics.railGlassKey) private var conceptRailGlass = true
     @AppStorage(DYCameraCutout.key) private var islandRing = true
     @AppStorage(DYDuoStatusPrefs.outerShowKey) private var outerStatusShown = false
+    @AppStorage(DDHeatMonitor.key) private var heatHUD = false
     @AppStorage(DYDuoStatusPrefs.alignOuterKey) private var alignOuter = false
     @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
     @AppStorage(DYLetterboxFill.key) private var letterboxBlur = DYLetterboxFill.defaultOn
@@ -293,6 +294,11 @@ struct DYSettingsScreen: View {
                         }
                     }
                     .accessibilityIdentifier("douyin.about.entry")
+                    DDSettingRow(icon: "thermometer.medium", tint: DDSettingTint.orange, title: "发热监控浮窗",
+                                 subtitle: "左上角实时显示 CPU、GPU、功耗、卡顿、发热档位、下载速率") {
+                        Toggle("发热监控浮窗", isOn: $heatHUD).labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.heatHUD")
+                    }
                 } header: { Text("关于") }
             }
             .listStyle(.insetGrouped)

@@ -611,6 +611,8 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
         #endif
     }
 
+    /// 正在收数据的视频连接数
+    var liveConnections: Int { lock.lock(); defer { lock.unlock() }; return live.count }
     private func track(_ c: DYChunkStream) { lock.lock(); live[ObjectIdentifier(c)] = c; lock.unlock() }
     private func untrack(_ id: ObjectIdentifier) { lock.lock(); live[id] = nil; lock.unlock() }
 

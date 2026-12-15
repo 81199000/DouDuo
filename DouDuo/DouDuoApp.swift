@@ -162,6 +162,7 @@ struct DouDuoApp: App {
     /// 进直播间 / 沉浸模式隐藏时间 / 信号：只能挂在根上才生效（页面嵌在分页容器里，它自己的 statusBarHidden 传不到窗口）
     @ObservedObject private var statusBar = DDStatusBarPolicy.shared
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
+    @AppStorage(DDHeatMonitor.key) private var heatHUD = false
 
     init() {
         DDChromeMode.migrateRetiredModes()
@@ -236,6 +237,10 @@ struct DouDuoApp: App {
             .statusBarHidden(statusBar.hidden)
             // 概念模式不再全局藏时间 / 信号：只在 Duo 外屏播放时藏，由首页按播放状态上报 immersive
             .onAppear { statusBar.concept = false }
+            // 发热监控浮窗：设置里开关，切回前台时按场景重挂
+            .onAppear { DDHeatHUD.sync() }
+            .onChange(of: heatHUD) { _, _ in DDHeatHUD.sync() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { DDHeatHUD.sync() } }
             #if DEBUG
             .overlay(alignment: .topLeading) { DDAppearanceStateProbe() }
             #endif
