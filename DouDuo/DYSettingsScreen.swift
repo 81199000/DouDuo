@@ -75,7 +75,7 @@ struct DYSettingsScreen: View {
 
                 Section {
                     DDSettingRow(icon: "circle.dashed", tint: DDSettingTint.gray, title: "灵动岛进度圈",
-                                 subtitle: "沉浸模式播放时，进度绕着灵动岛 / 前摄画一圈彩虹") {
+                                 subtitle: "沉浸模式、概念模式横屏播放时，进度绕着灵动岛 / 前摄画一圈彩虹") {
                         Toggle("灵动岛进度圈", isOn: $islandRing).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.islandRing")
                     }

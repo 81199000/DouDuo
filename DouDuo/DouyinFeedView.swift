@@ -2185,6 +2185,11 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         guard let id = currentID else { return false }
         return feed.items.first(where: { $0.id == id })?.live != nil
     }
+    /// 灵动岛进度圈：沉浸模式播放时画；概念模式横屏收起了导航胶囊（进度原本画在它外圈），也改画到灵动岛 / 前摄
+    private var showsIslandRing: Bool {
+        guard islandRing, immersiveOn, !overlayOpen, !showSettings, web == nil, !currentIsLiveCard else { return false }
+        return DYImmersiveState.shared.on || (chromeMode == .conceptRail && hidesConceptNavForLandscape)
+    }
     /// 沉浸只在播放时生效：暂停后顶栏 / 状态栏 / 模块入口都回来（直播卡没有暂停态，一直沉浸）
     private var immersiveOn: Bool {
         guard tab != .live, !DYPlaybackVisibility.shared.paused else { return false }
@@ -2784,8 +2789,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .onChange(of: tab) { _, t in if t != .live { liveFromFeed = false } }
         // 沉浸模式：进度画成彩虹圈套在灵动岛 / 外屏前摄外面（设置里可关）
         .overlay {
-            if islandRing, DYImmersiveState.shared.on, immersiveOn, !overlayOpen, !showSettings, web == nil,
-               !currentIsLiveCard {
+            if showsIslandRing {
                 DYIslandProgressRing()
             }
         }
