@@ -14,6 +14,10 @@ checks = [
     ("转发直发要过总闸", "if Self.nativeCard, DYNativeIM.directSendAllowed, !layoutFixture, let item, let conv = nativeConversationIDs[contact.id] {" in msg),
     ("网页兜底走官方 confirmSharee", "await window.__ddNativeForward.send(expected, recipient, note)" in msg),
     ("网页列表里找不到人时提示", "网页分享列表里没有这位朋友" in msg),
+    ("点发送立刻关面板后台发", "if model.sendInBackground(to: selected, item: item, note: shareNote) {" in msg),
+    ("关面板不取消后台发", "guard sending, !dispatched, !sendingInBackground else { return }" in msg),
+    ("没预热时现建网页", 'DYLiveModel.log("DDFORWARD send web-create")' in msg),
+    ("发完弹轻提示", 'DYActionHUD.show("已发送给 \\(name)", icon: "paperplane.fill", duration: 2.5)' in msg),
 ]
 bad = [n for n, ok in checks if not ok]
 assert not bad, "失败: " + ", ".join(bad)
