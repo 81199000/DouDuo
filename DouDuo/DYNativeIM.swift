@@ -850,8 +850,15 @@ final class DYNativeIM {
         return try await sendContent(content, msgType: 8, text: "", to: conversationID, baseline: .empty)
     }
 
+    /// 原生发私信总闸：关。发送会被风控随机 KICK 并作废登录，私信一律从网页输入框 / 分享框发
+    static let directSendAllowed = false
+
     private func sendContent(_ content: Data, msgType: UInt64, text: String, to conversationID: String,
                              baseline: DYIMMessageBaseline, clientID preset: String? = nil) async throws -> DYIMSendResult {
+        guard Self.directSendAllowed else {
+            DYLiveModel.log("DDNATIVEIM send blocked direct-send-off")
+            throw DYIMError.rejected("原生发私信已关闭")
+        }
         guard var c = try await conversation(conversationID) else { throw DYIMError.badResponse("找不到会话") }
         let t0 = Date()
         // 每次发送前都刷新会话拿最新发送票据（缓存票据会过期，过期时服务端回 status=1）；
