@@ -2982,8 +2982,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .animation(.easeOut(duration: 0.2), value: layout)
         }
-        .ignoresSafeArea(.container, edges: [.top, .bottom, .trailing])
+        // 挪动量要在忽略安全区之前加：加在外面会叠上系统那一列的宽度，挪过头
         .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "rail"))
+        .ignoresSafeArea(.container, edges: [.top, .bottom, .trailing])
         .ignoresSafeArea(.keyboard)
         .modifier(DYRailInputLock())
     }
@@ -3011,8 +3012,8 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
                                 moreItems: conceptRailMoreItems, progressRing: tab != .live)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .ignoresSafeArea(.container, edges: [.bottom, .trailing])
                 .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "nav"))
+                .ignoresSafeArea(.container, edges: [.bottom, .trailing])
                 .ignoresSafeArea(.keyboard)
                 .modifier(DYRailInputLock())
         }
