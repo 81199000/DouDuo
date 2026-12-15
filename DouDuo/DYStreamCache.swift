@@ -227,7 +227,14 @@ final class DYStreamEntry: @unchecked Sendable {
         return try? h.read(upToCount: count)
     }
 
-    func write(_ data: Data, at offset: Int64) {
+    /// 写句柄留着复用：以前每 64KB 开关一次文件、再查一次文件在不在，下载线程上约一成 CPU 耗在这
+    private var writer: FileHandle?
+    private static let oldWrite = DDPerfExperiment.off("NEW")
+
+    func closeWriter() { try? writer?.close(); writer = nil }
+
+    private func openWriter() -> FileHandle? {
+        if let writer { return writer }
         let fm = FileManager.default
         if !fm.fileExists(atPath: dataURL.path) {
             // 储存空间页「清理缓存」会把整个 dd-videos（含 stream 子目录）删掉，而 dir 只在启动时建一次：
@@ -236,10 +243,24 @@ final class DYStreamEntry: @unchecked Sendable {
             try? fm.createDirectory(at: DYStreamStore.dir, withIntermediateDirectories: true)
             fm.createFile(atPath: dataURL.path, contents: nil)
         }
-        guard let h = try? FileHandle(forWritingTo: dataURL) else { return }
-        defer { try? h.close() }
-        try? h.seek(toOffset: UInt64(offset))
-        try? h.write(contentsOf: data)
+        writer = try? FileHandle(forWritingTo: dataURL)
+        return writer
+    }
+
+    func write(_ data: Data, at offset: Int64) {
+        guard var h = openWriter() else { return }
+        do {
+            try h.seek(toOffset: UInt64(offset))
+            try h.write(contentsOf: data)
+        } catch {
+            // 文件被清理缓存删掉了：旧句柄失效，重开一次
+            closeWriter()
+            guard let fresh = openWriter() else { return }
+            h = fresh
+            try? h.seek(toOffset: UInt64(offset))
+            try? h.write(contentsOf: data)
+        }
+        if Self.oldWrite { closeWriter() }
         ranges = DYStreamPlan.insert(offset..<(offset + Int64(data.count)), into: ranges)
         fetched += Int64(data.count)
         if mediaStart == nil, let total {
@@ -1107,11 +1128,11 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                     if buf.count >= 64 * 1024 { try flush() }
                 }
                 if !buf.isEmpty { try flush() }
-                e.lock.lock(); e.saveMeta(); e.lock.unlock()
+                e.lock.lock(); e.saveMeta(); e.closeWriter(); e.lock.unlock()
                 DYStreamStore.shared.finishIfComplete(e)
                 return
             } catch {
-                e.lock.lock(); e.saveMeta(); e.lock.unlock()
+                e.lock.lock(); e.saveMeta(); e.closeWriter(); e.lock.unlock()
                 if error is CancellationError || Task.isCancelled { throw CancellationError() }
                 // 回前台作废的旧连接：不换地址、不清跳转结果，直接抛给调用方从「已写到哪」重算再拉
                 // （serve 已经按块喂过播放器，这里原地重下同一段会把重复字节喂进去）

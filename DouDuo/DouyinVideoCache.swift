@@ -61,6 +61,10 @@ actor DYVideoCache {
     static let blockingDuration: Double = 90
     /// 给下一、下下条准备完整缓存。
     static let headPrefetch = 30
+    /// 对照用：DOUDUO_HEADS=<条数> 临时改预取开头的条数；没设时行为不变
+    nonisolated static var headPrefetchCount: Int {
+        ProcessInfo.processInfo.environment["DOUDUO_HEADS"].flatMap(Int.init).map { max(0, $0) } ?? headPrefetch
+    }
     static let assumeBitsPerSecond: Double = 2_500_000
     /// 视频缓存体积上限，跟随设置里的缓存上限
     nonisolated static var maxBytes: Int { DYCacheLimit.videoBytes }
@@ -184,7 +188,7 @@ actor DYVideoCache {
             .filter { !(DYStream.enabled && current != nil && $0 == target.id) }
         // 边下边播时：先把后面最多 30 条的开头下好（低优先级、串行），再整条预下（整条下载会把下一条的开头挤掉，见 fillHead）
         let heads = DYStream.enabled
-            ? Array(rest.prefix(Self.headPrefetch)).filter { $0.images.isEmpty && $0.play != nil && Self.localURL($0.id) == nil }
+            ? Array(rest.prefix(Self.headPrefetchCount)).filter { $0.images.isEmpty && $0.play != nil && Self.localURL($0.id) == nil }
             : []
         job = Task { [weak self] in
             await previous?.value
