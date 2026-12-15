@@ -2983,6 +2983,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             .animation(.easeOut(duration: 0.2), value: layout)
         }
         .ignoresSafeArea(.container, edges: [.top, .bottom, .trailing])
+        .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "rail"))
         .ignoresSafeArea(.keyboard)
         .modifier(DYRailInputLock())
     }
@@ -3011,10 +3012,14 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 moreItems: conceptRailMoreItems, progressRing: tab != .live)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+                .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "nav"))
                 .ignoresSafeArea(.keyboard)
                 .modifier(DYRailInputLock())
         }
     }
+
+    /// Duo 展开横放：系统把时间/电池放进右侧竖列，位置由系统定、App 挪不动。右缘两根胶囊对齐到这一列
+    private var alignsConceptToStatusColumn: Bool { DYDuoMetrics.isDuoHardware && !hingeClosed }
 
     /// 概念简洁：信息 / 我的页右下角也是这根导航胶囊。点推荐 / 直播关掉信息页回首页对应频道；信息 / 我的原地切换
     @ViewBuilder
