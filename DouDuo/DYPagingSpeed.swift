@@ -100,6 +100,9 @@ final class DYPagingSpeedHost: UIView {
         if scroll.isPagingEnabled, scroll.panGestureRecognizer.maximumNumberOfTouches != 1 {
             scroll.panGestureRecognizer.maximumNumberOfTouches = 1
         }
+        // 点状态栏 / 灵动岛的系统「回到顶部」对竖向翻页没意义：直接跳到第一条，不经过停住回调，
+        // 播放权不交接，画面停在一条没起播的黑视频上
+        if scroll.isPagingEnabled, scroll.scrollsToTop { scroll.scrollsToTop = false }
         if proxy?.scroll !== scroll || (proxy != nil && scroll.delegate !== proxy) { detach() }
         guard let duration else { detach(); return }
         if let proxy { proxy.duration = duration; return }
@@ -249,6 +252,11 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         super.responds(to: selector) || original?.responds(to: selector) == true
     }
     override func forwardingTarget(for selector: Selector!) -> Any? { original }
+
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        DYLiveModel.log("DDPAGE scrollToTop blocked off=\(Int(scrollView.contentOffset.y))")
+        return false
+    }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         original?.scrollViewDidScroll?(scrollView)
