@@ -347,6 +347,7 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
             animationDuration = 0.16 + 0.06 * Double(min(remain, 1))
         } else { animationDuration = duration }
         let next = CADisplayLink(target: displayTarget, selector: #selector(DYPagingDisplayTarget.tick(_:)))
+        DDFrameRateCap.apply(to: next)
         link = next; next.add(to: .main, forMode: .common)
         // 不是抬手就起播（那样画面还在往上走就开播了）。
         if let id = targetID, id != currentID() {
@@ -424,6 +425,7 @@ final class DYPagingDelegate: NSObject, UIScrollViewDelegate {
         // 比手滑收尾（0.16–0.22s）慢一点：没有手指带着，要看得出是「滑上来」而不是闪过去
         animationDuration = 0.34
         let next = CADisplayLink(target: displayTarget, selector: #selector(DYPagingDisplayTarget.tick(_:)))
+        DDFrameRateCap.apply(to: next)
         link = next; next.add(to: .main, forMode: .common)
         DYLiveModel.log("DDAUTONEXT slide \(from.suffix(4))→\(to.suffix(4))")
         return true

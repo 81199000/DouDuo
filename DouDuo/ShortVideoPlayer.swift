@@ -2823,7 +2823,7 @@ enum DYResumePolicy {
         label = "\(what) mode=\(mode)"; player = p
         start = CACurrentMediaTime(); last = 0; maxGap = 0; drops = 0; stallAt = []; lastT = -1; frozen = 0; frozenEarly = 0; maxJump = 0
         let l = CADisplayLink(target: target, selector: #selector(Tick.tick(_:)))
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        l.preferredFrameRateRange = DDFrameRateCap.probe
         l.add(to: .main, forMode: .common)
         link = l
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { finish() }

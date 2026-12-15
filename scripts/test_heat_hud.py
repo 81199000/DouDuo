@@ -33,4 +33,11 @@ check("override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? 
 check("logCountdown = 5" in hud and "DDHEAT cpu=" in hud, "日志每 5 秒一行")
 feed = (R / "DouyinFeedView.swift").read_text()
 check("DYStreamStore.shared.register(cur, remote: u)" in feed, "当前条也走边下边播，下载跟播放进度")
+cap = (R / "DDFrameRateCap.swift").read_text()
+paging = (R / "DYPagingSpeed.swift").read_text()
+check(paging.count("DDFrameRateCap.apply(to: next)") == 2, "两处翻页动画都受省电帧率控制")
+check("maximum: 60" in cap, "省电帧率上限 60")
+check("DDFrameRateCap.key) private var cap60 = false" in settings, "省电帧率默认关")
+for f in ("DDFirstFrameWatch.swift", "DYSwipeProbe.swift", "ShortVideoPlayer.swift"):
+    check("DDFrameRateCap.probe" in (R / f).read_text(), f"{f} 探针不拉高刷新率")
 sys.exit(1 if fails else 0)

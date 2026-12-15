@@ -64,6 +64,7 @@ final class DDFirstFrameWatch {
         startPosition = c.player.currentTime().seconds
         reportedLayerOnly = false
         let l = CADisplayLink(target: DDFirstFrameTick(self), selector: #selector(DDFirstFrameTick.tick))
+        l.preferredFrameRateRange = DDFrameRateCap.probe
         l.add(to: .main, forMode: .common)
         link = l
     }
