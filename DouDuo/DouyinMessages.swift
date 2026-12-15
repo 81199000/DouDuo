@@ -4240,6 +4240,16 @@ struct DYForwardScreen: View {
         guard let selected else { return nil }
         return AnyView(DYForwardCompose(contact: selected, item: item, note: $shareNote, sending: model.sending,
             requiresVerification: model.requiresVerification(selected, itemURL: item.webURL)) {
+            // 原生选人、网页代发：点发送立刻收面板，后台发完弹轻提示
+            if DYForwardWebModel.nativeCard, !DYNativeIM.directSendAllowed, !model.layoutFixture {
+                if model.sendInBackground(to: selected, item: item, note: shareNote) {
+                    shareNote = ""; self.selected = nil
+                    if panelVisible { close() }
+                } else {
+                    DYActionHUD.show("上一条转发还在发送，稍等一下", icon: "hourglass")
+                }
+                return
+            }
             Task {
                 if let receipt = await model.send(to: selected, itemURL: item.webURL, note: shareNote, item: item) {
                     shareCompleted?(receipt)
@@ -4573,6 +4583,30 @@ struct DYForwardOfficialScreen: View {
             }
         }
     }
+    private var backgroundSend: Task<Void, Never>?
+    private(set) var sendingInBackground = false
+    /// 点发送立刻关面板，后台交给网页分享框发；发完用轻提示告诉结果（成功 / 失败都只提示一次，绝不自动重发）
+    func sendInBackground(to contact: DYForwardContact, item: DYAweme, note: String) -> Bool {
+        guard !sending, backgroundSend == nil else { return false }
+        sendingInBackground = true
+        let name = contact.name
+        DYLiveModel.log("DDFORWARD bg-send start kind=\(contact.kind) note=\(!note.isEmpty)")
+        backgroundSend = Task { [weak self] in
+            guard let self else { return }
+            let t0 = Date()
+            let receipt = await self.send(to: contact, itemURL: item.webURL, note: note, item: item)
+            self.sendingInBackground = false; self.backgroundSend = nil
+            let ms = Int(Date().timeIntervalSince(t0) * 1000)
+            if receipt != nil {
+                DYActionHUD.show("已发送给 \(name)", icon: "paperplane.fill", duration: 2.5)
+            } else {
+                let why = self.message.hasPrefix("正在") || self.message.isEmpty ? "转发没有完成，尚未发送，请重试" : self.message
+                DYActionHUD.show(why, icon: "exclamationmark.circle.fill", duration: 3.5)
+            }
+            DYLiveModel.log("DDFORWARD bg-send done ok=\(receipt != nil) ms=\(ms) msg=\(self.message)")
+        }
+        return true
+    }
     func send(to contact: DYForwardContact, itemURL: URL, note: String = "", item: DYAweme? = nil) async -> DYForwardReceipt? {
         // 好友列表是原生的；发送只在总闸打开时才走私信接口直发，否则交给后台网页分享框（官方 confirmSharee）
         if Self.nativeCard, DYNativeIM.directSendAllowed, !layoutFixture, let item, let conv = nativeConversationIDs[contact.id] {
@@ -4602,16 +4636,26 @@ struct DYForwardOfficialScreen: View {
         defer { if accountScope == account { sending = false; dispatched = false; if !confirmed { sendIssue = message } } }
         await DYMessageCache.shared.prepare()
         guard DYMessageCache.shared.accountScope == account else { message = "登录账号已变化，尚未发送，请重新打开分享"; return nil }
-        let deadline = Date().addingTimeInterval(15)
+        let deadline = Date().addingTimeInterval(sendingInBackground ? 30 : 15)
+        // 原生选人时面板里没挂网页：没预热过就现建一个挂到看不见的小格子里
+        if web == nil, nativeOnly {
+            let w = retainedWeb ?? DYForwardWebContainer.makeWeb(model: self)
+            if retainedWeb == nil { retainedWeb = w }
+            web = w; w.navigationDelegate = self; w.uiDelegate = self
+            if w.window == nil { Self.park(w) }
+            DYLiveModel.log("DDFORWARD send web-create")
+        }
         while web == nil && Date() < deadline {
             guard !Task.isCancelled, !preparationCancelled, accountScope == account else { return nil }
             try? await Task.sleep(for: .milliseconds(100))
         }
         guard let web, accountScope == account else { return nil }
         // A navigation to this work may already be in flight. Do not restart it.
-        if expectedID != target {
+        if expectedID != target || (web.url == nil && !web.isLoading) {
             readyForSend = false; bridgeFailed = false; loginRequired = false; expectedID = target
             web.load(URLRequest(url: itemURL))
+        } else if !readyForSend, !web.isLoading, web.url?.lastPathComponent == target {
+            openPanel()
         }
         while !readyForSend && Date() < deadline && !loginRequired && !bridgeFailed {
             guard !Task.isCancelled, !preparationCancelled, accountScope == account, expectedID == target else { return nil }
@@ -4731,7 +4775,8 @@ struct DYForwardOfficialScreen: View {
 
     /// Closing cancels only preparation. An accepted request remains tracked and is never retried.
     func cancelPreparation() {
-        guard sending, !dispatched else { return }
+        // 后台代发不受面板关闭影响
+        guard sending, !dispatched, !sendingInBackground else { return }
         preparationCancelled = true
         message = "已取消，尚未发送"
     }

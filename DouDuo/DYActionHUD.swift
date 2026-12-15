@@ -9,7 +9,7 @@ import UIKit
     private static var hideTask: Task<Void, Never>?
 
     /// 显示一句提示（icon 为 SF Symbol 名）。连点时新提示直接替换旧的，计时重来。
-    static func show(_ text: String, icon: String = "checkmark.circle.fill", haptic: Bool = true) {
+    static func show(_ text: String, icon: String = "checkmark.circle.fill", haptic: Bool = true, duration: Double = 1.6) {
         install()
         if haptic { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
@@ -21,7 +21,7 @@ import UIKit
         DYLiveModel.log("DDHUD \(text)")
         hideTask?.cancel()
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(1.6))
+            try? await Task.sleep(for: .seconds(duration))
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.18)) { model.visible = false }
             // 收完再把窗口藏起来：最上层的全屏窗口决定状态栏显不显示，一直挂着会把沉浸 / 概念模式藏掉的时间信号顶出来
