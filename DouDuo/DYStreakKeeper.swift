@@ -22,7 +22,7 @@ struct DYStreakTarget: Codable, Identifiable, Equatable {
 /// - 对方 uid 解析不出来时不再「兜底放过」报成功，而是判未送达、等下一轮。
 /// - 目标只选一个会话，界面只留「开关 / 选会话 / 立即续一次」。
 ///
-/// 发送走 `DYNativeIM.sendTextReceipt`（经隐藏私信网页签名直发），再用 `deliveryState` 以
+/// 发送走 `DYChatWebSender`（后台私信网页的官方输入框代发；imapi 直发会被风控 KICK 并作废登录），再用 `deliveryState` 以
 /// `s:visible` 名单核对对方可见。日志统一带 `reason=`，方便真机导出诊断后直接筛。
 @MainActor
 final class DYStreakKeeper: ObservableObject {
@@ -213,7 +213,7 @@ final class DYStreakKeeper: ObservableObject {
             DYLiveModel.log("DDSTREAK reason=skip-native-off why=\(reason)")
             return
         }
-        // 发送能力检查[2]：没有登录态（selfUID=0）时，sendTextReceipt 里拿不到会话票据，直发会被当异常会话。
+        // 发送能力检查[2]：没有登录态（selfUID=0）时，回查不出「对方可见」，发了也确认不了。
         guard DYNativeIM.shared.selfUID > 0 else {
             lastResult = "需要先登录"
             DYLiveModel.log("DDSTREAK reason=skip-uid-0 why=\(reason)")
@@ -325,62 +325,38 @@ final class DYStreakKeeper: ObservableObject {
 
         let baseline = DYIMMessageBaseline(serverIDs: Set(recent.map(\.serverID)),
                                            clientIDs: Set(recent.map(\.clientID).filter { !$0.isEmpty }))
-        var receipt: DYIMSendResult
-        do {
-            receipt = try await DYNativeIM.shared.sendTextReceipt(body, to: c.id, baseline: baseline)
-        } catch DYIMError.sessionKicked {
-            stopAfterKick(conv)
+        // 发送交给后台私信网页的官方输入框（imapi 直发会被风控 KICK 并作废登录）；
+        // 只发一次，结果用只读接口回查；没确认就按失败退避，绝不在同一轮补发（免得发两条）
+        let sentAt = UInt64(Date().timeIntervalSince1970 * 1000)
+        let outcome = await DYChatWebSender.send(body, conversationID: c.id)
+        switch outcome {
+        case .notSent(let why):
+            backoff(t, why: "web \(why)")
             return
-        } catch {
-            backoff(t, why: "send \(error.localizedDescription)")
-            return
+        case .unconfirmed(let why):
+            DYLiveModel.log("DDSTREAK reason=web-unconfirmed conv=\(conv) why=\(why)")
+        case .submitted:
+            DYLiveModel.log("DDSTREAK reason=submitted conv=\(conv) via=web")
         }
-        DYLiveModel.log("DDSTREAK reason=submitted conv=\(conv) server=\(receipt.serverID > 0) client=\(receipt.clientID.prefix(8))")
-
-        var state = await DYNativeIM.shared.deliveryState(c, clientID: receipt.clientID, text: body,
-                                                          since: receipt.sentAt, baseline: baseline, attempts: 4)
-        if state == .missing {
-            // 服务端查不到这条＝回执是假的：换新的 client_message_id 立即补一次（held 不补，免得发两条）
-            DYLiveModel.log("DDSTREAK reason=retry conv=\(conv) why=missing")
-            try? await Task.sleep(for: .seconds(3))
-            do {
-                receipt = try await DYNativeIM.shared.sendTextReceipt(body, to: c.id, baseline: baseline)
-            } catch DYIMError.sessionKicked {
-                stopAfterKick(conv)
-                return
-            } catch {
-                backoff(t, why: "resend \(error.localizedDescription)")
-                return
-            }
-            DYLiveModel.log("DDSTREAK reason=submitted conv=\(conv) server=\(receipt.serverID > 0) retry=1 client=\(receipt.clientID.prefix(8))")
-            state = await DYNativeIM.shared.deliveryState(c, clientID: receipt.clientID, text: body,
-                                                          since: receipt.sentAt, baseline: baseline, attempts: 4)
-        }
+        let state = await DYNativeIM.shared.deliveryState(c, clientID: "", text: body,
+                                                          since: sentAt, baseline: baseline, attempts: 6)
 
         if state == .delivered {
             markSucceeded(t.id)
             failures = 0
             retryAt = nil
             lastResult = "已送达（对方可见）"
-            DYLiveModel.log("DDSTREAK reason=delivered conv=\(conv) server=\(receipt.serverID > 0) \(idKey(t.id))")
+            DYLiveModel.log("DDSTREAK reason=delivered conv=\(conv) via=web \(idKey(t.id))")
+        } else if case .unconfirmed = outcome, state == .missing {
+            // 点了发送但查不到：可能还在路上。今天不再自动补发，免得重复
+            lastResult = "发送结果未确认（今天不再自动重发，请到聊天里看一下）"
+            retryAt = Calendar.current.startOfDay(for: Date()).addingTimeInterval(24 * 3600)
+            DYLiveModel.log("DDSTREAK reason=unconfirmed-stop conv=\(conv)")
         } else {
             let why = state.rawValue
             lastResult = state == .held ? "对方暂时看不到这条（审核/仅自己可见）" : "发送结果未确认"
             backoff(t, why: why)
         }
-    }
-
-    /// 抖音对这次发送回了 KICK：这份登录随后就被服务端作废（所有请求回 unexepcted session length）。
-    /// 每次启动 / 回前台 / 零点都会再发一次，等于每天甚至每次打开都把登录弄掉一次，
-    /// 所以这里直接关掉自动续火花、取消所有待执行的重试，由用户重新登录后自己决定是否再开。
-    private func stopAfterKick(_ conv: Substring) {
-        DYLiveModel.log("DDSTREAK reason=kicked conv=\(conv) auto-off")
-        setEnabled(false)
-        retryTask?.cancel()
-        retryTask = nil
-        retryAt = nil
-        failures = 0
-        lastResult = "抖音把这次发送判为异常并让登录失效，已自动关闭续火花。重新登录后可再手动打开"
     }
 
     // MARK: - 幂等与退避

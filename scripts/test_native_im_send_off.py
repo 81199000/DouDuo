@@ -19,6 +19,15 @@ checks = [
     ("没预热时现建网页", 'DYLiveModel.log("DDFORWARD send web-create")' in msg),
     ("发完弹轻提示", 'DYActionHUD.show("已发送给 \\(name)", icon: "paperplane.fill", duration: 2.5)' in msg),
 ]
+streak = (root / "DYStreakKeeper.swift").read_text()
+sender = (root / "DYChatWebSender.swift").read_text()
+live = (root / "DouyinLiveChat.swift").read_text()
+checks += [
+    ("续火花不再直发", "sendTextReceipt" not in streak and "DYChatWebSender.send(body, conversationID: c.id)" in streak),
+    ("续火花未确认不补发", "reason=unconfirmed-stop" in streak),
+    ("后台代发走官方输入框", "DYChatComposerBridge.edit(web" in sender and "action: .send" in sender),
+    ("直播点赞走官网双击", "await likeViaWeb(count: count, targetRoom: targetRoom, token: token)" in live and "#LikeLayout > div" in live),
+]
 bad = [n for n, ok in checks if not ok]
 assert not bad, "失败: " + ", ".join(bad)
 print("✅ 原生发私信已关（转发原生选人、网页分享框发送；发文字走网页输入框）")
