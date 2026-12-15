@@ -405,6 +405,8 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         }
         #endif
         authorFollowStates = [:]
+        // 登录态可能已换成别的账号：自己的 sec_uid 下次用到时重新读
+        selfSecCache = nil
         followSessionCache.invalidate()
         followSession = followSessionCache.generation
         ready = false
