@@ -71,6 +71,9 @@ struct DYSettingsScreen: View {
                                 .accessibilityIdentifier("settings.conceptRailGlass")
                         }
                     }
+                } header: { Text("界面") }
+
+                Section {
                     DDSettingRow(icon: "circle.dashed", tint: DDSettingTint.gray, title: "灵动岛进度圈",
                                  subtitle: "沉浸模式播放时，进度绕着灵动岛 / 前摄画一圈彩虹") {
                         Toggle("灵动岛进度圈", isOn: $islandRing).labelsHidden().tint(Color(uiColor: .systemGreen))
@@ -93,7 +96,7 @@ struct DYSettingsScreen: View {
                                 .accessibilityIdentifier("settings.duoAlignInner")
                         }
                     }
-                } header: { Text("界面") }
+                } header: { Text("灵动岛与时间电池") }
 
                 Section {
                     DDSettingRow(icon: "wifi", tint: DDSettingTint.blue, title: "Wi-Fi 清晰度") {
