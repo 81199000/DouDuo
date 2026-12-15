@@ -1582,7 +1582,9 @@ final class DYPreloader {
     /// 发热按档位降（serious 2、critical 1），蜂窝按流量策略降，不硬顶 5 条。
     static let maxPlayers = 5
     static var ahead: Int {
-        min(maxPlayers, DYNetPolicy.current.preload)
+        // 对照用：DOUDUO_PRELOAD=<条数> 临时改预热条数；没设时行为不变
+        if let n = ProcessInfo.processInfo.environment["DOUDUO_PRELOAD"].flatMap(Int.init), n >= 0 { return min(maxPlayers, n) }
+        return min(maxPlayers, DYNetPolicy.current.preload)
     }
     /// 最近几条做「预解码首帧 + preroll」（更远的只备播放器）；但**数据一到就登记可播**，
     /// 这样「下一条没加载好就滑不动」不会变成每次都要滑两次
