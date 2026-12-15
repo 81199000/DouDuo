@@ -163,10 +163,8 @@ final class DYDanmakuEngineView: UIView {
     private func start() {
         guard link == nil, window != nil, !DDPerfExperiment.off("DANMAKU") else { return }
         let l = CADisplayLink(target: DYDanmakuEngineTick(self), selector: #selector(DYDanmakuEngineTick.tick(_:)))
-        // 发热（serious 及以上）时降到 60 帧：弹幕平移 60 帧肉眼也是顺的
-        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-        l.preferredFrameRateRange = hot ? CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-                                        : CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        // 固定 60 帧：弹幕平移 60 帧肉眼也是顺的；120 帧会让屏幕一直顶在最高刷新率，费电发热
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         l.add(to: .main, forMode: .common)
         link = l
         lastTS = 0

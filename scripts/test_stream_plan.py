@@ -97,6 +97,11 @@ let read2: (Int64, Int) -> Data? = { o, n in o + 8 <= 64 ? Data(file2[Int(o)..<m
 check(P.mediaStart(total: 3_000_000, read: read2) == 32, "mdat-first media start")
 // 数据不够：返回 nil（等下次）
 check(P.mediaStart(total: 3_000_000, read: { _, _ in nil }) == nil, "unknown yet")
+// 前瞻之外的按需放开：只在停住等数据或缓冲不到 8 秒时给
+check(P.allowsOnDemandStep(starving: true, buffered: 30), "starving always gets data")
+check(P.allowsOnDemandStep(starving: false, buffered: nil), "unknown buffer gets data")
+check(P.allowsOnDemandStep(starving: false, buffered: 3), "low buffer gets data")
+check(!P.allowsOnDemandStep(starving: false, buffered: 20), "full buffer waits for playback")
 print("stream plan ok")
 '''
 
@@ -122,6 +127,7 @@ class StreamPlan(unittest.TestCase):
         self.assertIn("DYStreamStore.shared.setBuffered(id, r.end.seconds - now)", PLAYER)
         self.assertIn("DYStreamStore.shared.noteSeek(id)", PLAYER)
         self.assertIn("DYStreamPlan.topUp(", STREAM)
+        self.assertIn("servingCurrent, DYStreamPlan.allowsOnDemandStep(starving: starving, buffered: playerBuffered)", STREAM)
         self.assertEqual(STREAM.count("DYStreamStore.shared.noteFed(e, upTo:"), 2)
         self.assertNotIn("DYStreamStore.shared.setPlayhead(id, t.seconds)", PLAYER)
         # 划到就算当前条（不等起播），否则长视频互相等永远起不来

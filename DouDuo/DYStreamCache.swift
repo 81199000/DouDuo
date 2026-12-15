@@ -436,6 +436,9 @@ final class DYStreamStore: @unchecked Sendable {
     }
     private var topUpLogged = Date.distantPast
 
+    /// 播放器前面还缓冲着几秒（没报过 / 刚拖过进度 = nil）
+    func bufferedSeconds(_ id: String) -> Double? { lock.lock(); defer { lock.unlock() }; return buffered[id] }
+
     func setBuffered(_ id: String, _ seconds: Double) {
         guard seconds.isFinite else { return }
         lock.lock(); buffered[id] = seconds; lock.unlock()
@@ -879,6 +882,7 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                 // 只在开头问一次会一直按预热处理——不放开按需那一段，下载也排在预热闸外。
                 let servingCurrent = DYStreamStore.shared.isCurrent(e.id)
                 let servingPriority = DYStreamStore.shared.priority(e.id)
+                let playerBuffered = DYStreamStore.shared.bufferedSeconds(e.id)
                 e.lock.lock()
                 if e.inflight.contains(where: { $0.contains(cursor) }) {
                     e.lock.unlock()
@@ -906,8 +910,9 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
                 // preferredForwardBufferDuration 经常被忽略），它会一路往后要。以前这种请求
                 // 被前瞻拦下、park 2 秒再开跳读窗口，日志里就是反复 DDSTREAMPARK。
                 // 播放器真在等这段数据时，先给 1MB（蜂窝 256KB），下一段等播放位置推进再给。
+                // 缓冲还够的时候不放：以前每次都给 1MB，播放器一直往后要，几秒就把整条长视频下完
                 if fetch == nil, cursor < total, !e.ranges.contains(where: { $0.contains(cursor) }),
-                   servingCurrent {
+                   servingCurrent, DYStreamPlan.allowsOnDemandStep(starving: starving, buffered: playerBuffered) {
                     let step: Int64 = DYNetPath.shared.cellular ? 256 * 1024 : 1024 * 1024
                     allowed = max(allowed, min(total, cursor + step))
                     fetch = DYStreamPlan.nextFetch(need: cursor, ranges: e.ranges, total: total, allowed: allowed)

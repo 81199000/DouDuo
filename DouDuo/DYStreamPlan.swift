@@ -118,6 +118,17 @@ enum DYStreamPlan {
         return min(shape.total, max(base, extra))
     }
 
+    /// 播放器自己的缓冲还剩不到这么多秒，才在前瞻之外按需放开一小段
+    static let onDemandLowWater: Double = 8
+
+    /// 当前条的播放器要的数据超出前瞻：只在它真快没得播（停住等数据 / 缓冲不到 8 秒）时放开一小段。
+    /// 缓冲充足时让它等播放推进，下载量跟着播放速度走，不会几秒内把整条长视频下完。
+    static func allowsOnDemandStep(starving: Bool, buffered: Double?) -> Bool {
+        if starving { return true }
+        guard let buffered, buffered.isFinite else { return true }
+        return buffered < onDemandLowWater
+    }
+
     /// 跳着读（拖进度 / 尾部 moov）给的临时窗口
     static func jumpWindow(from start: Int64, shape: Shape) -> Range<Int64> {
         let bytes = max(Int64(shape.bytesPerSecond * jumpWindowSeconds), 1024 * 1024)
