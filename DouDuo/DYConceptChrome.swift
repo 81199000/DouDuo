@@ -710,3 +710,62 @@ struct DYConceptRailBackground: ViewModifier {
 extension View {
     func ddConceptRailBackground() -> some View { modifier(DYConceptRailBackground()) }
 }
+
+
+/// 右缘胶囊与系统状态列（时间/电池）同一中线。
+/// Duo 展开横放时系统占用窗口右侧一整列画状态栏，App 无法移动它；这里按窗口右侧安全区宽度
+/// 算出那一列的中线（和经典侧栏同一套光学偏移），把胶囊整体往左挪过去。没有右侧状态列时不动。
+struct DYStatusColumnAlign: ViewModifier {
+    let enabled: Bool
+    let tag: String
+    @Environment(\.appTheme) private var theme
+    /// 这一层右边缘离窗口右边缘的距离（容器没贴满窗口时扣掉）
+    @State private var gap: CGFloat = 0
+    /// 系统状态列中线离窗口右缘的距离；0 = 现在没有竖向状态列
+    @State private var center: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let shift = Self.shift(enabled: enabled, center: center, gap: gap)
+        return content
+            .padding(.trailing, shift)
+            .background {
+                GeometryReader { g in
+                    Color.clear
+                        .onAppear { update(g.frame(in: .global).maxX) }
+                        .onChange(of: g.frame(in: .global).maxX) { _, x in update(x) }
+                        .onChange(of: g.size) { _, _ in update(g.frame(in: .global).maxX) }
+                }
+                .allowsHitTesting(false)
+            }
+            .onChange(of: shift) { _, v in
+                DYLiveModel.log("DDRAILALIGN \(tag) center=\(Int(center)) gap=\(Int(gap)) shift=\(Int(v))")
+            }
+    }
+
+    static func shift(enabled: Bool, center: CGFloat, gap: CGFloat) -> CGFloat {
+        guard enabled, center > 0 else { return 0 }
+        let current = gap + DYConceptMetrics.edge + DYConceptMetrics.width / 2
+        return min(max(0, center - current), 120)
+    }
+
+    /// 系统状态栏是竖条（高大于宽）且贴右缘时，取它的中线；读不到就退回窗口右侧安全区的一半
+    static func statusColumnCenter(optical: CGFloat) -> CGFloat {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.keyWindow != nil }), let window = scene.keyWindow else { return 0 }
+        let w = window.bounds.width
+        if let bar = scene.statusBarManager?.statusBarFrame, bar.height > bar.width * 2,
+           bar.width > 20, bar.midX > w / 2 {
+            return w - bar.midX
+        }
+        let column = window.safeAreaInsets.right
+        return column > 20 ? column / 2 + optical : 0
+    }
+
+    private func update(_ maxX: CGFloat) {
+        let width = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.width ?? maxX
+        let next = max(0, width - maxX)
+        if abs(next - gap) > 0.5 { gap = next }
+        let c = enabled ? Self.statusColumnCenter(optical: theme.media.expandedRailOpticalInset) : 0
+        if abs(c - center) > 0.5 { center = c }
+    }
+}
