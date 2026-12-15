@@ -2165,14 +2165,19 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State private var wideToken = UUID()
 
     @AppStorage(DYCameraCutout.key) private var islandRing = true
+    @AppStorage(DYDuoStatusPrefs.outerShowKey) private var outerStatusShown = false
+    @AppStorage(DYDuoStatusPrefs.alignOuterKey) private var alignOuter = false
+    @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
     /// 概念模式 Duo 外屏：消息 / 我的（独立全屏页，根视图管不到）也藏时间 / 信号，交给顶层遮罩窗口
     private var coverStatusHidden: Bool {
-        chromeMode == .conceptRail && DYDuoMetrics.isDuoHardware && hingeClosed && (showMessages || showMine)
+        chromeMode == .conceptRail && DYDuoMetrics.isDuoHardware && hingeClosed && !outerStatusShown && (showMessages || showMine)
     }
     /// 时间 / 信号：沉浸模式藏；概念模式只在 Duo 外屏播放时藏（外屏小，前摄两侧挤），直板机、Duo 内屏照常显示
     /// 直板机沉浸也照常显示时间 / 电池（灵动岛进度圈在中间，两侧时间电池不挡）；Duo 沉浸照旧藏
     private var statusBarHidden: Bool {
         guard immersiveOn, DYDuoMetrics.isDuoHardware else { return false }
+        // 设置「外屏显示时间 / 电池」打开时，外屏一律不藏
+        if hingeClosed && outerStatusShown { return false }
         return DYImmersiveState.shared.on || hingeClosed
     }
     /// 推荐里刷到的是直播卡：直播没有进度，灵动岛进度圈收起
@@ -3020,7 +3025,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     }
 
     /// Duo 展开横放：系统把时间/电池放进右侧竖列，位置由系统定、App 挪不动。右缘两根胶囊对齐到这一列
-    private var alignsConceptToStatusColumn: Bool { DYDuoMetrics.isDuoHardware && !hingeClosed }
+    /// 外屏、内屏分别由设置开关决定（默认只对齐内屏）
+    private var alignsConceptToStatusColumn: Bool {
+        DYDuoMetrics.isDuoHardware && (hingeClosed ? alignOuter : alignInner)
+    }
 
     /// 概念简洁：信息 / 我的页右下角也是这根导航胶囊。点推荐 / 直播关掉信息页回首页对应频道；信息 / 我的原地切换
     @ViewBuilder
@@ -3814,12 +3822,15 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         // 概念模式：只在 Duo 外屏播放时藏时间 / 信号，暂停或盖着别的页面时再显示；直板机、Duo 内屏不藏
         let conceptPlaying = conceptMode && tab != .live && !overlayOpen && !showSettings
             && !DYPlaybackVisibility.shared.paused && DYDuoMetrics.isDuoHardware && hingeClosed
+        // 设置「外屏显示时间 / 电池」打开时，外屏一律不藏
+        if DYDuoMetrics.isDuoHardware && hingeClosed && outerStatusShown { return false }
         // 直板机沉浸也照常显示时间 / 电池；Duo 沉浸照旧藏
         return (DYDuoMetrics.isDuoHardware && (cleanScreen || menuImmersive)) || conceptPlaying
     }
+    @AppStorage(DYDuoStatusPrefs.outerShowKey) private var outerStatusShown = false
     /// 概念模式 Duo 外屏：消息 / 我的也藏时间 / 信号
     private var coverStatusHidden: Bool {
-        conceptMode && DYDuoMetrics.isDuoHardware && hingeClosed && (showMessages || showMine)
+        conceptMode && DYDuoMetrics.isDuoHardware && hingeClosed && !outerStatusShown && (showMessages || showMine)
     }
     private var showMine: Bool {
         get { mainTab == .mine }
