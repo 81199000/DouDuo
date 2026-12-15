@@ -295,7 +295,7 @@ struct DYSettingsScreen: View {
                     }
                     .accessibilityIdentifier("douyin.about.entry")
                     DDSettingRow(icon: "thermometer.medium", tint: DDSettingTint.orange, title: "发热监控浮窗",
-                                 subtitle: "左上角实时显示 CPU、GPU、功耗、卡顿、发热档位、下载速率") {
+                                 subtitle: "左上角实时显示 CPU、耗电、卡顿、发热档位、下载速率") {
                         Toggle("发热监控浮窗", isOn: $heatHUD).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.heatHUD")
                     }

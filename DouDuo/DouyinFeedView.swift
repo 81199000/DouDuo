@@ -1616,6 +1616,12 @@ final class DYPreloader {
         let th = ProcessInfo.processInfo.thermalState
         var ahead = th == .critical ? 1 : (th == .serious ? min(2, Self.ahead) : Self.ahead)
         if let until = penaltyUntil, until > Date() { ahead = min(ahead, 2) }
+        // 当前这条也登记进边下边播：没预热到的当前条以前直接在线播，播放器会满速把整条拉完，
+        // 下载不跟播放进度走（日志里一半以上的当前条走的是 https 直连）
+        let cur = items[index]
+        if cur.images.isEmpty, DYVideoCache.localURL(cur.id) == nil, let u = cur.play.flatMap(URL.init(string:)), !u.isFileURL {
+            DYStreamStore.shared.register(cur, remote: u)
+        }
         let lo = index + 1, hi = min(items.count - 1, index + ahead)
         let window = lo <= hi ? Array(items[lo...hi]) : []
         let ids = Set(window.map(\.id))

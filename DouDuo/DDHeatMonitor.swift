@@ -93,6 +93,7 @@ final class DDHeatMonitor: ObservableObject {
         let cpu = Self.cpuSeconds()
         s.cpu = max(0, (cpu - lastCPU) / dt * 100); lastCPU = cpu
         if let p = Self.power() {
+            // 系统对第三方 App 一直给 0，读不到就不显示这一行
             if lastGPU > 0, p.gpuNs >= lastGPU { s.gpu = Double(p.gpuNs - lastGPU) / (dt * 1e9) * 100 }
             if lastEnergy > 0, p.energyNJ >= lastEnergy { s.watts = Double(p.energyNJ - lastEnergy) / 1e9 / dt }
             lastGPU = p.gpuNs; lastEnergy = p.energyNJ
@@ -217,8 +218,8 @@ private struct DDHeatPanel: View {
         let s = m.sample
         VStack(alignment: .leading, spacing: 1) {
             row("CPU", String(format: "%.0f%%", s.cpu), level(s.cpu, 60, 120))
-            row("GPU", s.gpu < 0 ? "-" : String(format: "%.0f%%", s.gpu), level(s.gpu, 30, 60))
-            row("功耗", s.watts < 0 ? "-" : String(format: "%.2fW", s.watts), level(s.watts, 1.5, 3))
+            if s.gpu >= 0 { row("GPU", String(format: "%.0f%%", s.gpu), level(s.gpu, 30, 60)) }
+            row("CPU耗电", s.watts < 0 ? "-" : String(format: "%.2fW", s.watts), level(s.watts, 1.5, 3))
             row("卡顿", "\(s.maxGapMs)ms", s.maxGapMs >= 100 ? .red : (s.maxGapMs >= 34 ? .orange : .white))
             row("发热", thermalText(s.thermal) + (s.lowPower ? " 省电" : ""), thermalColor(s.thermal))
             row("电量", s.battery < 0 ? "-" : String(format: "%.0f%%%@", s.battery * 100, s.charging ? " 充电" : ""), s.charging ? .orange : .white)
