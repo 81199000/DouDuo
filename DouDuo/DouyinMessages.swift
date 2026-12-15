@@ -4574,7 +4574,8 @@ struct DYForwardOfficialScreen: View {
         }
     }
     func send(to contact: DYForwardContact, itemURL: URL, note: String = "", item: DYAweme? = nil) async -> DYForwardReceipt? {
-        if Self.nativeCard, !layoutFixture, let item, let conv = nativeConversationIDs[contact.id] {
+        // 好友列表是原生的；发送只在总闸打开时才走私信接口直发，否则交给后台网页分享框（官方 confirmSharee）
+        if Self.nativeCard, DYNativeIM.directSendAllowed, !layoutFixture, let item, let conv = nativeConversationIDs[contact.id] {
             return await sendNative(to: contact, conversationID: conv, item: item, note: note)
         }
         #if DEBUG && targetEnvironment(simulator)
@@ -4644,6 +4645,7 @@ struct DYForwardOfficialScreen: View {
             case "note-unconfirmed": message = "视频已分享，捎句话发送结果未确认，请到消息中核对，勿重复分享"
             case "rejected": message = "抖音未接受本次转发，请到消息中核对"
             case "missing-recipient" where contact.kind == 2: message = "这个群暂时只能在抖音 App 里转发，尚未发送"
+            case "missing-recipient" where Self.nativeCard: message = "网页分享列表里没有这位朋友，尚未发送；可在抖音 App 里转发"
             case "not-ready", "wrong-work", "missing-recipient": message = "当前作品或朋友列表已变化，请重新打开转发"
             default: message = "发送未确认，请到抖音消息核对，勿重复发送"
             }
