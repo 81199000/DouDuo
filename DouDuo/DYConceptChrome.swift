@@ -712,75 +712,35 @@ extension View {
 }
 
 
-/// 右缘胶囊与系统状态列（时间/电池）同一中线。
-/// Duo 展开横放时系统占用窗口右侧一整列画状态栏，App 无法移动它；这里按窗口右侧安全区宽度
-/// 算出那一列的中线（和经典侧栏同一套光学偏移），把胶囊整体往左挪过去。没有右侧状态列时不动。
+/// 右缘胶囊与系统状态列（时间/电池）同一中线，和简洁/极简的按钮列同一套算法：
+/// 列中线离窗口右缘 = 右侧安全区宽度 / 2 + 光学偏移。概念的两根胶囊本身贴窗口右缘
+/// （中线离右缘 edge + 胶囊宽 / 2），差多少就往左挪多少。没有右侧状态列时不动。
 struct DYStatusColumnAlign: ViewModifier {
     let enabled: Bool
     let tag: String
     @Environment(\.appTheme) private var theme
-    /// 系统状态胶囊中线离窗口右缘的距离；0 = 没找到
-    @State private var target: CGFloat = 0
-    /// 胶囊中线现在离窗口右缘的距离（不含本次挪动）
-    @State private var current: CGFloat = 0
     @State private var lastProbe = ""
 
     func body(content: Content) -> some View {
-        let shift = enabled ? Self.shift(target: target, current: current) : 0
+        let column = DYDuoMetrics.windowRightInset
+        let shift = Self.shift(enabled: enabled, column: column, optical: theme.media.expandedRailOpticalInset)
         return content
             .padding(.trailing, shift)
-            .background {
-                GeometryReader { g in
-                    Color.clear
-                        .onAppear { update(g) }
-                        .onChange(of: g.size) { _, _ in update(g) }
-                        .onChange(of: g.frame(in: .global).maxX) { _, _ in update(g) }
-                        .onChange(of: enabled) { _, _ in update(g) }
-                }
-                .allowsHitTesting(false)
-            }
+            .onAppear { log(column, shift) }
+            .onChange(of: shift) { _, v in log(column, v) }
     }
 
-    static func shift(target: CGFloat, current: CGFloat) -> CGFloat {
-        guard target > 0 else { return 0 }
+    static func shift(enabled: Bool, column: CGFloat, optical: CGFloat) -> CGFloat {
+        guard enabled, column > 20 else { return 0 }
+        let target = column / 2 + optical
+        let current = DYConceptMetrics.edge + DYConceptMetrics.width / 2
         return min(max(0, target - current), 120)
     }
 
-    private func update(_ g: GeometryProxy) {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first(where: { $0.keyWindow != nil })
-        let w = scene?.keyWindow?.bounds.width ?? g.frame(in: .global).maxX
-        let gap = max(0, w - g.frame(in: .global).maxX)
-        let cur = gap + DYConceptMetrics.edge + DYConceptMetrics.width / 2
-        // ① 系统遮挡区：右上角那颗时间/电池胶囊（取靠右、靠上、不太宽的那块）
-        var occl: CGRect?
-        var all: [String] = []
-        if #available(iOS 27.1, *) {
-            for r in g.reservedRegions(kind: .occlusion, layoutDirectionBehavior: .fixed) where r.isActive {
-                let f = r.frame
-                all.append("\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width))x\(Int(f.height))")
-                guard f.width > 8, f.height > 8, f.width < 160, f.midX > g.size.width * 0.6, f.minY < 220 else { continue }
-                if occl == nil || f.midX > occl!.midX { occl = f }
-            }
-        }
-        // ② 状态栏竖条 ③ 窗口右侧安全区一半
-        let bar = scene?.statusBarManager?.statusBarFrame ?? .zero
-        let inset = scene?.keyWindow?.safeAreaInsets ?? .zero
-        var next: CGFloat = 0
-        var src = "none"
-        if let f = occl {
-            next = gap + (g.size.width - f.midX); src = "occl"
-        } else if bar.height > bar.width * 2, bar.width > 20, bar.midX > w / 2 {
-            next = w - bar.midX; src = "bar"
-        } else if inset.right > 20 {
-            next = inset.right / 2 + theme.media.expandedRailOpticalInset; src = "inset"
-        }
-        if abs(next - target) > 0.5 { target = next }
-        if abs(cur - current) > 0.5 { current = cur }
-        let probe = "\(tag) on=\(enabled) src=\(src) target=\(Int(next)) cur=\(Int(cur)) shift=\(enabled ? Int(Self.shift(target: next, current: cur)) : 0) size=\(Int(g.size.width))x\(Int(g.size.height)) win=\(Int(w)) bar=\(Int(bar.minX)),\(Int(bar.minY)),\(Int(bar.width))x\(Int(bar.height)) safe=\(Int(inset.top)),\(Int(inset.right)),\(Int(inset.bottom)) occl=[\(all.joined(separator: " "))]"
-        if probe != lastProbe {
-            lastProbe = probe
-            DYLiveModel.log("DDRAILALIGN " + probe)
-        }
+    private func log(_ column: CGFloat, _ shift: CGFloat) {
+        let probe = "\(tag) on=\(enabled) column=\(Int(column)) shift=\(Int(shift))"
+        guard probe != lastProbe else { return }
+        lastProbe = probe
+        DYLiveModel.log("DDRAILALIGN " + probe)
     }
 }
