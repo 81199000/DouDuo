@@ -200,7 +200,11 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
             if pendingLikes > 0, room == targetRoom { scheduleLikeFlush(for: targetRoom) }
         }
         let token = generation
-        guard DYNative.enabled, DYNative.liveWriteEnabled else { DYLiveModel.log("DDLIKE live state=unavailable why=native-off"); return }
+        guard DYNative.enabled, DYNative.liveWriteEnabled else {
+            // 原生直连点赞会作废登录：改在后台官网直播间里双击播放器（官方点赞入口），等官方点赞请求的回包确认
+            await likeViaWeb(count: count, targetRoom: targetRoom, token: token)
+            return
+        }
         // 房间号取不到就多等几轮（页面刚重载 / 刚进房时 SSR 还没写好），仍取不到就静默放弃，不弹窗
         var rid: String?
         for _ in 0..<6 {
@@ -220,6 +224,55 @@ final class DYLiveChat: NSObject, ObservableObject, WKNavigationDelegate, WKScri
         case .unavailable(let why): DYLiveModel.log("DDLIKE live state=unavailable count=\(count) why=\(why)")
         }
     }
+
+    /// 官网直播间点赞：播放器上的 #LikeLayout 层就是官方双击点赞入口（连点 500ms 内每下记一个赞）。
+    /// 不重发；结果看页面自己发出的 /webcast/room/like/ 回包。
+    private func likeViaWeb(count: Int, targetRoom: String, token: UUID) async {
+        let raw = try? await web.callAsyncJavaScript(Self.webLikeJS, arguments: ["count": count], contentWorld: .page)
+        guard room == targetRoom, generation == token else { return }
+        guard let s = raw as? String, let d = s.data(using: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+            DYLiveModel.log("DDLIKE live via=web state=js-error count=\(count)"); return
+        }
+        DYLiveModel.log("DDLIKE live via=web state=\(o["state"] ?? "-") count=\(count) req=\(o["req"] ?? 0) codes=\(o["codes"] ?? "-")")
+    }
+
+    static let webLikeJS = #"""
+    const layer = document.querySelector('#LikeLayout > div');
+    if (!layer) return JSON.stringify({ state: 'no-layer' });
+    const text = (document.body && document.body.innerText) || '';
+    if (/登录后即可点赞|需先登录/.test(text)) return JSON.stringify({ state: 'login' });
+    if (!window.__ddLikeHook) {
+      window.__ddLikeHook = true; window.__ddLikeLog = [];
+      const rec = (status, body) => { let code = -1; try { code = JSON.parse(body).status_code } catch (e) {} window.__ddLikeLog.push({ status, code }); };
+      const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (m, u) { this.__ddLike = /\/webcast\/room\/like\//.test(String(u)); return open.apply(this, arguments); };
+      XMLHttpRequest.prototype.send = function () {
+        if (this.__ddLike) this.addEventListener('loadend', () => { let b = ''; try { b = this.responseType === '' || this.responseType === 'text' ? this.responseText : '' } catch (e) {} rec(this.status, b); });
+        return send.apply(this, arguments);
+      };
+      const f = window.fetch;
+      window.fetch = function (u, i) {
+        const p = f.apply(this, arguments);
+        if (/\/webcast\/room\/like\//.test(String(u && u.url || u))) p.then(r => r.clone().text().then(b => rec(r.status, b))).catch(() => rec(-1, ''));
+        return p;
+      };
+    }
+    const start = window.__ddLikeLog.length;
+    const r = layer.getBoundingClientRect();
+    const click = () => layer.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0,
+      clientX: r.x + r.width * (0.35 + Math.random() * 0.3), clientY: r.y + r.height * (0.35 + Math.random() * 0.3) }));
+    const sleep = ms => new Promise(z => setTimeout(z, ms));
+    click();
+    for (let i = 0; i < count; i++) { await sleep(110 + Math.floor(Math.random() * 60)); click(); }
+    for (let i = 0; i < 30 && window.__ddLikeLog.length === start; i++) await sleep(100);
+    await sleep(300);
+    const got = window.__ddLikeLog.slice(start);
+    if (/登录后即可点赞/.test((document.body && document.body.innerText) || '')) return JSON.stringify({ state: 'login', req: got.length });
+    if (!got.length) return JSON.stringify({ state: 'unconfirmed', req: 0 });
+    const ok = got.every(x => x.status === 200 && (x.code === 0 || x.code === -1));
+    return JSON.stringify({ state: ok ? 'liked' : 'rejected', req: got.length, codes: got.map(x => x.status + ':' + x.code).join(',') });
+    """#
 
     /// 输入框状态：可用 / 还在加载 / 需要登录 / 被限制。
     /// 未登录时官网不渲染输入框，只在聊天区显示「需先登录，才能开始聊天」，光看有没有输入框会误判成「连接中」。
