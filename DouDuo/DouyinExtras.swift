@@ -2578,6 +2578,8 @@ struct DYMineScreen: View {
             let u = try await bridge.selfProfile()
             user = u; userErr = nil
             Self.cachedUser = u
+            // 作品 / 喜欢列表按 sec_uid 拉：以刚读到的当前账号为准
+            bridge.selfSecCache = u.secUid
             await DYAccountStore.shared.remember(u)   // 登录过的账号存起来，之后可直接切换
         } catch {
             // 有缓存资料时网络抖一下不顶掉页面
