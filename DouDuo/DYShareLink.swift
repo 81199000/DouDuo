@@ -73,7 +73,11 @@ final class DYClipboardLinkWatcher: ObservableObject {
                 // 刚变成前台那一刻读会被系统直接拒绝（不弹提示），等窗口就绪再读
                 try? await Task.sleep(for: .milliseconds(600))
                 guard UIApplication.shared.applicationState == .active else { return }
-                let text = UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString
+                // 读剪贴板是同步跨进程调用，系统弹「允许粘贴」期间会一直等：放到后台读，主线程不卡
+                let text = await Task.detached(priority: .userInitiated) {
+                    UIPasteboard.general.string ?? UIPasteboard.general.url?.absoluteString
+                }.value
+                guard UIApplication.shared.applicationState == .active else { return }
                 DYLiveModel.log("DDSHARELINK read ok=\(text != nil)")
                 if let text { self.handle(text) }
             }
