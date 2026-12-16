@@ -63,12 +63,11 @@ struct DYConceptMoreItem: Identifiable {
     static let selfAnnouncing: Set<String> = ["douyin.concept.speed", DYOrientationLock.moreIdentifier]
 }
 
-/// 导航胶囊可自定义的三格（推荐固定在最上、更多固定在最下，中间三格自己挑）。
+/// 导航胶囊可自定义的三格（推荐固定在最上、更多固定在最下，中间三格自己挑；默认 搜索 / 信息 / 我的，直播在「更多」里）。
 /// 选项 id：内置的 live / messages / mine，或「更多」面板里格子的 id（点了就是那个格子的动作）。
 enum DYConceptNavSlots {
     static let key = "douyin_concept_nav_slots_v1"
-    static let defaults = ["live", "messages", "mine"]
-    static let builtIns: Set<String> = ["live", "messages", "mine"]
+    static let defaults = ["douyin.concept.search", "messages", "mine"]
 
     struct Option: Identifiable { let id: String; let title: String; let icon: String }
     /// 设置页里可选的全部图标（与首页「更多」面板的格子一一对应）
@@ -83,7 +82,7 @@ enum DYConceptNavSlots {
         Option(id: "douyin.quick.muted", title: "静音", icon: "speaker.wave.2"),
         Option(id: "douyin.quick.bgplay", title: "听书", icon: "headphones"),
         Option(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack"),
-        Option(id: DYOrientationLock.moreIdentifier, title: "屏幕方向", icon: "rotate.right"),
+        Option(id: DYOrientationLock.moreIdentifier, title: "锁横屏", icon: "lock.rotation"),
         Option(id: "douyin.concept.speed", title: "倍速", icon: "speedometer"),
         Option(id: "douyin.dislike", title: "不感兴趣", icon: "hand.thumbsdown"),
         Option(id: "douyin.settings", title: "设置", icon: "gearshape"),

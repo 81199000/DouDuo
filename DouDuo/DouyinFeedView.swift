@@ -3021,7 +3021,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @ViewBuilder
     private var conceptNavDock: some View {
         if hidesConceptNavForLandscape {
-            // 横屏收起了导航胶囊；锁着横屏时留一颗解锁按钮，不然转不回竖屏、也点不到「更多」
+            // 横屏收起了导航胶囊；锁着横屏时常驻一颗解锁按钮（播放中也在），不然转不回竖屏、也点不到「更多」
             if conceptOrientation == DYOrientationLock.landscape.rawValue {
                 Button { DYOrientationLock.set(.auto) } label: {
                     Image(systemName: "lock.rotation")
@@ -3030,7 +3030,6 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                         .frame(width: DYRailCapsule.width, height: DYRailCapsule.width)
                         .contentShape(Circle())
                         .ddMediaGlassCircle()
-                        .modifier(DYHiddenWhilePlaying(enabled: true))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("解除横屏锁定")

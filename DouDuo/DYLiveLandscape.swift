@@ -57,10 +57,11 @@ final class DYLiveOrientation: ObservableObject {
     }
 }
 
-/// 「更多」里的屏幕方向锁：自动旋转 / 锁定竖屏 / 锁定横屏，记在本机，下次打开照旧。
+/// 「更多」里的横屏锁：竖屏时点一下转成横屏并锁住；解锁回到跟系统自动横竖屏。记在本机，下次打开照旧。
+/// （横屏时导航胶囊收起，锁定入口只在竖屏的「更多」里；横屏锁住时右下角常驻一颗解锁按钮）
 /// 直播间自己的横竖屏按钮（DYLiveOrientation.lock）优先；离开直播间交还系统时回到这里的设定。
 enum DYOrientationLock: String, CaseIterable, Identifiable {
-    case auto, portrait, landscape
+    case auto, landscape
     static let key = "douyin_orientation_lock_v1"
     static let moreIdentifier = "douyin.quick.orientation"
     var id: String { rawValue }
@@ -73,21 +74,18 @@ enum DYOrientationLock: String, CaseIterable, Identifiable {
         UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
     }
     nonisolated var mask: UIInterfaceOrientationMask? {
-        switch self { case .auto: nil; case .portrait: .portrait; case .landscape: .landscape }
+        switch self { case .auto: nil; case .landscape: .landscape }
     }
-    /// 「更多」里点一下换下一档：自动 → 竖屏 → 横屏 → 自动
-    var next: Self {
-        switch self { case .auto: .portrait; case .portrait: .landscape; case .landscape: .auto }
-    }
+    /// 「更多」里点一下：自动 ⇄ 锁横屏
+    var next: Self { self == .auto ? .landscape : .auto }
+    /// 提示语（切换后弹出）
     var title: String {
-        switch self { case .auto: "自动旋转"; case .portrait: "锁定竖屏"; case .landscape: "锁定横屏" }
+        switch self { case .auto: "已解锁 · 自动横竖屏"; case .landscape: "已锁定横屏" }
     }
-    /// 图标格下面的短字
-    var shortTitle: String {
-        switch self { case .auto: "自动旋转"; case .portrait: "锁竖屏"; case .landscape: "锁横屏" }
-    }
+    /// 图标格下面的字：开关式，亮起 = 锁着
+    var shortTitle: String { "锁横屏" }
     var icon: String {
-        switch self { case .auto: "rotate.right"; case .portrait: "lock.rotation"; case .landscape: "iphone.landscape" }
+        switch self { case .auto: "rotate.right"; case .landscape: "lock.rotation" }
     }
 
     /// 存下并立即转过去，弹一句提示
@@ -122,18 +120,14 @@ enum DYOrientationLock: String, CaseIterable, Identifiable {
     }
 }
 
-/// 列表式「更多」菜单（默认 / 简洁 / 极简 / 经典）里的屏幕方向子菜单
+/// 列表式「更多」菜单（默认 / 简洁 / 极简 / 经典）里的锁定横屏开关
 struct DYOrientationLockMenu: View {
     @AppStorage(DYOrientationLock.key) private var raw = DYOrientationLock.auto.rawValue
     private var lock: DYOrientationLock { DYOrientationLock(rawValue: raw) ?? .auto }
 
     var body: some View {
-        Menu {
-            Picker("屏幕方向", selection: Binding(get: { lock }, set: { DYOrientationLock.set($0) })) {
-                ForEach(DYOrientationLock.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
-            }
-        } label: {
-            Label("屏幕方向 · \(lock.title)", systemImage: lock.icon)
+        Toggle(isOn: Binding(get: { lock == .landscape }, set: { DYOrientationLock.set($0 ? .landscape : .auto) })) {
+            Label("锁定横屏", systemImage: "lock.rotation")
         }
         .accessibilityIdentifier(DYOrientationLock.moreIdentifier)
     }

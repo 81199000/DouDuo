@@ -19,9 +19,10 @@ class OrientationLock(unittest.TestCase):
     def test_live_room_exit_returns_to_user_lock(self):
         self.assertIn("mask ?? DYOrientationLock.current.mask ?? DYOrientationLock.systemDefault", LAND)
 
-    def test_three_states_cycle(self):
-        self.assertIn("case auto, portrait, landscape", LAND)
-        self.assertRegex(LAND, r"case \.auto: \.portrait; case \.portrait: \.landscape; case \.landscape: \.auto")
+    def test_toggle_landscape_lock(self):
+        # 只有「自动」和「锁横屏」两档：竖屏时点一下锁横屏，解锁回系统自动
+        self.assertIn("case auto, landscape", LAND)
+        self.assertIn("var next: Self { self == .auto ? .landscape : .auto }", LAND)
         # 先让系统重新问支持方向，再请求旋转
         a = LAND.index("static func apply()")
         body = LAND[a:a + 600]
@@ -33,6 +34,8 @@ class OrientationLock(unittest.TestCase):
         block = FEED[i:i + 900]
         self.assertIn("DYOrientationLock.landscape.rawValue", block)
         self.assertIn("DYOrientationLock.set(.auto)", block)
+        # 解锁按钮常驻，不随播放淡出（横屏播放时也要点得到）
+        self.assertNotIn("DYHiddenWhilePlaying", block[:block.index("douyin.orientation.unlock")])
 
     def test_unlock_follows_physical_orientation(self):
         self.assertIn("current.mask ?? physicalMask ?? systemDefault", LAND)
@@ -52,8 +55,8 @@ class NavSlots(unittest.TestCase):
         self.assertIn("out.append(moreEntry)", block)
         self.assertLess(block.index('"recommend"'), block.index("slotIDs"))
 
-    def test_defaults_keep_old_layout(self):
-        self.assertIn('static let defaults = ["live", "messages", "mine"]', CHROME)
+    def test_defaults_search_replaces_live(self):
+        self.assertIn('static let defaults = ["douyin.concept.search", "messages", "mine"]', CHROME)
 
     def test_options_match_panel_items(self):
         opts = re.findall(r'Option\(id: ("[^"]+"|[A-Za-z.]+), title', CHROME)
