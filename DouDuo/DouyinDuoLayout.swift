@@ -308,6 +308,77 @@ struct DYRailReservedNudge: ViewModifier {
     }
 }
 
+/// 贴屏幕左 / 右缘的控件避开灵动岛 / 前摄挖孔：只横向往屏内挪，不改竖向位置、不占布局。
+/// 直板机横屏时灵动岛在短边那一侧，正好压住贴边的按钮；竖屏、没相交时不动。
+/// 直板机系统只公开整条状态栏，挖孔位置读 DYCameraCutout（进度圈同一来源）；Duo 外屏走系统遮挡区。
+struct DYIslandSideAvoid: ViewModifier {
+    var gap: CGFloat = 8
+    func body(content: Content) -> some View {
+        DYIslandSideAvoidBox(gap: gap) { content }
+    }
+}
+
+enum DYIslandSideAvoidMath {
+    /// frame / island 都在同一坐标系（窗口）。竖向相交且挖孔压住控件的左缘或右缘时，返回往屏内挪的距离（带符号）
+    static func shift(frame: CGRect, island: CGRect, windowWidth: CGFloat, gap: CGFloat) -> CGFloat {
+        guard frame.width > 1, frame.height > 1, island.width > 1, island.height > 1,
+              island.minY < frame.maxY, island.maxY > frame.minY,
+              island.minX < frame.maxX, island.maxX > frame.minX else { return 0 }
+        // 挖孔在屏幕左半：控件往右让；在右半：往左让
+        if island.midX < windowWidth / 2 { return island.maxX + gap - frame.minX }
+        return island.minX - gap - frame.maxX
+    }
+}
+
+private struct DYIslandSideAvoidBox<Content: View>: View {
+    var gap: CGFloat
+    @ViewBuilder var content: () -> Content
+    @State private var shift: CGFloat = 0
+
+    private struct Probe: Equatable {
+        var frame: CGRect
+        var regions: [CGRect]
+    }
+
+    var body: some View {
+        content()
+            .offset(x: shift)
+            // 量未平移的布局框，平移不会反过来影响测量
+            .background {
+                Color.clear
+                    .onGeometryChange(for: Probe.self) { proxy in
+                        var regions: [CGRect] = []
+                        if #available(iOS 27.1, *) {
+                            for r in proxy.reservedRegions(kind: .occlusion) where r.isActive {
+                                let f = r.frame.offsetBy(dx: proxy.frame(in: .global).minX, dy: proxy.frame(in: .global).minY)
+                                if f.width > 8, f.height > 8, f.width < 70, f.height < 70 { regions.append(f) }
+                            }
+                        }
+                        return Probe(frame: proxy.frame(in: .global), regions: regions)
+                    } action: { probe in
+                        update(probe)
+                    }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+                // 转屏后窗口坐标里的挖孔位置变了，下一次布局会重新量；这里只复位，避免带着旧位移闪一下
+                shift = 0
+            }
+    }
+
+    @MainActor private func update(_ probe: Probe) {
+        let windowWidth = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.keyWindow != nil })?.keyWindow?.bounds.width ?? 0
+        var islands = probe.regions
+        if !DYDuoMetrics.isDuoHardware, let island = DYCameraCutout.islandInWindow() { islands.append(island) }
+        var out: CGFloat = 0
+        for island in islands {
+            let d = DYIslandSideAvoidMath.shift(frame: probe.frame, island: island, windowWidth: windowWidth, gap: gap)
+            if abs(d) > abs(out) { out = d }
+        }
+        if abs(out - shift) > 0.5 { shift = out }
+    }
+}
+
 @available(iOS 27.1, *)
 private struct DYRailReservedNudgeBox<Content: View>: View {
     var railEdge: HorizontalEdge?

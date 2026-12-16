@@ -5098,6 +5098,8 @@ struct DYUpstreamVideoPage: View {
                     if showsDanmakuEntry { danmakuEntry(fg) }
                     if let product = item.product { DYProductPill(product: product, foreground: fg) }
                 }
+                // 直板机横屏时这一行贴左缘，正好压在灵动岛上：相交就整行往屏内让开
+                .modifier(DYIslandSideAvoid())
             }
             HStack(spacing: 8) {
                 Button(action: { if !boost.blocksTap { onAuthor() } }) {
