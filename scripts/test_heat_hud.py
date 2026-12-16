@@ -18,8 +18,8 @@ def check(ok, msg):
 
 
 check('static let key = "douduo_heat_hud_v1"' in hud, "开关键")
-check('Toggle("发热监控浮窗", isOn: $heatHUD)' in settings, "设置里能开关")
-check("@AppStorage(DDHeatMonitor.key) private var heatHUD = false" in settings, "默认关")
+check("DDHeatMonitor" not in settings and "发热监控" not in settings, "设置里不露发热浮窗开关")
+check("UserDefaults.standard.removeObject(forKey: DDHeatMonitor.key)" in app, "存过的开启状态启动时清掉，只认启动参数")
 check(".onChange(of: heatHUD) { _, _ in DDHeatHUD.sync() }" in app, "开关即时生效")
 check("getrusage(RUSAGE_SELF" in hud, "CPU：本进程累计时间")
 check("TASK_POWER_INFO_V2" in hud and "task_gpu_utilisation" in hud, "GPU：本进程 GPU 时间")

@@ -167,6 +167,8 @@ struct DouDuoApp: App {
     @AppStorage(DDHeatMonitor.key) private var heatHUD = false
 
     init() {
+        // 发热浮窗只留给调试：设置里没有开关，存过的开启状态每次启动清掉，只认启动参数 -douduo_heat_hud_v1 YES
+        UserDefaults.standard.removeObject(forKey: DDHeatMonitor.key)
         DDChromeMode.migrateRetiredModes()
         DDNewDefaults.apply()
         DispatchQueue.main.async { DYDebugSeed.applyIfPresent() }
