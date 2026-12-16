@@ -138,6 +138,7 @@ actor DYStorageFiles {
             let name = parts[1]
             if name == offlineWorkDirectoryName { return .offline }
             if name.hasPrefix("CFNetworkDownload_") { return .video }
+            if name == "WebKit" { return .web }
             return name == videoWorkDirectory.lastPathComponent || isLegacyVideoWork(name) ? .video : .other
         case ["Library", "Caches", "dd-videos"]:
             return .video

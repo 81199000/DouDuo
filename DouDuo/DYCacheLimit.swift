@@ -6,11 +6,11 @@ import WebKit
 /// 不含离线视频（用户主动保存的）和诊断日志。超出时依次回收：看过 / 最早的视频缓存 → 其余可再生的图片和网页缓存。
 enum DYCacheLimit {
     static let key = "douduo_cache_limit_mb_v1"
-    /// 单位 MB，0 = 不限制。最小 1 GB：单条视频缓存最大约 400 MB，再小会反复下了又删
-    static let options = [1024, 2048, 5120, 10240, 0]
-    static let defaultMB = 2048
+    /// 单位 MB，0 = 不限制。512 MB 档给空间紧的手机：超大的长视频边下边播会被提前回收，重看时要重下
+    static let options = [512, 1024, 2048, 5120, 10240, 0]
+    static let defaultMB = 1024
     /// 定期检查间隔（秒）
-    static let interval = 300
+    static let interval = 120
 
     static var storedMB: Int {
         UserDefaults.standard.object(forKey: key) as? Int ?? defaultMB
@@ -63,6 +63,11 @@ enum DYCacheLimit {
         await Task.detached(priority: .utility) { DYStreamStore.shared.trim(keepBytes: 0) }.value
         need = await over()
         if need > 0 {
+            // 网页的磁盘缓存可再生（不含登录 cookie），先于已下好的视频清
+            await clearWebCaches()
+            need = await over()
+        }
+        if need > 0 {
             _ = await DYVideoCache.shared.shrink(freeing: need)
             need = await over()
         }
@@ -78,6 +83,27 @@ enum DYCacheLimit {
             need = await over()
         }
         DYLiveModel.log("DDCACHE limit=\(limit >> 20)MB over=\(start >> 20)MB left=\(need >> 20)MB")
+    }
+
+    /// 隐藏签名页 / 消息页的网页缓存：只清磁盘缓存和网页自己缓的视频，不动 cookie 和本地存储（登录态在那）
+    @MainActor
+    static func clearWebCaches() async {
+        await WKWebsiteDataStore.default().removeData(
+            ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeFetchCache],
+            modifiedSince: .distantPast
+        )
+        await Task.detached(priority: .utility) {
+            let media = FileManager.default.temporaryDirectory.appendingPathComponent("WebKit/MediaCache", isDirectory: true)
+            _ = DYStorageFiles.removeIfPresent(media)
+        }.value
+    }
+
+    /// 进后台时顺手收一次：网页缓存每次都清（下次用到再下，很小），总量超限再按规则回收
+    @MainActor
+    static func trimOnBackground() async {
+        await clearWebCaches()
+        await Task.detached(priority: .utility) { DYStreamStore.shared.trim() }.value
+        await enforce()
     }
 
     /// 启动后和之后每隔一段时间检查一次

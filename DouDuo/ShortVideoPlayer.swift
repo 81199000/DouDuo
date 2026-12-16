@@ -677,11 +677,11 @@ struct PlayerPage: View {
                         : (scale: CGFloat(1), offset: CGSize.zero)
                     ZStack {
                         videoPlane
-                            .mask {
+                            .modifier(DDOptionalMask(on: DDOptionalMask<Rectangle>.needed(zoom: videoScale, moved: showsVideoAboveComments || restrictsPlaybackToPane)) {
                                 Rectangle()
                                     .frame(width: fitted.width, height: fitted.height)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
+                            })
                             .scaleEffect(showsVideoAboveComments ? 1 : videoScale)
                             .modifier(DYClosedPortraitAlignment(viewport: geometry.size,
                                                                videoAspect: videoAspect, fills: fillsVideoPlane,
@@ -706,14 +706,14 @@ struct PlayerPage: View {
                                                       target: commentVideoFrame)
                         : (scale: CGFloat(1), offset: CGSize.zero)
                     videoPlane
-                    .mask {
+                    .modifier(DDOptionalMask(on: DDOptionalMask<Rectangle>.needed(zoom: videoScale, moved: showsVideoAboveComments || restrictsPlaybackToPane)) {
                     GeometryReader { geometry in
                         let fitted = DYVideoFit.contentSize(container: geometry.size, videoAspect: videoAspect, fillWidth: fillsVideoPlane)
                         Rectangle()
                             .frame(width: fitted.width, height: fitted.height)
                             .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
                     }
-                    }
+                    })
                     .scaleEffect(showsVideoAboveComments ? 1 : videoScale)
                     .allowsHitTesting(false)
                         // 仅系统铰链 closed 时左贴边；展开、半折、分屏均保持原来的居中。
@@ -2823,7 +2823,7 @@ enum DYResumePolicy {
         label = "\(what) mode=\(mode)"; player = p
         start = CACurrentMediaTime(); last = 0; maxGap = 0; drops = 0; stallAt = []; lastT = -1; frozen = 0; frozenEarly = 0; maxJump = 0
         let l = CADisplayLink(target: target, selector: #selector(Tick.tick(_:)))
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        l.preferredFrameRateRange = DDFrameRateCap.probe
         l.add(to: .main, forMode: .common)
         link = l
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { finish() }
@@ -2870,4 +2870,15 @@ struct DDClockReader<Content: View>: View {
     @ObservedObject var clock: DDPlaybackClock
     @ViewBuilder let content: (Double) -> Content
     var body: some View { content(clock.current) }
+}
+
+/// 视频层的裁剪遮罩只在放大画面时才需要：平时画面层自己已按比例铺好，多套一层遮罩会让每帧走离屏合成，
+/// 系统没法把视频直接交给屏幕显示（多耗 GPU / 屏幕）。DOUDUO_PERF_TRY=MASK 可强制恢复旧做法做对照
+struct DDOptionalMask<M: View>: ViewModifier {
+    static func needed(zoom: CGFloat, moved: Bool) -> Bool { moved || abs(zoom - 1) > 0.001 || DDPerfExperiment.on("MASK") }
+    let on: Bool
+    @ViewBuilder let mask: () -> M
+    func body(content: Content) -> some View {
+        if on { content.mask { mask() } } else { content }
+    }
 }

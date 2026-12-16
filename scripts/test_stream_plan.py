@@ -38,9 +38,9 @@ let bigShape = P.Shape(total: 100_000_000, mediaStart: 700_000, duration: 100)  
 check(P.horizon(shape: bigShape, playhead: nil, current: false, cellular: false) == 700_000 + 6 * 993_000, "head by time when larger")
 let headC = P.horizon(shape: shape, playhead: nil, current: false, cellular: true)
 check(P.horizon(shape: bigShape, playhead: nil, current: false, cellular: true) < P.horizon(shape: bigShape, playhead: nil, current: false, cellular: false), "cellular head smaller")
-// 当前条：播放到 20 秒 → 20 + 30 = 50 秒
+// 当前条：播放到 20 秒 → 20 + 20 = 40 秒
 let cur = P.horizon(shape: shape, playhead: 20, current: true, cellular: false)
-check(cur == 700_000 + 93_000 * 50, "current \(cur)")
+check(cur == 700_000 + 93_000 * 40, "current \(cur)")
 // 最小头部（码率估得太小也至少给 384 KB 画面数据）
 let tiny = P.Shape(total: 50_000_000, mediaStart: 1000, duration: 100_000)
 check(P.horizon(shape: tiny, playhead: nil, current: false, cellular: true) == 1000 + max(P.minimumHeadBytes, P.minimumMediaBytes), "min head")
@@ -49,7 +49,7 @@ check(P.horizon(shape: shape, playhead: 99, current: true, cellular: false) == s
 let longShape = P.Shape(total: 22_000_000, mediaStart: 700_000, duration: 587)
 let baseLong = P.horizon(shape: longShape, playhead: 67, current: true, cellular: false)
 let fedAt: Int64 = 15_853_000
-check(P.topUp(base: baseLong, fedEnd: fedAt, buffered: 2.2, shape: longShape, cellular: false) > fedAt + Int64(longShape.bytesPerSecond * 27), "topup when buffer short")
+check(P.topUp(base: baseLong, fedEnd: fedAt, buffered: 2.2, shape: longShape, cellular: false) > fedAt + Int64(longShape.bytesPerSecond * 22), "topup when buffer short")
 check(P.topUp(base: baseLong, fedEnd: fedAt, buffered: P.lookaheadLongWiFi + 1, shape: longShape, cellular: false) == baseLong, "no topup when buffer full")
 check(P.topUp(base: baseLong, fedEnd: nil, buffered: 2, shape: longShape, cellular: false) == baseLong, "no topup without fed")
 check(P.topUp(base: baseLong, fedEnd: longShape.total - 10, buffered: 0, shape: longShape, cellular: false) == longShape.total, "topup clamp total")
@@ -103,6 +103,11 @@ check(!P.preloadShouldYield(currentBuffered: P.preloadYieldBelow + 1, currentCom
 check(!P.preloadShouldYield(currentBuffered: 0, currentComplete: true), "no yield when local")
 check(!P.preloadShouldYield(currentBuffered: nil, currentComplete: false), "no yield before report")
 check(P.preloadYieldMax > 0 && P.preloadYieldMax <= 10, "yield bounded")
+// 前瞻之外的按需放开：只在停住等数据或缓冲不到 8 秒时给
+check(P.allowsOnDemandStep(starving: true, buffered: 30), "starving always gets data")
+check(P.allowsOnDemandStep(starving: false, buffered: nil), "unknown buffer gets data")
+check(P.allowsOnDemandStep(starving: false, buffered: 3), "low buffer gets data")
+check(!P.allowsOnDemandStep(starving: false, buffered: 20), "full buffer waits for playback")
 print("stream plan ok")
 '''
 
@@ -128,6 +133,7 @@ class StreamPlan(unittest.TestCase):
         self.assertIn("DYStreamStore.shared.setBuffered(id, r.end.seconds - now)", PLAYER)
         self.assertIn("DYStreamStore.shared.noteSeek(id)", PLAYER)
         self.assertIn("DYStreamPlan.topUp(", STREAM)
+        self.assertIn("servingCurrent, DYStreamPlan.allowsOnDemandStep(starving: starving, buffered: playerBuffered)", STREAM)
         self.assertEqual(STREAM.count("DYStreamStore.shared.noteFed(e, upTo:"), 2)
         self.assertNotIn("DYStreamStore.shared.setPlayhead(id, t.seconds)", PLAYER)
         # 划到就算当前条（不等起播），否则长视频互相等永远起不来

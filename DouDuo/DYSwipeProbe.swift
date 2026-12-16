@@ -21,6 +21,7 @@ enum DYSwipeProbe {
         maxGap = 0; drops = 0; lastFrame = 0
         link?.invalidate()
         let l = CADisplayLink(target: target, selector: #selector(Tick.tick(_:)))
+        l.preferredFrameRateRange = DDFrameRateCap.probe
         l.add(to: .main, forMode: .common)
         link = l
         // 1.2 秒后收尾（没走完的也记下，方便看卡在哪段）

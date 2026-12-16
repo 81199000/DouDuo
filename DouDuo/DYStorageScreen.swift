@@ -225,6 +225,7 @@ struct DYStorageScreen: View {
             ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache],
             modifiedSince: .distantPast
         )
+        await DYCacheLimit.clearWebCaches()
 
         await updateUsage()
         cleanupSucceeded = videos && images && chatImages && previews && logs

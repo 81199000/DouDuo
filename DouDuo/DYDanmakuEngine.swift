@@ -63,6 +63,11 @@ final class DYDanmakuEngineView: UIView {
     private var pool: [CALayer] = []
     private var images: [String: CGImage] = [:]
     private var sizes: [String: CGSize] = [:]
+    /// 弹幕文字图在后台线程提前画好（以前出场那一帧在主线程现画：文字 + 阴影光栅化占主线程约两成）
+    private static let renderQueue = DispatchQueue(label: "douduo.danmaku.render", qos: .userInitiated)
+    private var rendering = Set<String>()
+    private var renderGen = 0
+    private var prerenderedTo = 0
     private var lastShown: [String: Double] = [:]   // 去重：同文本 10s 内不重复
     private var link: CADisplayLink?
     private static var loggedOff = false
@@ -102,6 +107,7 @@ final class DYDanmakuEngineView: UIView {
             fontSize = fs
             textOpacity = op
             images.removeAll(); sizes.removeAll()
+            renderGen &+= 1; rendering.removeAll(); prerenderedTo = 0
         }
         maxPerSecond = density.maxPerSecond * 3   // 抖音密度：每秒能出的条数比原来宽
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -124,6 +130,7 @@ final class DYDanmakuEngineView: UIView {
         }
         merge(items)
         if jumped { restart(at: clock.now(Date())) }
+        prerender()
         if clock.playing && hasWork { start() } else { stop() }
         render(clock.now(Date()))
     }
@@ -139,6 +146,32 @@ final class DYDanmakuEngineView: UIView {
         let resumeFrom = cursor < queue.count ? queue[cursor].offset : (lastT >= 0 ? lastT : 0)
         queue = (queue + fresh).sorted { $0.offset == $1.offset ? $0.id < $1.id : $0.offset < $1.offset }
         cursor = queue.firstIndex { $0.offset >= resumeFrom } ?? queue.count
+        prerenderedTo = 0
+    }
+
+    /// 把接下来要出场的几十条先在后台画好，出场时主线程只取图
+    private func prerender() {
+        guard !DDPerfExperiment.off("NEW") else { return }
+        guard cursor < queue.count, prerenderedTo < cursor + 20 else { return }
+        let from = max(cursor, prerenderedTo), end = min(queue.count, cursor + 40)
+        guard from < end else { return }
+        prerenderedTo = end
+        let todo = queue[from..<end].filter { images[$0.id] == nil && !rendering.contains($0.id) }
+        guard !todo.isEmpty else { return }
+        for d in todo { rendering.insert(d.id) }
+        let fs = fontSize, op = textOpacity, gen = renderGen, scale = window?.screen.scale ?? 3
+        Self.renderQueue.async { [weak self] in
+            let out = todo.map { ($0.id, Self.draw($0.text, fontSize: fs, opacity: op, scale: scale)) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for (id, _) in out { self.rendering.remove(id) }
+                guard gen == self.renderGen else { return }
+                if self.images.count > 800 { self.images.removeAll(); self.sizes.removeAll() }
+                for (id, r) in out where self.images[id] == nil {
+                    self.images[id] = r.image; self.sizes[id] = r.size
+                }
+            }
+        }
     }
 
     /// 跳转/重新开始：清屏，从 t 往后排
@@ -152,6 +185,7 @@ final class DYDanmakuEngineView: UIView {
         done.removeAll()
         // 从新位置往后排（抖音：快进/拖动后清屏，从当前时间重新出）
         cursor = queue.firstIndex { $0.offset >= t } ?? queue.count
+        prerenderedTo = 0
         lastT = t
     }
 
@@ -163,10 +197,8 @@ final class DYDanmakuEngineView: UIView {
     private func start() {
         guard link == nil, window != nil, !DDPerfExperiment.off("DANMAKU") else { return }
         let l = CADisplayLink(target: DYDanmakuEngineTick(self), selector: #selector(DYDanmakuEngineTick.tick(_:)))
-        // 发热（serious 及以上）时降到 60 帧：弹幕平移 60 帧肉眼也是顺的
-        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-        l.preferredFrameRateRange = hot ? CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-                                        : CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        // 固定 60 帧：弹幕平移 60 帧肉眼也是顺的；120 帧会让屏幕一直顶在最高刷新率，费电发热
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         l.add(to: .main, forMode: .common)
         link = l
         lastTS = 0
@@ -218,6 +250,7 @@ final class DYDanmakuEngineView: UIView {
         lastT = t
         CATransaction.begin(); CATransaction.setDisableActions(true)
         spawn(upTo: t, screen: w)
+        prerender()
         var keep: [DYFlying] = []
         keep.reserveCapacity(flying.count)
         for f in flying {
@@ -310,26 +343,34 @@ final class DYDanmakuEngineView: UIView {
     private func image(for d: DYDanmaku) -> CGImage? {
         if let i = images[d.id] { return i }
         if images.count > 800 { images.removeAll(); sizes.removeAll() }
+        let r = Self.draw(d.text, fontSize: fontSize, opacity: textOpacity, scale: window?.screen.scale ?? 3)
+        images[d.id] = r.image
+        sizes[d.id] = r.size
+        return r.image
+    }
+
+    /// 画一条弹幕的文字图（任意线程可调）。标准色域就够：弹幕是白字，不需要广色域缓冲
+    nonisolated private static func draw(_ s: String, fontSize: CGFloat, opacity: CGFloat, scale: CGFloat) -> (image: CGImage?, size: CGSize) {
         let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
         let shadow = NSShadow()
         shadow.shadowColor = UIColor.black.withAlphaComponent(0.7)
         shadow.shadowBlurRadius = 1.5
         shadow.shadowOffset = CGSize(width: 0, height: 1)
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: font, .foregroundColor: UIColor.white.withAlphaComponent(textOpacity), .shadow: shadow,
+            .font: font, .foregroundColor: UIColor.white.withAlphaComponent(opacity), .shadow: shadow,
         ]
-        let text = d.text as NSString
+        let text = s as NSString
         let size = text.size(withAttributes: attrs)
         let pad: CGFloat = 3
         let box = CGSize(width: ceil(size.width) + pad * 2, height: ceil(size.height) + pad * 2)
-        let fmt = UIGraphicsImageRendererFormat.preferred()
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = scale
         fmt.opaque = false
+        fmt.preferredRange = .standard
         let img = UIGraphicsImageRenderer(size: box, format: fmt).image { _ in
             text.draw(at: CGPoint(x: pad, y: pad), withAttributes: attrs)
         }
-        images[d.id] = img.cgImage
-        sizes[d.id] = box
-        return img.cgImage
+        return (img.cgImage, box)
     }
 }
 

@@ -59,6 +59,90 @@ struct DYConceptMoreItem: Identifiable {
     /// 点完收起面板（跳页类动作收；开关类留着方便连着调）
     var closes = true
     let action: () -> Void
+    /// 自己会弹提示的格子（倍速报档位、屏幕方向报锁定状态），不再补一句「已开启 / 已关闭」
+    static let selfAnnouncing: Set<String> = ["douyin.concept.speed", DYOrientationLock.moreIdentifier]
+}
+
+/// 导航胶囊可自定义的三格（推荐固定在最上、更多固定在最下，中间三格自己挑）。
+/// 选项 id：内置的 live / messages / mine，或「更多」面板里格子的 id（点了就是那个格子的动作）。
+enum DYConceptNavSlots {
+    static let key = "douyin_concept_nav_slots_v1"
+    static let defaults = ["live", "messages", "mine"]
+    static let builtIns: Set<String> = ["live", "messages", "mine"]
+
+    struct Option: Identifiable { let id: String; let title: String; let icon: String }
+    /// 设置页里可选的全部图标（与首页「更多」面板的格子一一对应）
+    static let options: [Option] = [
+        Option(id: "live", title: "直播", icon: "dot.radiowaves.left.and.right"),
+        Option(id: "messages", title: "信息", icon: "bubble.left.and.bubble.right"),
+        Option(id: "mine", title: "我的", icon: "person.crop.circle"),
+        Option(id: "douyin.concept.follow", title: "关注", icon: "person.2"),
+        Option(id: "douyin.concept.search", title: "搜索", icon: "magnifyingglass"),
+        Option(id: "douyin.concept.immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right"),
+        Option(id: DYVideoFit.moreIdentifier, title: "铺满", icon: "rectangle.expand.vertical"),
+        Option(id: "douyin.quick.muted", title: "静音", icon: "speaker.wave.2"),
+        Option(id: "douyin.quick.bgplay", title: "听书", icon: "headphones"),
+        Option(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack"),
+        Option(id: DYOrientationLock.moreIdentifier, title: "屏幕方向", icon: "rotate.right"),
+        Option(id: "douyin.concept.speed", title: "倍速", icon: "speedometer"),
+        Option(id: "douyin.dislike", title: "不感兴趣", icon: "hand.thumbsdown"),
+        Option(id: "douyin.settings", title: "设置", icon: "gearshape"),
+    ]
+
+    /// 存的是逗号分隔的三个 id；坏值 / 不认识的 id 回到该格默认
+    static func decode(_ raw: String) -> [String] {
+        let known = Set(options.map(\.id))
+        let parts = raw.split(separator: ",").map(String.init)
+        return defaults.indices.map { i in i < parts.count && known.contains(parts[i]) ? parts[i] : defaults[i] }
+    }
+    static func encode(_ slots: [String]) -> String { slots.joined(separator: ",") }
+    static func option(_ id: String) -> Option? { options.first { $0.id == id } }
+}
+
+/// 设置 → 导航胶囊图标：给三格各挑一个
+struct DYConceptNavSlotsScreen: View {
+    @AppStorage(DYConceptNavSlots.key) private var raw = DYConceptNavSlots.encode(DYConceptNavSlots.defaults)
+    private var slots: [String] { DYConceptNavSlots.decode(raw) }
+
+    var body: some View {
+        List {
+            Section {
+                DDSettingRow(icon: "house.fill", tint: DDSettingTint.gray, title: "推荐") {
+                    Text("固定").font(.subheadline).foregroundStyle(.secondary)
+                }
+                ForEach(0..<3, id: \.self) { i in
+                    let cur = DYConceptNavSlots.option(slots[i])
+                    DDSettingRow(icon: cur?.icon ?? "questionmark", tint: DDSettingTint.blue, title: "第 \(i + 2) 格") {
+                        Picker("第 \(i + 2) 格", selection: Binding(get: { slots[i] }, set: { set(i, $0) })) {
+                            ForEach(DYConceptNavSlots.options) { o in Label(o.title, systemImage: o.icon).tag(o.id) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("settings.navSlot.\(i)")
+                    }
+                }
+                DDSettingRow(icon: "ellipsis", tint: DDSettingTint.gray, title: "更多") {
+                    Text("固定").font(.subheadline).foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("换下来的直播 / 信息 / 我的会放进「更多」面板里，照样能点到。")
+            }
+            Section {
+                Button("恢复默认") { raw = DYConceptNavSlots.encode(DYConceptNavSlots.defaults) }
+                    .disabled(slots == DYConceptNavSlots.defaults)
+                    .accessibilityIdentifier("settings.navSlot.reset")
+            }
+        }
+        .navigationTitle("导航胶囊图标")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// 选了别的格已在用的图标：两格对调，不出现两个一样的
+    private func set(_ i: Int, _ id: String) {
+        var s = slots
+        if let j = s.firstIndex(of: id), j != i { s[j] = s[i] }
+        s[i] = id
+        raw = DYConceptNavSlots.encode(s)
+    }
 }
 
 @available(iOS 27.1, *)
@@ -95,30 +179,75 @@ struct DYConceptNavCapsule: View {
     private var entries: [Entry] {
         var out: [Entry] = []
         if showsChannels {
-            out += [
-                Entry(id: "recommend", title: "推荐", icon: channel == .recommend ? "house.fill" : "house",
-                      selected: channel == .recommend, action: { onChannel(.recommend) }),
-                Entry(id: "live", title: "直播", icon: "dot.radiowaves.left.and.right",
-                      selected: channel == .live, action: { onChannel(.live) }),
-            ]
+            // 推荐固定最上、更多固定最下；中间三格按设置「导航胶囊图标」来
+            out.append(Entry(id: "recommend", title: "推荐", icon: channel == .recommend ? "house.fill" : "house",
+                             selected: channel == .recommend, action: { onChannel(.recommend) }))
+            out += slotIDs.compactMap(slotEntry)
+            out.append(moreEntry)
+            return out
         } else if channel == nil {
             // 在「我的 / 信息」页：顶栏不在，给一格回首页
             out.append(Entry(id: "home", title: "首页", icon: "house", selected: false,
                              action: { onHome?() ?? onChannel(.recommend) }))
         }
-        return out + [
-            Entry(id: "messages", title: unread > 0 ? "信息 · \(unreadText) 条" : "信息",
-                  icon: messagesSelected ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
-                  selected: messagesSelected, action: onMessages),
-            Entry(id: "mine", title: "我的", icon: mineSelected ? "person.crop.circle.fill" : "person.crop.circle",
-                  selected: mineSelected, action: onMine),
-        ] + (showsChannels ? [] : [
+        return out + [messagesEntry, mineEntry,
             Entry(id: "immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right", selected: false, action: onImmersive),
             Entry(id: "settings", title: "设置", icon: "gearshape", selected: false, action: { onSettings?() }),
-        ]) + [
-            // 再点一下「更多」收回去
-            Entry(id: "more", title: "更多", icon: "ellipsis", selected: moreOpen, action: { setMore(!moreOpen) }),
+            moreEntry,
         ]
+    }
+
+    @AppStorage(DYConceptNavSlots.key) private var slotsRaw = DYConceptNavSlots.encode(DYConceptNavSlots.defaults)
+    private var slotIDs: [String] { DYConceptNavSlots.decode(slotsRaw) }
+
+    private var liveEntry: Entry {
+        Entry(id: "live", title: "直播", icon: "dot.radiowaves.left.and.right",
+              selected: channel == .live, action: { onChannel(.live) })
+    }
+    private var messagesEntry: Entry {
+        Entry(id: "messages", title: unread > 0 ? "信息 · \(unreadText) 条" : "信息",
+              icon: messagesSelected ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
+              selected: messagesSelected, action: onMessages)
+    }
+    private var mineEntry: Entry {
+        Entry(id: "mine", title: "我的", icon: mineSelected ? "person.crop.circle.fill" : "person.crop.circle",
+              selected: mineSelected, action: onMine)
+    }
+    /// 再点一下「更多」收回去
+    private var moreEntry: Entry {
+        Entry(id: "more", title: "更多", icon: "ellipsis", selected: moreOpen, action: { setMore(!moreOpen) })
+    }
+
+    /// 自定义格：内置三项直接用；其余取「更多」面板里同 id 的格子（当前页面没有这个格子就空着）
+    private func slotEntry(_ id: String) -> Entry? {
+        switch id {
+        case "live": return liveEntry
+        case "messages": return messagesEntry
+        case "mine": return mineEntry
+        default:
+            guard let item = moreItems.first(where: { $0.id == id }) else { return nil }
+            return Entry(id: id, title: item.title, icon: item.icon, selected: item.isOn == true, action: {
+                item.action()
+                if let was = item.isOn, !DYConceptMoreItem.selfAnnouncing.contains(item.id) { DYActionHUD.toggled(item.title, !was) }
+            })
+        }
+    }
+
+    /// 「更多」面板实际显示的格子：已放到胶囊上的不重复；被换下来的直播 / 信息 / 我的排到最前
+    private var panelItems: [DYConceptMoreItem] {
+        guard showsChannels else { return moreItems }
+        let used = Set(slotIDs)
+        var lifted: [DYConceptMoreItem] = []
+        if !used.contains("live") {
+            lifted.append(DYConceptMoreItem(id: "douyin.concept.live", title: "直播", icon: liveEntry.icon) { onChannel(.live) })
+        }
+        if !used.contains("messages") {
+            lifted.append(DYConceptMoreItem(id: "douyin.tab.messages", title: messagesEntry.title, icon: messagesEntry.icon, action: onMessages))
+        }
+        if !used.contains("mine") {
+            lifted.append(DYConceptMoreItem(id: "douyin.concept.mine", title: "我的", icon: mineEntry.icon, action: onMine))
+        }
+        return lifted + moreItems.filter { !used.contains($0.id) }
     }
 
     private var unreadText: String { unread > 99 ? "99+" : String(unread) }
@@ -186,7 +315,7 @@ struct DYConceptNavCapsule: View {
             }
             .padding(.leading, 6)
             LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(moreItems) { item in moreTile(item) }
+                ForEach(panelItems) { item in moreTile(item) }
             }
         }
         .padding(14)
@@ -206,7 +335,7 @@ struct DYConceptNavCapsule: View {
             if item.closes { setMore(false) }
             item.action()
             // 开关类：面板里的高亮不够显眼，再给一句提示（新状态 = 原状态取反）
-            if let was = item.isOn, item.id != "douyin.concept.speed" { DYActionHUD.toggled(item.title, !was) }
+            if let was = item.isOn, !DYConceptMoreItem.selfAnnouncing.contains(item.id) { DYActionHUD.toggled(item.title, !was) }
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: item.icon)
@@ -288,7 +417,8 @@ struct DYConceptNavCapsule: View {
         Button(action: e.action) { glyph }
             .buttonStyle(.plain)
             .accessibilityLabel(e.title)
-            .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : e.id == "more" ? "douyin.more" : "douyin.concept.\(e.id)")
+            .accessibilityIdentifier(e.id == "messages" ? "douyin.tab.messages" : e.id == "more" ? "douyin.more"
+                                     : e.id.contains(".") ? "nav.\(e.id)" : "douyin.concept.\(e.id)")
             .accessibilityValue(e.id == "more" ? (moreOpen ? "已展开" : "") : "")
             .accessibilityValue(e.id == "messages" && unread > 0 ? "\(unread) 条未读" : e.selected ? "已选择" : "")
     }

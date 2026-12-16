@@ -10,6 +10,8 @@ final class DouDuoAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         if let lock = DYLiveOrientation.lock { return lock }
+        // 「更多」里锁了竖屏 / 横屏
+        if let lock = DYOrientationLock.current.mask { return lock }
         // 没锁时保持原样：iPhone 与 Info.plist 一致（竖屏 + 左右横屏），iPad 仍允许倒置竖屏
         return UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
     }
@@ -162,6 +164,7 @@ struct DouDuoApp: App {
     /// 进直播间 / 沉浸模式隐藏时间 / 信号：只能挂在根上才生效（页面嵌在分页容器里，它自己的 statusBarHidden 传不到窗口）
     @ObservedObject private var statusBar = DDStatusBarPolicy.shared
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
+    @AppStorage(DDHeatMonitor.key) private var heatHUD = false
 
     init() {
         DDChromeMode.migrateRetiredModes()
@@ -172,9 +175,9 @@ struct DouDuoApp: App {
         // 通知里的抖音视频 / 主页链接也在抖多里打开
         ODNoticeStore.openInApp = { DYClipboardLinkWatcher.shared.openLink($0) }
         // 信息里的图片/封面都走网页：默认的 URLCache 又小又是内存为主，进聊天每次都要重新下载。
-        // 放大到 512MB 磁盘（跨启动复用），能省掉大部分重复请求。
-        URLCache.shared = URLCache(memoryCapacity: 64 << 20,
-                                   diskCapacity: 512 << 20,
+        // 放大到 128MB 磁盘（跨启动复用）：聊天图够用，再大只是堆着占空间。
+        URLCache.shared = URLCache(memoryCapacity: 32 << 20,
+                                   diskCapacity: 128 << 20,
                                    diskPath: "dd-url-cache")
         // 自动清理以前版本漏在 tmp 里的视频下载残留（分段目录 / 半截下载），老用户升级后不用手动点清理
         DYStorageFiles.cleanLeftoversAtLaunch()
@@ -236,6 +239,10 @@ struct DouDuoApp: App {
             .statusBarHidden(statusBar.hidden)
             // 概念模式不再全局藏时间 / 信号：只在 Duo 外屏播放时藏，由首页按播放状态上报 immersive
             .onAppear { statusBar.concept = false }
+            // 发热监控浮窗：设置里开关，切回前台时按场景重挂
+            .onAppear { DDHeatHUD.sync() }
+            .onChange(of: heatHUD) { _, _ in DDHeatHUD.sync() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { DDHeatHUD.sync() } }
             #if DEBUG
             .overlay(alignment: .topLeading) { DDAppearanceStateProbe() }
             #endif
@@ -245,6 +252,7 @@ struct DouDuoApp: App {
             .modifier(ODNoticeHost())
             .task(id: scenePhase) {
                 if scenePhase == .active { await DYOfflineDownloads.shared.refreshRetention() }
+                if scenePhase == .background { await DYCacheLimit.trimOnBackground() }
             }
             // 我的反馈：回到前台拉一次处理进度（有进行中的反馈才请求）
             .task(id: scenePhase) {

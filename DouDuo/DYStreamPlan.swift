@@ -9,12 +9,13 @@ enum DYStreamPlan {
     static let reviveAfterBackground: TimeInterval = 2
 
     /// 当前播放的条：比播放位置多下几秒（流量 / 不卡 的平衡点）
-    static let lookaheadWiFi: Double = 30
-    static let lookaheadCellular: Double = 18
-    /// 长视频（3 分钟以上）码率高、下一段 moov 也大，30/18 秒前瞻偶尔接不上，
+    /// 刷视频大多看几秒就划走，多下的基本白下：压到 20 / 15 秒，省流量也少让 Wi-Fi 满速收包发热
+    static let lookaheadWiFi: Double = 20
+    static let lookaheadCellular: Double = 15
+    /// 长视频（3 分钟以上）码率高、下一段 moov 也大，前瞻比短视频多留 5 秒，
     /// 播放到后半段会等数据。只在长视频上放宽，短视频仍用原值，不多吃流量。
-    static let lookaheadLongWiFi: Double = 45
-    static let lookaheadLongCellular: Double = 26
+    static let lookaheadLongWiFi: Double = 25
+    static let lookaheadLongCellular: Double = 20
     static func lookahead(duration: Double, cellular: Bool) -> Double {
         guard duration > 180 else { return cellular ? lookaheadCellular : lookaheadWiFi }
         return cellular ? lookaheadLongCellular : lookaheadLongWiFi
@@ -125,8 +126,19 @@ enum DYStreamPlan {
         guard let fedEnd, let buffered, buffered.isFinite else { return base }
         let short = Self.lookahead(duration: shape.duration, cellular: cellular) - max(0, buffered)
         guard short > 0 else { return base }
-        let extra = fedEnd + Int64(shape.bytesPerSecond * short * 1.5)
+        let extra = fedEnd + Int64(shape.bytesPerSecond * short * 1.2)
         return min(shape.total, max(base, extra))
+    }
+
+    /// 播放器自己的缓冲还剩不到这么多秒，才在前瞻之外按需放开一小段
+    static let onDemandLowWater: Double = 8
+
+    /// 当前条的播放器要的数据超出前瞻：只在它真快没得播（停住等数据 / 缓冲不到 8 秒）时放开一小段。
+    /// 缓冲充足时让它等播放推进，下载量跟着播放速度走，不会几秒内把整条长视频下完。
+    static func allowsOnDemandStep(starving: Bool, buffered: Double?) -> Bool {
+        if starving { return true }
+        guard let buffered, buffered.isFinite else { return true }
+        return buffered < onDemandLowWater
     }
 
     /// 跳着读（拖进度 / 尾部 moov）给的临时窗口
