@@ -457,6 +457,17 @@ final class DYStreamStore: @unchecked Sendable {
     }
     private var topUpLogged = Date.distantPast
 
+    /// 当前条缓冲见底（且不是整条已在本地）：非当前条的下载先让路
+    func currentNeedsBandwidth() -> Bool {
+        lock.lock()
+        let id = currentID, ahead = id.flatMap { buffered[$0] }
+        let e = id.flatMap { cid in entries.values.filter { $0.id == cid }.max { $0.lastUsed < $1.lastUsed } }
+        lock.unlock()
+        guard let id else { return false }
+        var complete = DYVideoCache.localURL(id) != nil
+        if !complete, let e { e.lock.lock(); complete = e.complete; e.lock.unlock() }
+        return DYStreamPlan.preloadShouldYield(currentBuffered: ahead, currentComplete: complete)
+    }
     /// 播放器前面还缓冲着几秒（没报过 / 刚拖过进度 = nil）
     func bufferedSeconds(_ id: String) -> Double? { lock.lock(); defer { lock.unlock() }; return buffered[id] }
 
@@ -1036,6 +1047,17 @@ final class DYStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
         // 是不是当前条每次现查：补货、取文件信息、预热时开的播放器请求都不带优先级，
         // 划到这条之后还按预热排在闸外，这段又已标成「正在下」，播放器只能干等它。
         var level = DYStreamStore.shared.isCurrent(e.id) ? 1 : priority
+        // 当前条缓冲见底时，非当前条（含下一条）的新请求先等，不跟它分带宽；最多等 preloadYieldMax 秒
+        if level < 1 {
+            let yieldT0 = Date()
+            while Date().timeIntervalSince(yieldT0) < DYStreamPlan.preloadYieldMax,
+                  !DYStreamStore.shared.isCurrent(e.id), DYStreamStore.shared.currentNeedsBandwidth() {
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            let held = Date().timeIntervalSince(yieldT0)
+            if held > 1 { DYLiveModel.log("DDSTREAMYIELD \(e.id.suffix(6)) 让当前条 \(Int(held * 1000))ms") }
+            if DYStreamStore.shared.isCurrent(e.id) { level = 1 }
+        }
         var gated = false
         if level < 0.5 {
             while !(await DYStreamGate.shared.tryAcquirePreload()) {

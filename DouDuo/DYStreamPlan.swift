@@ -41,6 +41,17 @@ enum DYStreamPlan {
 
     static let minimumHeadBytes: Int64 = 384 * 1024
 
+    /// 当前条缓冲低于这么多秒时，非当前条的新下载先等一等，带宽先给正在看的
+    static let preloadYieldBelow: Double = 8
+    /// 让路最多等这么久，之后照常下（暂停 / 播放器不报缓冲时也不会把预热一直卡住）
+    static let preloadYieldMax: Double = 6
+
+    /// 非当前条要不要给当前条让路：当前条已整条在本地、或还没报过缓冲（刚划到）都不让
+    static func preloadShouldYield(currentBuffered: Double?, currentComplete: Bool) -> Bool {
+        guard !currentComplete, let b = currentBuffered, b.isFinite else { return false }
+        return b < preloadYieldBelow
+    }
+
     // MARK: 区间
 
     /// 合并后的有序不重叠区间 [lower, upper)
