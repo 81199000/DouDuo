@@ -19,7 +19,8 @@ check(app.index("DDNewDefaults.apply()") > app.index("DDChromeMode.migrateRetire
 check("DDNewDefaults.announce(shared.feed)" in feed, "首页出来后提示一次")
 dock = feed[feed.index("    private var hidesConceptNavForLandscape: Bool {"):feed.index("    /// 概念简洁：信息 / 我的页右下角也是这根导航胶囊")]
 check("return hingeClosed && (vSize == .compact || feedHost.width > feedHost.height)" in dock and "return vSize == .compact" in dock, "直板机横屏、Duo 外屏横放都收起导航胶囊")
-check("if hidesConceptNavForLandscape {\n            EmptyView()" in dock, "横屏时不画黑色导航胶囊")
+_land = dock[dock.index("if hidesConceptNavForLandscape {"):dock.index("} else if #available(iOS 27.1, *) {", dock.index("if hidesConceptNavForLandscape {"))]
+check("DYConceptNavCapsule" not in _land and "DYOrientationLock.landscape.rawValue" in _land, "横屏时不画黑色导航胶囊（只在锁横屏时留一颗解锁按钮）")
 rail = feed[feed.index("    private func conceptTopRail("):feed.index("    private var hidesConceptNavForLandscape: Bool {")]
 check("let navHidden = hidesConceptNavForLandscape" in rail and "DYConceptRailLayout.fitting(h - 24" in rail, "胶囊收起时按钮列按整屏高度取尺寸")
 check("navHidden ? max(12, (h - layout.height) / 2)" in rail, "胶囊收起时按钮列上下居中")

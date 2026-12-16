@@ -3019,7 +3019,24 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @ViewBuilder
     private var conceptNavDock: some View {
         if hidesConceptNavForLandscape {
-            EmptyView()
+            // 横屏收起了导航胶囊；锁着横屏时留一颗解锁按钮，不然转不回竖屏、也点不到「更多」
+            if conceptOrientation == DYOrientationLock.landscape.rawValue {
+                Button { DYOrientationLock.set(.auto) } label: {
+                    Image(systemName: "lock.rotation")
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .foregroundStyle(theme.media.onMedia.color(for: scheme))
+                        .frame(width: DYRailCapsule.width, height: DYRailCapsule.width)
+                        .contentShape(Circle())
+                        .ddMediaGlassCircle()
+                        .modifier(DYHiddenWhilePlaying(enabled: true))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("解除横屏锁定")
+                .accessibilityIdentifier("douyin.orientation.unlock")
+                .padding(.trailing, 12).padding(.bottom, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+            }
         } else if #available(iOS 27.1, *) {
             DYConceptNavCapsule(channel: tab, mineSelected: false, messagesSelected: false,
                                 unread: noticeUnread, immersive: DYImmersiveState.shared.on && tab != .live,
@@ -3064,6 +3081,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @AppStorage("douyin_muted_v1") private var conceptMuted = false
     @AppStorage("douyin_bg_play_v1") private var conceptBgPlay = false
     @AppStorage("douyin_autoplay_v1") private var conceptAutoNext = false
+    @AppStorage(DYOrientationLock.key) private var conceptOrientation = DYOrientationLock.auto.rawValue
     @AppStorage(DYVideoFit.preferenceKey) private var conceptFill = DYVideoFit.defaultFillWidth
 
     /// 概念简洁「更多」对话框：关注 / 搜索 / 沉浸，再接铺满、静音、听书、连播和设置
@@ -3084,6 +3102,11 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                               isOn: conceptBgPlay, closes: false) { conceptBgPlay.toggle() },
             DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
                               isOn: conceptAutoNext, closes: false) { conceptAutoNext.toggle() },
+            {
+                let o = DYOrientationLock(rawValue: conceptOrientation) ?? .auto
+                return DYConceptMoreItem(id: DYOrientationLock.moreIdentifier, title: o.shortTitle, icon: o.icon,
+                                         isOn: o != .auto, closes: false) { DYOrientationLock.set(o.next) }
+            }(),
             DYConceptMoreItem(id: "douyin.concept.speed", title: playbackRate == 1 ? "倍速" : String(format: "%g×", playbackRate),
                               icon: "speedometer", isOn: playbackRate != 1, closes: false) { cycleConceptRate() },
             DYConceptMoreItem(id: "douyin.dislike", title: "不感兴趣", icon: "hand.thumbsdown") {
@@ -3775,6 +3798,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     @AppStorage("douyin_muted_v1") private var muted = false
     @AppStorage("douyin_bg_play_v1") private var bgPlay = false
     @AppStorage("douyin_autoplay_v1") private var autoNext = false
+    @AppStorage(DYOrientationLock.key) private var orientationLock = DYOrientationLock.auto.rawValue
     @AppStorage(DYVideoFit.preferenceKey) private var autoFit = true
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
@@ -4784,6 +4808,11 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                               isOn: bgPlay, closes: false) { bgPlay.toggle() },
             DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
                               isOn: autoNext, closes: false) { autoNext.toggle() },
+            {
+                let o = DYOrientationLock(rawValue: orientationLock) ?? .auto
+                return DYConceptMoreItem(id: DYOrientationLock.moreIdentifier, title: o.shortTitle, icon: o.icon,
+                                         isOn: o != .auto, closes: false) { DYOrientationLock.set(o.next) }
+            }(),
         ]
         return out
     }
@@ -4803,6 +4832,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 .accessibilityIdentifier("douyin.quick.bgplay")
             Toggle(isOn: DYActionHUD.announcing($autoNext, "连播")) { Label("自动连播", systemImage: "play.square.stack") }
                 .accessibilityIdentifier("douyin.quick.autonext")
+            DYOrientationLockMenu()
         }
         Section { DYSettingsButton() }
     }
@@ -5335,6 +5365,7 @@ struct DYUpstreamVideoPage: View {
                     .accessibilityIdentifier("douyin.quick.bgplay")
                 Toggle(isOn: DYActionHUD.announcing($autoNext, "连播")) { Label("自动连播", systemImage: "play.square.stack") }
                     .accessibilityIdentifier("douyin.quick.autonext")
+                DYOrientationLockMenu()
             }
             if bridge != nil {
                 Button("稍后再看", systemImage: "clock") { addWatchLater() }

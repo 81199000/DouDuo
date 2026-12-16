@@ -10,6 +10,8 @@ final class DouDuoAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         if let lock = DYLiveOrientation.lock { return lock }
+        // 「更多」里锁了竖屏 / 横屏
+        if let lock = DYOrientationLock.current.mask { return lock }
         // 没锁时保持原样：iPhone 与 Info.plist 一致（竖屏 + 左右横屏），iPad 仍允许倒置竖屏
         return UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
     }

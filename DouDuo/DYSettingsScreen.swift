@@ -72,6 +72,13 @@ struct DYSettingsScreen: View {
                             Toggle("按钮胶囊", isOn: $conceptRailGlass).labelsHidden().tint(Color(uiColor: .systemGreen))
                                 .accessibilityIdentifier("settings.conceptRailGlass")
                         }
+                        NavigationLink {
+                            DYConceptNavSlotsScreen()
+                        } label: {
+                            DDSettingRow(icon: "square.grid.3x1.below.line.grid.1x2", tint: DDSettingTint.gray, title: "导航胶囊图标",
+                                         subtitle: "换掉推荐以外的三个图标") { EmptyView() }
+                        }
+                        .accessibilityIdentifier("settings.navSlots")
                     }
                 } header: { Text("界面") }
 
