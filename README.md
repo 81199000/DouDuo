@@ -43,7 +43,7 @@
 - 搜索（联想词、热搜、历史）、喜欢 / 收藏 / 观看历史 / 稍后再看、作者主页与作品列表
 - 保存视频 / 图集到相册
 
-每个版本的改动见 [更新说明](docs/releases/) 或 [发行版](https://github.com/81199000/DouDuo/releases)（国内镜像 [Gitee](https://gitee.com/remon8/douduo/releases)）。
+每个版本的改动见 [更新说明](docs/releases/) 或 [发行版](https://github.com/81199000/DouDuo/releases)。
 
 <a id="下载与签名安装国内用户"></a>
 
@@ -107,7 +107,7 @@
 | --- | --- |
 | OneDuo 官方源（抖多 / 果多 / 音多，一个源全有） | `https://dl.oneduo.app/source.json` |
 
-> 以前加过 Gitee 源的不用改，两个源内容一样；新加的请用官方源。
+> Gitee 镜像已停用，以前加过 Gitee 源的请删掉，改加上面的官方源。
 
 在源里点抖多 → 下载 → **资源 → App** 里点它 → **签名** → **安装**。以后有新版，在源里下拉刷新再装一次，会覆盖旧版，登录状态保留。
 
@@ -132,7 +132,7 @@
 - **经典布局**需要 iOS 27.1 及以上，主要按 iPhone Duo 适配，普通 iPhone 和 iPad 也能用。
 - 抖音风控时会弹出官方验证页，通过后自动继续；抖音接口改版时需要跟着更新。
 
-欢迎在 [GitHub](https://github.com/81199000/DouDuo/issues) 提 Issue / PR（国内也可以在 [Gitee](https://gitee.com/remon8/douduo/issues) 提）。
+欢迎在 [GitHub](https://github.com/81199000/DouDuo/issues) 提 Issue / PR。
 
 ## 原理
 

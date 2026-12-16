@@ -1,7 +1,7 @@
 // 启动时检查有没有新版本。
 // 读发行版页 releases/latest 的跳转，最终 URL 就是 .../releases/tag/vX.Y.Z，从中取版本号（不走 API，免限流）。
 // GitHub 仓库 81199000/DouDuo（公开）。更新统一指向自家 oneduo.app：
-// 版本号先读 dl.oneduo.app 上的软件源（Cloudflare R2，发版时同步，不限流），读不到再看 Gitee 的 releases/latest 跳转；
+// 版本号先读 dl.oneduo.app 上的软件源（Cloudflare R2，发版时同步，不限流），读不到再看 GitHub 的 releases/latest 跳转；
 // 更新方式：打开电脑上的一键签自动装新版（登录态保留）；「去一键签更新」打开 oneduo.app（没装一键签的从这里下载）。
 import Foundation
 import UIKit
@@ -14,8 +14,6 @@ struct DDUpdate: Equatable {
 
 enum DDUpdateChecker {
     static let repo = "81199000/DouDuo"
-    /// 国内镜像（公开），更新检查和下载页以它为准
-    static let giteeRepo = "remon8/douduo"
     /// 用户点过「关闭 / 去更新」的版本，记下来就不再提示这个版本
     static let dismissedKey = "douduo_dismissed_update_v1"
     /// 自家分发：软件源（R2）与更新页
@@ -54,8 +52,8 @@ enum DDUpdateChecker {
            let update = parseSource(data) {
             return update
         }
-        // 2. 兜底：Gitee 发行版 releases/latest 跳转
-        for page in ["https://gitee.com/\(giteeRepo)/releases/latest"] {
+        // 2. 兜底：GitHub 发行版 releases/latest 跳转
+        for page in ["https://github.com/\(repo)/releases/latest"] {
             guard let url = URL(string: page) else { continue }
             var req = URLRequest(url: url, timeoutInterval: 12)
             req.setValue("DouDuo-iOS", forHTTPHeaderField: "User-Agent")
