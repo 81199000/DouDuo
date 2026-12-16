@@ -6093,8 +6093,6 @@ struct DYCommentPanel: View {
     @State private var imageLoading = false
     @State private var digged: Set<String> = []
     @State private var diggShown: [String: Int] = [:]
-    @State private var relatedWords: [String] = []
-    @State private var relatedQuery: DYRelatedQuery?
     @Environment(\.dyOpenSearch) private var openSearch
     @Environment(\.dyOpenCommentAuthor) private var openCommentAuthor
     @State private var listAtTop = true
@@ -6160,26 +6158,6 @@ struct DYCommentPanel: View {
         }
     }
 
-    private var relatedSearch: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 12) {
-                Text("相关搜索").font(.caption).foregroundStyle(.themeTextSecondary)
-                ForEach(relatedWords, id: \.self) { word in
-                    Button { searchRelated(word) } label: {
-                        Label(word, systemImage: "magnifyingglass")
-                            .font(.footnote).lineLimit(1)
-                            .foregroundStyle(theme.accent.color(for: scheme))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .scrollIndicators(.hidden)
-        .clipped()
-        .accessibilityIdentifier("douyin.comments.relatedSearch")
-    }
-
     private var commentHeading: some View {
         VStack(spacing: 0) {
             Group {
@@ -6208,12 +6186,6 @@ struct DYCommentPanel: View {
             }
             .padding(.horizontal, 16)
             .padding(.trailing, showsCaption ? trailingInset : headerTrailingInset)
-            if !relatedWords.isEmpty {
-                relatedSearch
-                    .padding(.horizontal, 16)
-                    .padding(.trailing, trailingInset)
-                    .padding(.bottom, showsCaption ? 0 : 4)
-            }
             if !showsCaption { Divider() }
         }
         .foregroundStyle(.themeTextPrimary)
@@ -6289,25 +6261,6 @@ struct DYCommentPanel: View {
                 withAnimation(.snappy) { proxy.scrollTo(h, anchor: .center) }
             }
             }
-            if !relatedWords.isEmpty {
-                Divider()
-                ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
-                        Text("相关搜索").font(.caption).foregroundStyle(.themeTextSecondary)
-                        ForEach(relatedWords, id: \.self) { word in
-                            Button { searchRelated(word) } label: {
-                                Label(word, systemImage: "magnifyingglass")
-                                    .font(.footnote).lineLimit(1)
-                                    .foregroundStyle(theme.accent.color(for: scheme))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                }
-                .scrollIndicators(.hidden)
-                .accessibilityIdentifier("douyin.comments.relatedSearch")
-            }
             Divider()
             inputBar
         }
@@ -6318,10 +6271,6 @@ struct DYCommentPanel: View {
             if fillsPane { Color.ddBackground } else { GlassBackground() }
         }
         .modifier(DYRailReservedNudge(disabled: fillsPane))
-        .task(id: aweme.id) { relatedWords = await bridge.relatedSearch(for: aweme) }
-        .fullScreenCover(item: $relatedQuery) { query in
-            DYRelatedSearchScreen(bridge: bridge, word: query.word)
-        }
         .onDisappear { saveCommentPosition() }
         .onReceive(bridge.$signReady) { ok in signDone(ok) }
     }
@@ -6336,10 +6285,6 @@ struct DYCommentPanel: View {
             .onGeometryChange(for: CGFloat.self) { geo in
                 DYDuoMetrics.bottomSafeAreaOverlap(in: geo)
             } action: { bottomSafeArea = $0 }
-            .task(id: aweme.id) { relatedWords = await bridge.relatedSearch(for: aweme) }
-            .fullScreenCover(item: $relatedQuery) { query in
-                DYRelatedSearchScreen(bridge: bridge, word: query.word)
-            }
             .onDisappear { saveCommentPosition() }
             .onReceive(bridge.$signReady) { ok in signDone(ok) }
     }
@@ -6471,13 +6416,6 @@ struct DYCommentPanel: View {
                 }
             }
         }
-    }
-
-    private func searchRelated(_ word: String) {
-        guard let openSearch else { relatedQuery = DYRelatedQuery(word: word); return }
-        onClose?()
-        // Let a compact comment sheet dismiss before the video host presents search.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openSearch(word) }
     }
 
     private var inputBar: some View {

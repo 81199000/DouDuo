@@ -439,7 +439,8 @@ extension DYRecommendFeedHost {
     }
 
     func openSearch() {
-        DYSearchSession.transition { showComments = false; searchSession = DYSearchSession() }
+        let current = currentID.flatMap { id in feed.items.first { $0.id == id } }
+        DYSearchSession.transition { showComments = false; searchSession = DYSearchSession(context: current) }
     }
 
     /// 自动连播：播完滑到下一条；快到底时先补一页

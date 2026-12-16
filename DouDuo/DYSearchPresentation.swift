@@ -21,8 +21,11 @@ final class DYSearchSession: Identifiable {
     var users: DYSearchPager<DYSearchUser>?
     var lives: DYSearchPager<DYLiveRoom>?
     var videos: DYPagedModel?
+    /// 点搜索时正在看的视频：拿它的「相关搜索」词当搜索框暗字，直接点搜索就搜这个词
+    let context: DYAweme?
+    var hint: String?
 
-    init(query: String = "") { initialQuery = query }
+    init(query: String = "", context: DYAweme? = nil) { initialQuery = query; self.context = context }
 
     static func transition(_ update: () -> Void) {
         var transaction = Transaction(animation: nil)
