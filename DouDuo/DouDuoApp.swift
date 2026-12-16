@@ -173,9 +173,9 @@ struct DouDuoApp: App {
         // 通知里的抖音视频 / 主页链接也在抖多里打开
         ODNoticeStore.openInApp = { DYClipboardLinkWatcher.shared.openLink($0) }
         // 信息里的图片/封面都走网页：默认的 URLCache 又小又是内存为主，进聊天每次都要重新下载。
-        // 放大到 512MB 磁盘（跨启动复用），能省掉大部分重复请求。
-        URLCache.shared = URLCache(memoryCapacity: 64 << 20,
-                                   diskCapacity: 512 << 20,
+        // 放大到 128MB 磁盘（跨启动复用）：聊天图够用，再大只是堆着占空间。
+        URLCache.shared = URLCache(memoryCapacity: 32 << 20,
+                                   diskCapacity: 128 << 20,
                                    diskPath: "dd-url-cache")
         // 自动清理以前版本漏在 tmp 里的视频下载残留（分段目录 / 半截下载），老用户升级后不用手动点清理
         DYStorageFiles.cleanLeftoversAtLaunch()
@@ -250,6 +250,7 @@ struct DouDuoApp: App {
             .modifier(ODNoticeHost())
             .task(id: scenePhase) {
                 if scenePhase == .active { await DYOfflineDownloads.shared.refreshRetention() }
+                if scenePhase == .background { await DYCacheLimit.trimOnBackground() }
             }
             // 我的反馈：回到前台拉一次处理进度（有进行中的反馈才请求）
             .task(id: scenePhase) {

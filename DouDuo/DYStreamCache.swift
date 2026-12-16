@@ -296,7 +296,7 @@ final class DYStreamStore: @unchecked Sendable {
         return d
     }()
     /// 部分缓存最多留多少条（按最近使用淘汰）
-    static let keep = 30
+    static let keep = 15
 
     private let lock = NSLock()
     private var entries: [String: DYStreamEntry] = [:]
@@ -489,7 +489,7 @@ final class DYStreamStore: @unchecked Sendable {
     }
 
     /// 边下边播的半截文件最多占多少（超了按最近使用淘汰）
-    static let keepBytes: Int64 = 300 * 1024 * 1024
+    static let keepBytes: Int64 = 150 * 1024 * 1024
 
     /// 清理边下边播目录（启动时 + 每次换条时）。以前这个函数没人调，半截文件一直堆着不删。
     /// 规则：已整条收进正式缓存的、孤儿文件直接删；其余按最近使用留 keep 条且不超过 keepBytes。

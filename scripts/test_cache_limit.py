@@ -16,8 +16,10 @@ fails = []
 def check(cond, msg):
     if not cond: fails.append(msg)
 
-check("static let options = [1024, 2048, 5120, 10240, 0]" in limit, "上限档位含不限制(0)")
-check("static let defaultMB = 2048" in limit, "默认上限 2 GB")
+check("static let options = [512, 1024, 2048, 5120, 10240, 0]" in limit, "上限档位含 512MB 和不限制(0)")
+check("static let defaultMB = 1024" in limit, "默认上限 1 GB")
+check("DYCacheLimit.trimOnBackground()" in app, "进后台顺手回收")
+check("static let keepBytes: Int64 = 150 * 1024 * 1024" in stream, "边下边播半截文件最多 150MB")
 check('Picker("缓存上限"' in screen and "DYCacheLimit.key" in screen, "储存空间页有缓存上限选项")
 check("DYCacheLimit.enforce()" in screen, "改上限后立即回收")
 check("DYCacheLimit.startMonitoring()" in app, "启动后定期检查")
