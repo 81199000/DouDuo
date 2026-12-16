@@ -677,7 +677,7 @@ struct PlayerPage: View {
                         : (scale: CGFloat(1), offset: CGSize.zero)
                     ZStack {
                         videoPlane
-                            .modifier(DDOptionalMask(on: !DDPerfExperiment.off("MASK")) {
+                            .modifier(DDOptionalMask(on: DDOptionalMask<Rectangle>.needed(zoom: videoScale, moved: showsVideoAboveComments || restrictsPlaybackToPane)) {
                                 Rectangle()
                                     .frame(width: fitted.width, height: fitted.height)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -706,7 +706,7 @@ struct PlayerPage: View {
                                                       target: commentVideoFrame)
                         : (scale: CGFloat(1), offset: CGSize.zero)
                     videoPlane
-                    .modifier(DDOptionalMask(on: !DDPerfExperiment.off("MASK")) {
+                    .modifier(DDOptionalMask(on: DDOptionalMask<Rectangle>.needed(zoom: videoScale, moved: showsVideoAboveComments || restrictsPlaybackToPane)) {
                     GeometryReader { geometry in
                         let fitted = DYVideoFit.contentSize(container: geometry.size, videoAspect: videoAspect, fillWidth: fillsVideoPlane)
                         Rectangle()
@@ -2872,8 +2872,10 @@ struct DDClockReader<Content: View>: View {
     var body: some View { content(clock.current) }
 }
 
-/// 对照用：MASK 关掉时视频层不套遮罩（遮罩会让画面层走离屏合成，系统没法把视频直接交给屏幕显示）
+/// 视频层的裁剪遮罩只在放大画面时才需要：平时画面层自己已按比例铺好，多套一层遮罩会让每帧走离屏合成，
+/// 系统没法把视频直接交给屏幕显示（多耗 GPU / 屏幕）。DOUDUO_PERF_TRY=MASK 可强制恢复旧做法做对照
 struct DDOptionalMask<M: View>: ViewModifier {
+    static func needed(zoom: CGFloat, moved: Bool) -> Bool { moved || abs(zoom - 1) > 0.001 || DDPerfExperiment.on("MASK") }
     let on: Bool
     @ViewBuilder let mask: () -> M
     func body(content: Content) -> some View {
