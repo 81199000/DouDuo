@@ -97,6 +97,12 @@ let read2: (Int64, Int) -> Data? = { o, n in o + 8 <= 64 ? Data(file2[Int(o)..<m
 check(P.mediaStart(total: 3_000_000, read: read2) == 32, "mdat-first media start")
 // 数据不够：返回 nil（等下次）
 check(P.mediaStart(total: 3_000_000, read: { _, _ in nil }) == nil, "unknown yet")
+// 当前条缓冲见底时预热让路：低于阈值才让；整条在本地 / 还没报缓冲不让
+check(P.preloadShouldYield(currentBuffered: 2, currentComplete: false), "yield when low")
+check(!P.preloadShouldYield(currentBuffered: P.preloadYieldBelow + 1, currentComplete: false), "no yield when enough")
+check(!P.preloadShouldYield(currentBuffered: 0, currentComplete: true), "no yield when local")
+check(!P.preloadShouldYield(currentBuffered: nil, currentComplete: false), "no yield before report")
+check(P.preloadYieldMax > 0 && P.preloadYieldMax <= 10, "yield bounded")
 print("stream plan ok")
 '''
 
@@ -132,6 +138,10 @@ class StreamPlan(unittest.TestCase):
         self.assertIn("func adoptStreamed(", CACHE)
         # 不同清晰度不混字节
         self.assertIn("knownTotal != total", STREAM)
+        # 预热让路接在下载入口、有等待上限，且排除当前条
+        self.assertIn("DYStreamStore.shared.currentNeedsBandwidth()", STREAM)
+        self.assertIn("< DYStreamPlan.preloadYieldMax", STREAM)
+        self.assertIn("DYStreamPlan.preloadShouldYield(", STREAM)
         # NSLock 不可重入：持有 e.lock 期间不能再调会拿同一把锁的方法
         import re
         held = False
