@@ -677,11 +677,11 @@ struct PlayerPage: View {
                         : (scale: CGFloat(1), offset: CGSize.zero)
                     ZStack {
                         videoPlane
-                            .mask {
+                            .modifier(DDOptionalMask(on: !DDPerfExperiment.off("MASK")) {
                                 Rectangle()
                                     .frame(width: fitted.width, height: fitted.height)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
+                            })
                             .scaleEffect(showsVideoAboveComments ? 1 : videoScale)
                             .modifier(DYClosedPortraitAlignment(viewport: geometry.size,
                                                                videoAspect: videoAspect, fills: fillsVideoPlane,
@@ -706,14 +706,14 @@ struct PlayerPage: View {
                                                       target: commentVideoFrame)
                         : (scale: CGFloat(1), offset: CGSize.zero)
                     videoPlane
-                    .mask {
+                    .modifier(DDOptionalMask(on: !DDPerfExperiment.off("MASK")) {
                     GeometryReader { geometry in
                         let fitted = DYVideoFit.contentSize(container: geometry.size, videoAspect: videoAspect, fillWidth: fillsVideoPlane)
                         Rectangle()
                             .frame(width: fitted.width, height: fitted.height)
                             .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
                     }
-                    }
+                    })
                     .scaleEffect(showsVideoAboveComments ? 1 : videoScale)
                     .allowsHitTesting(false)
                         // 仅系统铰链 closed 时左贴边；展开、半折、分屏均保持原来的居中。
@@ -2870,4 +2870,13 @@ struct DDClockReader<Content: View>: View {
     @ObservedObject var clock: DDPlaybackClock
     @ViewBuilder let content: (Double) -> Content
     var body: some View { content(clock.current) }
+}
+
+/// 对照用：MASK 关掉时视频层不套遮罩（遮罩会让画面层走离屏合成，系统没法把视频直接交给屏幕显示）
+struct DDOptionalMask<M: View>: ViewModifier {
+    let on: Bool
+    @ViewBuilder let mask: () -> M
+    func body(content: Content) -> some View {
+        if on { content.mask { mask() } } else { content }
+    }
 }
