@@ -428,10 +428,19 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         return try await context.call(body, args: args, attempts: 1)
     }
 
+    // WebKit 在后台回收页面后可以自行载入新文档，未必经过 reload()。
+    // 仅在新文档实际替换旧页面时失效，取消导航不影响仍在使用的页面。
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard startURL.host == "www.douyin.com" else { return }
+        ready = false
+        markSignPending()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        let gen = signGen
         // 安全 SDK 在 load 之后还要初始化一小会儿
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            guard let self else { return }
+            guard let self, self.signGen == gen else { return }
             self.ready = true
             self.pageFailCount = 0
             self.releaseReadyWaiters()
@@ -448,10 +457,12 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
                     }
                 }
                 #endif
-                let gen = self.signGen
+                guard gen == self.signGen else { return }
                 let hooked = await self.waitWriteHooks(seconds: 10)
+                guard gen == self.signGen else { return }
                 let state = await self.writeHookState()
                 if hooked { await self.finishSigning(gen: gen) }
+                guard gen == self.signGen else { return }
                 self.web.evaluateJavaScript(Self.quietPageJS) { r, _ in
                     DYLiveModel.log("DDQUIET \(r.map { String(describing: $0) } ?? "nil") hooked=\(hooked) \(state) \(self.startURL.host ?? "")")
                 }
@@ -500,7 +511,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
 
     /// 签名 SDK 挂好后，再等本页登录凭证刷新完（最多 12 秒，没等到也放行并记日志）
     private func finishSigning(gen: Int) async {
-        guard startURL.host == "www.douyin.com", gen == signGen, !signReady else { return }
+        guard startURL.host == "www.douyin.com", ready, gen == signGen, !signReady else { return }
         let t0 = Date()
         var beat = false
         while Date().timeIntervalSince(t0) < 12, gen == signGen {
