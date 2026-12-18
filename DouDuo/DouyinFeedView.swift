@@ -2023,10 +2023,14 @@ final class DYFeedModel: ObservableObject {
         defer { loading = false }
         let epoch = offlineEpoch
         let want = 6
+        // 列表是空的（冷启动 / 下拉刷新）：先拿到能播的第一条就返回让它起播，剩下的由划动时的补拉接上；
+        // 否则要凑满 6 条、竖横比例还要对上，接口连着几页没竖屏时要白等好几页（每页约 2 秒）
+        let firstScreen = items.isEmpty
+        let enough = firstScreen ? 1 : want
         var added = fill(want)
         do {
             var pages = 0
-            while added < want && pages < 8 && (hasMore || items.isEmpty) {
+            while added < enough && pages < 8 && (hasMore || items.isEmpty) {
                 let r = try await bridge.fetchFeed()
                 guard !Task.isCancelled, !offlinePlayback, epoch == offlineEpoch else { return }
                 pages += 1
@@ -2040,6 +2044,8 @@ final class DYFeedModel: ObservableObject {
                 pool.append(contentsOf: fresh)
                 hasMore = r.hasMore || !r.items.isEmpty
                 added += fill(want - added)
+                // 首屏这一页比例凑不上（全是横屏）也先按原顺序放进来，别为了比例让用户干等
+                if firstScreen, added == 0, !landscapeOnlyActive { added += fill(want, relaxed: true) }
             }
             // 竖横凑不齐（如接口连着几页没竖屏）时按原顺序补，横屏限定不放宽
             if added == 0, !landscapeOnlyActive { added += fill(want, relaxed: true) }
