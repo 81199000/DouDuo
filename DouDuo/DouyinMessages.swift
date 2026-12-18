@@ -4135,6 +4135,7 @@ struct DYForwardScreen: View {
         .onAppear {
             panelVisible = true
             model.presented = true
+            model.cancelIdleRelease()
             model.resetRevive()
             model.pickStatus = ""
             let work = item.webURL.lastPathComponent
@@ -4151,6 +4152,7 @@ struct DYForwardScreen: View {
             panelVisible = false
             model.presented = false
             if onlineActionsAllowed { model.cancelPreparation() }
+            model.scheduleIdleRelease()
             if !usesClassicLayout && bubbleAnchor == nil && !fromOfflineLibrary { DDPlayback.shared.releaseCover() }
         }
     }
@@ -4407,8 +4409,7 @@ struct DYForwardOfficialScreen: View {
     private var opening: Task<Void, Never>?
     /// 转发面板正开着：后台预热不许换页（会把正在用的朋友列表换掉）
     var presented = false
-    private var preloadTask: Task<Void, Never>?
-    /// 预热时网页挂在这里（主窗口里一个看不见的 1×1 小格子）：不在窗口里的 WKWebView 脚本会被限速
+    /// 发送时网页挂在这里（主窗口里一个看不见的 1×1 小格子）：不在窗口里的 WKWebView 脚本会被限速
     private static let preloadHolder: UIView = {
         let v = UIView(frame: CGRect(x: -4, y: -4, width: 1, height: 1))
         v.isUserInteractionEnabled = false
@@ -4416,54 +4417,31 @@ struct DYForwardOfficialScreen: View {
         v.alpha = 0.01
         return v
     }()
-
-    /// 后台预热：当前视频停稳 3 秒后，把这条视频的官网分享页和朋友名单提前准备好——点转发时朋友直接就在。
-    /// 只预热共享的 cachedNative；转发面板开着、正在发送、没登录、App 不在前台时都不动。
-    func preload(_ url: URL) {
-        preloadTask?.cancel()
-        guard nativeOnly, !layoutFixture, !Self.pickerFixture else { return }
-        preloadID = url.lastPathComponent
-        DYLiveModel.log("DDFORWARD preload queue work=\(url.lastPathComponent.suffix(6))")
-        preloadTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+    /// 刷视频时不再预加载分享网页：网页只在点发送时才建、才加载，发完闲置一会就整个释放
+    private var idleRelease: Task<Void, Never>?
+    static let idleReleaseSeconds: Double = 45
+    func scheduleIdleRelease() {
+        idleRelease?.cancel()
+        guard nativeOnly, !layoutFixture, !Self.pickerFixture, retainedWeb != nil || web != nil else { return }
+        idleRelease = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.idleReleaseSeconds))
             guard let self, !Task.isCancelled else { return }
-            guard !self.presented, !self.sending, UIApplication.shared.applicationState == .active else {
-                DYLiveModel.log("DDFORWARD preload skip presented=\(self.presented) sending=\(self.sending) state=\(UIApplication.shared.applicationState.rawValue)")
-                return
-            }
-            let cache = DYMessageCache.shared
-            await cache.prepare()
-            guard !Task.isCancelled, !self.presented, !self.sending, cache.hasSession, !cache.accountScope.isEmpty else {
-                DYLiveModel.log("DDFORWARD preload skip session=\(cache.hasSession) scope=\(!cache.accountScope.isEmpty)")
-                return
-            }
-            let t0 = Date()
-            if self.accountScope != cache.accountScope {
-                // 第一次（或换了账号）：恢复朋友缓存 + 原生会话列表
-                self.restorePeople(scope: cache.accountScope)
-            }
-            let id = url.lastPathComponent
-            let web = self.retainedWeb ?? DYForwardWebContainer.makeWeb(model: self)
-            if self.retainedWeb == nil { self.retainedWeb = web }
-            self.web = web
-            web.navigationDelegate = self; web.uiDelegate = self
-            if web.window == nil { Self.park(web) }
-            guard web.url?.lastPathComponent != id, self.expectedID != id || web.url == nil else {
-                DYLiveModel.log("DDFORWARD preload hit work=\(id.suffix(6)) contacts=\(self.contacts.count) ready=\(self.readyForSend)")
-                return
-            }
-            self.expectedID = id
-            web.load(URLRequest(url: url))
-            DYLiveModel.log("DDFORWARD preload work=\(id.suffix(6)) contacts=\(self.contacts.count) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+            self.releaseIdleWeb()
         }
     }
-    /// 划走了：这条还没开始预热就别预热了
-    /// 只取消这条视频自己排的预热：划走时旧页「失焦」可能晚于新页「聚焦」到达，不能把新页刚排的取消掉
-    func cancelPreload(_ url: URL) {
-        guard preloadID == url.lastPathComponent else { return }
-        preloadTask?.cancel(); preloadTask = nil; preloadID = ""
+    func cancelIdleRelease() { idleRelease?.cancel(); idleRelease = nil }
+    private func releaseIdleWeb() {
+        guard !presented, !sending, backgroundSend == nil, let w = retainedWeb ?? web else { return }
+        opening?.cancel(); opening = nil; reviving?.cancel(); reviving = nil
+        w.stopLoading()
+        w.navigationDelegate = nil; w.uiDelegate = nil
+        w.removeFromSuperview()
+        retainedWeb = nil; web = nil
+        readyForSend = false; bridgeFailed = false; pickerReady = false
+        expectedID = ""; navigationGeneration = UUID()
+        DYLiveModel.log("DDFORWARD web-release idle")
     }
-    private var preloadID = ""
+
     /// 把网页挂回主窗口里看不见的小格子（预热和面板关闭后共用）
     static func park(_ web: WKWebView) {
         guard web.superview == nil || web.window == nil, let window = keyWindow() else { return }
@@ -4604,6 +4582,7 @@ struct DYForwardOfficialScreen: View {
                 DYActionHUD.show(why, icon: "exclamationmark.circle.fill", duration: 3.5)
             }
             DYLiveModel.log("DDFORWARD bg-send done ok=\(receipt != nil) ms=\(ms) msg=\(self.message)")
+            if !self.presented { self.scheduleIdleRelease() }
         }
         return true
     }
@@ -4633,6 +4612,7 @@ struct DYForwardOfficialScreen: View {
         sendIssue = nil
         preparationCancelled = false; dispatched = false
         sending = true; message = "正在准备转发…"
+        idleRelease?.cancel(); idleRelease = nil
         defer { if accountScope == account { sending = false; dispatched = false; if !confirmed { sendIssue = message } } }
         await DYMessageCache.shared.prepare()
         guard DYMessageCache.shared.accountScope == account else { message = "登录账号已变化，尚未发送，请重新打开分享"; return nil }

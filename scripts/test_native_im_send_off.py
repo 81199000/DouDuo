@@ -19,6 +19,11 @@ checks = [
     ("没预热时现建网页", 'DYLiveModel.log("DDFORWARD send web-create")' in msg),
     ("发完弹轻提示", 'DYActionHUD.show("已发送给 \\(name)", icon: "paperplane.fill", duration: 2.5)' in msg),
 ]
+feed = (root / "DouyinFeedView.swift").read_text()
+checks += [
+    ("刷视频不预加载分享网页", "cachedNative.preload" not in feed and "func preload(" not in msg),
+    ("闲置后释放分享网页", 'DYLiveModel.log("DDFORWARD web-release idle")' in msg and "model.scheduleIdleRelease()" in msg),
+]
 streak = (root / "DYStreakKeeper.swift").read_text()
 sender = (root / "DYChatWebSender.swift").read_text()
 live = (root / "DouyinLiveChat.swift").read_text()

@@ -3719,13 +3719,9 @@ struct DYVideoPage: View {
         .modifier(DYForwardFeedbackPresentation(bottomInset: insets.bottom, isCurrent: isCurrent))
         .onAppear {
             if isCurrent { DYTwoFingerCurrentVideo.author = item.author; DYTwoFingerCurrentVideo.video = item }
-            if isCurrent, bridge != nil { DYForwardWebModel.cachedNative.preload(item.webURL) }
         }
         .onChange(of: isCurrent) { _, on in
             if on { DYTwoFingerCurrentVideo.author = item.author; DYTwoFingerCurrentVideo.video = item }
-            // 转发朋友提前备好：停在这条 3 秒后后台把官网分享页和朋友名单准备好，点转发直接出
-            if on, bridge != nil { DYForwardWebModel.cachedNative.preload(item.webURL) }
-            else if !on { DYForwardWebModel.cachedNative.cancelPreload(item.webURL) }
         }
     }
 }
