@@ -1,7 +1,7 @@
 // swift-tools-version: 5.7
 import PackageDescription
 
-// VLCKit（MobileVLCKit 3.6.0，来自 tylerjonesio/vlckit-spm）。
+// VLCKit（VideoLAN 官方 MobileVLCKit 3.7.5，libvlc 3.0.24）。
 // 二进制太大（约 1GB）不进 git：首次编译前跑 `./scripts/fetch-vlckit.sh` 下载到本目录。
 let package = Package(
     name: "VLCKit",
