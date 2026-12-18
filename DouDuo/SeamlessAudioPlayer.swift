@@ -1178,6 +1178,8 @@ final class DDSeamlessController {
         stream?.cancel()
         stream = nil
         videoPlayer = nil
+        // 回调闭包捕获了整页（含 @State 播放器），不清掉就成环：页面拆了播放器也放不掉
+        onBackgroundEnded = nil
         mode = .preparing
     }
 }

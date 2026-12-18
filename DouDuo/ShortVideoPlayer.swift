@@ -864,7 +864,11 @@ struct PlayerPage: View {
             DDPlayback.shared.unregister(playbackID)
             telemetry.end()
             pageLife.alive = false
+            pageLife.onEnded = nil
             teardown()
+            // 拆页兜底：teardown 走「还给预热池」分支时不 reset，这里把捕获整页的回调也断掉
+            seamAudio.onBackgroundEnded = nil
+            ffWatch.detach()
         }
         // 切后台 / 来电 / 下拉控制中心立刻停声（否则退出 App 声音还在响）
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
