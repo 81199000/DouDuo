@@ -30,3 +30,5 @@ Local.xcconfig
 .env.*
 !.env.example
 *.dl_secret
+Vendor/VLCKit/*.tar.xz
+Vendor/VLCKit/MobileVLCKit-binary/

@@ -48,7 +48,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Vendor/VLCKit/VLCKit-all.xcframework
-          key: vlckit-3.6.0-${{ runner.os }}-${{ runner.arch }}
+          key: vlckit-3.7.5-${{ runner.os }}-${{ runner.arch }}
 
       - name: 下载 VLCKit
         if: steps.vlckit.outputs.cache-hit != 'true'
