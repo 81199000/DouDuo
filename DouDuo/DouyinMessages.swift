@@ -1280,6 +1280,42 @@ struct DYMessagesScreen: View {
     }
     @MainActor private static var lastConceptReserve: CGFloat = -1
 
+    /// 右缘按钮列所在那一条里，系统遮挡区（状态栏时间 / 信号圈 / 摄像头）的下沿；没有就 0。
+    /// 遮挡区只报一部分时，Duo 右侧有系统状态列就至少按屏高 1/4 算（时间 + 信号圈约占到那里）
+    @available(iOS 27.1, *)
+    private static func trailingStatusBottom(_ geo: GeometryProxy) -> CGFloat {
+        let w = geo.size.width, h = geo.size.height
+        let strip = CGRect(x: w - 80, y: 0, width: 80, height: h)
+        var bottom: CGFloat = 0
+        for region in geo.reservedRegions(kind: .occlusion) where region.isActive {
+            let f = region.frame
+            guard f.width > 1, f.height > 1, f.minY < h / 2, f.intersects(strip) else { continue }
+            bottom = max(bottom, f.maxY)
+        }
+        if DYDuoMetrics.isDuoHardware, DYDuoMetrics.windowRightInset > 20 { bottom = max(bottom, h * 0.25) }
+        return min(bottom, h * 0.45)
+    }
+
+    /// 取放得下的最大尺寸：整列（返回键 + 分类胶囊）顶边要落在状态列下沿 + 8 以下
+    private static func conceptRailLayout(height h: CGFloat, rows: Int, hasBack: Bool,
+                                          statusBottom: CGFloat, backGap: CGFloat) -> DYConceptRailLayout {
+        let base = DYConceptRailLayout.forScreen(height: h, avatar: false)
+        guard hasBack, statusBottom > 0 else { return base }
+        let backExtra = DYConceptMetrics.width + backGap
+        let limit = max(12, statusBottom + 8)
+        func fits(_ l: DYConceptRailLayout) -> Bool {
+            let capsule = DYConceptRailLayout.verticalPadding * 2 + l.rowHeight * CGFloat(rows) + l.spacing * CGFloat(max(0, rows - 1))
+            let bottom = DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: capsule)
+            return h - bottom - capsule - backExtra >= limit
+        }
+        if fits(base) { return base }
+        for i in 1...20 {
+            let l = DYConceptRailLayout.at(CGFloat(i) / 20, avatar: false)
+            if fits(l) { return l }
+        }
+        return DYConceptRailLayout.at(1, avatar: false)
+    }
+
     @ViewBuilder private var messageRail: some View {
         if conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue {
             conceptMessageRail
@@ -1293,8 +1329,12 @@ struct DYMessagesScreen: View {
     private var conceptMessageRail: some View {
         GeometryReader { screen in
             let h = screen.size.height
-            let l = DYConceptRailLayout.forScreen(height: h, avatar: false)
             let rows = showingMine ? 0 : (navigation.isChat ? 5 : 4)
+            let hasBack = !showingMine && navigation.hasDetail
+            // 返回键在分类胶囊上面：整列不能伸进右侧系统状态列（时间 / 信号圈），否则返回键被盖住点不到
+            let statusBottom: CGFloat = if #available(iOS 27.1, *) { Self.trailingStatusBottom(screen) } else { 0 }
+            let l = Self.conceptRailLayout(height: h, rows: rows, hasBack: hasBack, statusBottom: statusBottom,
+                                           backGap: theme.media.actionGroupSpacing)
             let railHeight = DYConceptRailLayout.verticalPadding * 2 + l.rowHeight * CGFloat(rows) + l.spacing * CGFloat(max(0, rows - 1))
             ZStack(alignment: .bottomTrailing) {
                 VStack(spacing: theme.media.actionGroupSpacing) {
