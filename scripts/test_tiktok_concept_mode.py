@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""TikTok 概念版：概念那一套（导航胶囊 / 信息页 / 居中画面）全都要，点赞 / 评论 / 收藏 / 转发横排到作者文案下面，右侧没有按钮列。不联网、不编译。"""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+FEED = (ROOT / "DouDuo" / "DouyinFeedView.swift").read_text()
+SETTINGS = (ROOT / "DouDuo" / "DYSettingsScreen.swift").read_text()
+PLAYER = (ROOT / "DouDuo" / "ShortVideoPlayer.swift").read_text()
+MSG = (ROOT / "DouDuo" / "DouyinMessages.swift").read_text()
+
+
+class TikTokConceptMode(unittest.TestCase):
+    def test_mode_registered_and_named(self):
+        self.assertRegex(FEED, r"case classic, rail, minimal, duoClassic, concept, conceptRail, conceptTikTok\n")
+        self.assertIn('case .conceptTikTok: "TikTok 概念版"', FEED)
+
+    def test_shares_concept_shell(self):
+        self.assertIn("var isConceptRail: Bool { self == .conceptRail || self == .conceptTikTok }", FEED)
+        self.assertIn("var usesRail: Bool { self == .rail || self == .minimal || isConceptRail }", FEED)
+        # 首页外壳不能再写死只认 conceptRail，否则 TikTok 版没有导航胶囊
+        self.assertNotIn("chromeMode == .conceptRail", FEED)
+        self.assertIn("DDChromeMode.isConceptRail(chromeModeRaw)", MSG)
+        self.assertIn('chromeModeRaw == "conceptTikTok"', PLAYER, "左右滑快进 / 进度在胶囊上")
+
+    def test_bottom_bar_replaces_right_column(self):
+        self.assertIn("guard isCurrent, onBack == nil, !chromeMode.bottomActions, let rootRailTab else { return [] }", FEED)
+        self.assertIn("if !chromeMode.bottomActions { conceptColumn(fg) }", FEED)
+        self.assertIn("infoAndActions(fg).transition(.opacity)", FEED)
+        bar = FEED[FEED.index("private func bottomActionBar"):][:2400]
+        order = [bar.index(f'"douyin.{k}"') for k in ("like", "comments", "collect", "share")]
+        self.assertEqual(order, sorted(order), "横排顺序：点赞 评论 收藏 转发")
+        self.assertIn("shareAnchor = $0", bar, "转发对话框尖角对准底部那颗转发键")
+        self.assertIn("likeWithHUD", bar)
+        self.assertIn("collectWithHUD", bar)
+
+    def test_settings_nav_slots_for_both(self):
+        i = SETTINGS.index("DYConceptNavSlotsScreen()")
+        self.assertIn("DDChromeMode.isConceptRail(chromeMode)", SETTINGS[i - 400:i])
+
+
+if __name__ == "__main__":
+    unittest.main()

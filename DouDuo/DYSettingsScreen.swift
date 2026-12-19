@@ -71,6 +71,8 @@ struct DYSettingsScreen: View {
                             Toggle("按钮胶囊", isOn: $conceptRailGlass).labelsHidden().tint(Color(uiColor: .systemGreen))
                                 .accessibilityIdentifier("settings.conceptRailGlass")
                         }
+                    }
+                    if DDChromeMode.isConceptRail(chromeMode) {
                         NavigationLink {
                             DYConceptNavSlotsScreen()
                         } label: {

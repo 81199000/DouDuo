@@ -227,7 +227,7 @@ struct DYFeedLivePage: View {
         if menuImmersive {
             return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(immersiveColumn))]
         }
-        if chromeModeRaw == DDChromeMode.conceptRail.rawValue {
+        if DDChromeMode.isConceptRail(chromeModeRaw) {
             return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(conceptActions))]
         }
         return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(railActions))]

@@ -2197,7 +2197,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
     /// 概念模式 Duo 外屏：消息 / 我的（独立全屏页，根视图管不到）也藏时间 / 信号，交给顶层遮罩窗口
     private var coverStatusHidden: Bool {
-        chromeMode == .conceptRail && DYDuoMetrics.isDuoHardware && hingeClosed && !outerStatusShown && (showMessages || showMine)
+        chromeMode.isConceptRail && DYDuoMetrics.isDuoHardware && hingeClosed && !outerStatusShown && (showMessages || showMine)
     }
     /// 时间 / 信号：沉浸模式藏；概念模式只在 Duo 外屏播放时藏（外屏小，前摄两侧挤），直板机、Duo 内屏照常显示
     /// 直板机沉浸也照常显示时间 / 电池（灵动岛进度圈在中间，两侧时间电池不挡）；Duo 沉浸照旧藏
@@ -2215,13 +2215,13 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     /// 灵动岛进度圈：沉浸模式播放时画；概念模式横屏收起了导航胶囊（进度原本画在它外圈），也改画到灵动岛 / 前摄
     private var showsIslandRing: Bool {
         guard islandRing, immersiveOn, !overlayOpen, !showSettings, web == nil, !currentIsLiveCard else { return false }
-        return DYImmersiveState.shared.on || (chromeMode == .conceptRail && hidesConceptNavForLandscape)
+        return DYImmersiveState.shared.on || (chromeMode.isConceptRail && hidesConceptNavForLandscape)
     }
     /// 沉浸只在播放时生效：暂停后顶栏 / 状态栏 / 模块入口都回来（直播卡没有暂停态，一直沉浸）
     private var immersiveOn: Bool {
         guard tab != .live, !DYPlaybackVisibility.shared.paused else { return false }
         // 概念简洁：视频播放时同样藏时间 / 信号（灵动岛两侧），盖着别的页面时不藏
-        let conceptPlaying = chromeMode == .conceptRail && !overlayOpen && !showSettings && web == nil
+        let conceptPlaying = chromeMode.isConceptRail && !overlayOpen && !showSettings && web == nil
         return DYImmersiveState.shared.on || conceptPlaying
     }
 
@@ -2251,7 +2251,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         .overlayPreferenceValue(DYFeedRailPreference.self) { entries in
             if railMode, !commentsOpen {
                 let entry = entries.first { $0.tab == tab && (tab != .recommend || $0.id == currentID) }
-                if chromeMode == .conceptRail {
+                if chromeMode.isConceptRail {
                     conceptTopRail(entry)
                 } else {
                     rootActionRail(entry, selector: false)
@@ -2262,7 +2262,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             if railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen {
                 if tab == .live, layoutAModuleAnchor.active, feedHost.width > 1 {
                     layoutAModuleButton.modifier(DYRailInputLock())
-                } else if chromeMode == .conceptRail {
+                } else if chromeMode.isConceptRail {
                     conceptNavDock
                 } else if tab == .live, !live.entered {
                     rootActionRail(DYFeedRailEntry(id: "live-channel", tab: .live, actions: AnyView(liveChannelActions)), selector: true)
@@ -2576,7 +2576,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                  onAuthor: { a in showMessages = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { authorTarget = a.author } },
                                  embedded: true)),
                              startsOnMine: messagesStartOnMine,
-                             conceptNav: chromeMode == .conceptRail ? { mine, unread, setMine in AnyView(messagesNavDock(mine: mine, unread: unread, setMine: setMine)) } : nil,
+                             conceptNav: chromeMode.isConceptRail ? { mine, unread, setMine in AnyView(messagesNavDock(mine: mine, unread: unread, setMine: setMine)) } : nil,
                              onWeb: { u in
                 showMessages = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { web = DYWebTarget(url: u) }
@@ -3157,7 +3157,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     }
 
     @ViewBuilder private var liveChannelActions: some View {
-        if chromeMode == .conceptRail {
+        if chromeMode.isConceptRail {
             // 概念简洁：搜索 / 静音 / 设置都在导航胶囊的「更多」里，这里不再放更多
             DYRailCapsule(slots: liveChannelSlots, concept: true).themeShadow(.mediaLabel)
         } else {
@@ -3518,21 +3518,26 @@ struct DDClassicTopInset: ViewModifier {
 /// - rail 简洁：页签收进右侧功能栏的圆形模块入口，搜索进该入口的菜单
 /// - minimal 极简：同简洁，并且隐藏作者和标题
 enum DDChromeMode: String, CaseIterable, Identifiable {
-    case classic, rail, minimal, duoClassic, concept, conceptRail
+    case classic, rail, minimal, duoClassic, concept, conceptRail, conceptTikTok
     static let key = "douyin_chrome_mode_v1"
     var id: String { rawValue }
     var title: String {
-        switch self { case .classic: "默认"; case .rail: "简洁"; case .minimal: "极简"; case .duoClassic: "经典"; case .concept: "概念（旧）"; case .conceptRail: "概念" }
+        switch self { case .classic: "默认"; case .rail: "简洁"; case .minimal: "极简"; case .duoClassic: "经典"; case .concept: "概念（旧）"; case .conceptRail: "概念"; case .conceptTikTok: "TikTok 概念版" }
     }
     var symbol: String {
-        switch self { case .classic: "rectangle.topthird.inset.filled"; case .rail: "sidebar.right"; case .minimal: "rectangle"; case .duoClassic: "play.rectangle.on.rectangle"; case .concept: "capsule.portrait"; case .conceptRail: "capsule.portrait" }
+        switch self { case .classic: "rectangle.topthird.inset.filled"; case .rail: "sidebar.right"; case .minimal: "rectangle"; case .duoClassic: "play.rectangle.on.rectangle"; case .concept: "capsule.portrait"; case .conceptRail: "capsule.portrait"; case .conceptTikTok: "rectangle.bottomthird.inset.filled" }
     }
     /// 概念模式沿用经典的整套交互（系统 Tab、左右滑切频道、经典评论/分享面板），只换首页的按钮列和底栏。
     /// 所有「是不是经典」的判断都走这里，别再直接比 duoClassic。
     static func isClassic(_ raw: String) -> Bool { raw == duoClassic.rawValue || raw == concept.rawValue }
     static func isConcept(_ raw: String) -> Bool { raw == concept.rawValue }
     /// 概念简洁：交互照简洁（进度画在胶囊外圈、左右滑快进），外观换成概念的两根胶囊
-    var usesRail: Bool { self == .rail || self == .minimal || self == .conceptRail }
+    var usesRail: Bool { self == .rail || self == .minimal || isConceptRail }
+    /// 概念系：「概念」和「TikTok 概念版」共用导航胶囊、信息页、单独视频页这一整套；只有点赞那组按钮摆的位置不同
+    var isConceptRail: Bool { self == .conceptRail || self == .conceptTikTok }
+    static func isConceptRail(_ raw: String) -> Bool { DDChromeMode(rawValue: raw)?.isConceptRail ?? false }
+    /// TikTok 概念版：点赞 / 评论 / 收藏 / 转发横排在作者文案下面，右侧不再有按钮列（反馈里要的 TikTok 布局）
+    var bottomActions: Bool { self == .conceptTikTok }
     /// 设置里能选的模式：旧「概念」（走经典那套）已下线，只留原「概念简洁」并改名叫「概念」
     static var availableCases: [Self] {
         if #available(iOS 27.1, *) { return allCases.filter { $0 != .concept } }
@@ -5015,7 +5020,7 @@ struct DYUpstreamVideoPage: View {
                 DYAdaptiveActionRail { edge in
                     HStack(alignment: .bottom, spacing: 12) {
                         if edge == .leading { actionRail(fg, edge: edge) }
-                        if !chromeHidden, !chromeMode.hidesInfo || (isCurrent && peek.on) { info(fg).transition(.opacity) }
+                        if !chromeHidden, !chromeMode.hidesInfo || (isCurrent && peek.on) { infoAndActions(fg).transition(.opacity) }
                         Spacer(minLength: 0)
                         if edge == .trailing { actionRail(fg, edge: edge) }
                     }
@@ -5083,8 +5088,8 @@ struct DYUpstreamVideoPage: View {
     }
 
     private func railEntry(_ fg: Color) -> [DYFeedRailEntry] {
-        guard isCurrent, onBack == nil, let rootRailTab else { return [] }
-        let column = chromeMode == .conceptRail ? AnyView(conceptColumn(fg)) : AnyView(actions(fg))
+        guard isCurrent, onBack == nil, !chromeMode.bottomActions, let rootRailTab else { return [] }
+        let column = chromeMode.isConceptRail ? AnyView(conceptColumn(fg)) : AnyView(actions(fg))
         return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: column)]
     }
 
@@ -5118,7 +5123,7 @@ struct DYUpstreamVideoPage: View {
         }
     }
 
-    private var showsDanmakuEntry: Bool { chromeMode == .conceptRail && item.images.isEmpty && bridge != nil }
+    private var showsDanmakuEntry: Bool { chromeMode.isConceptRail && item.images.isEmpty && bridge != nil }
 
     private func danmakuEntry(_ fg: Color) -> some View {
         Button {
@@ -5191,7 +5196,7 @@ struct DYUpstreamVideoPage: View {
     @Environment(\.dyRootRailTab) private var rootRailTab
 
     /// 概念简洁里不在首页按钮列里的视频（朋友发的、博主主页、我的作品、搜索…）：按钮列自己画，和首页同位置同尺寸
-    private var conceptStandalone: Bool { chromeMode == .conceptRail && (rootRailTab == nil || onBack != nil) }
+    private var conceptStandalone: Bool { chromeMode.isConceptRail && (rootRailTab == nil || onBack != nil) }
 
     private func actionRail(_ fg: Color, edge: HorizontalEdge) -> some View {
         Group {
@@ -5237,7 +5242,7 @@ struct DYUpstreamVideoPage: View {
             let layout = DYConceptRailLayout.forScreen(height: h, avatar: false)
             VStack(spacing: theme.media.actionGroupSpacing) {
                 if let onBack { backButton(fg, onBack).themeShadow(.mediaLabel) }
-                conceptColumn(fg)
+                if !chromeMode.bottomActions { conceptColumn(fg) }
             }
             .environment(\.dyConceptRailLayout, layout)
             .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
@@ -5274,6 +5279,62 @@ struct DYUpstreamVideoPage: View {
     private func collectWithHUD() {
         DYActionHUD.show(collected ? "已取消收藏" : "已收藏", icon: collected ? "star.slash" : "star.fill")
         onCollect()
+    }
+
+    /// TikTok 概念版：作者文案下面接一排横向按钮；其它模式只有作者文案
+    @ViewBuilder
+    private func infoAndActions(_ fg: Color) -> some View {
+        if chromeMode.bottomActions {
+            VStack(alignment: .leading, spacing: 12) {
+                info(fg)
+                bottomActionBar(fg)
+            }
+        } else {
+            info(fg)
+        }
+    }
+
+    /// TikTok 概念版底部那排：点赞 / 评论 / 收藏 / 转发，图标左数字右，四格均分到导航胶囊左边。
+    /// 动作和概念按钮列一模一样（点赞收藏带提示、转发弹同款对话框），只是换了摆法。
+    private func bottomActionBar(_ fg: Color) -> some View {
+        HStack(spacing: 0) {
+            bottomActionItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
+                             tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", likeWithHUD)
+            Spacer(minLength: 6)
+            bottomActionItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", onComments)
+            Spacer(minLength: 6)
+            bottomActionItem("star.fill", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
+                             tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", "收藏", collectWithHUD)
+            Spacer(minLength: 6)
+            bottomActionItem("arrowshape.turn.up.right.fill", DYFormat.count(item.stats.share), tint: fg, "douyin.share", "转发") {
+                DYLiveModel.log("DDFORWARD share tap open=\(showForwardBubble) bar=bottom")
+                DYForwardBubblePresentation.set($showForwardBubble, !showForwardBubble)
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { shareAnchor = $0 }
+        }
+        .frame(maxWidth: .infinity)
+        .modifier(DYHoldBoostArea(control: item.images.isEmpty ? boost : nil))
+        .themeShadow(.mediaLabel)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.video.actions")
+    }
+
+    private func bottomActionItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ name: String,
+                                  _ action: @escaping () -> Void) -> some View {
+        Button(action: { if !boost.blocksTap { action() } }) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: theme.media.actionGlyphSize * 0.82, weight: .regular, design: .rounded))
+                    .foregroundStyle(tint)
+                Text(text).font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(theme.media.onMedia.color(for: scheme)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name + "，" + text)
+        .accessibilityIdentifier(id)
     }
 
     /// 概念简洁首页的按钮列：不放头像（左下作者区已有），只有实心图标。尺寸同概念模式，由外壳按屏幕高度给（矮屏自动收）。

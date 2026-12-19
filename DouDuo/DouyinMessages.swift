@@ -1145,7 +1145,7 @@ struct DYMessagesScreen: View {
                     let reserve = max(0, Self.railWidth + outer * 2 - column)
                     // 概念：胶囊贴边（离边 6），内容区从屏幕物理右边算，只让出胶囊 + 边距，
                     // 系统竖栏那一列也拿来用；摄像头挖孔 / 横屏刘海另算，取大的
-                    let concept = conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue && edge == .trailing
+                    let concept = conceptNav != nil && DDChromeMode.isConceptRail(chromeModeRaw) && edge == .trailing
                     let conceptReserve = Self.conceptTrailingReserve(safe, column: column)
                     ZStack(alignment: edge == .leading ? .leading : .trailing) {
                         messagePanes
@@ -1317,7 +1317,7 @@ struct DYMessagesScreen: View {
     }
 
     @ViewBuilder private var messageRail: some View {
-        if conceptNav != nil && chromeModeRaw == DDChromeMode.conceptRail.rawValue {
+        if conceptNav != nil && DDChromeMode.isConceptRail(chromeModeRaw) {
             conceptMessageRail
         } else {
             classicMessageRail
