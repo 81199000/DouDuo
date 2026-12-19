@@ -21,6 +21,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
     @AppStorage(DYLetterboxFill.key) private var letterboxBlur = DYLetterboxFill.defaultOn
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
+    @AppStorage(DYNavTint.key) private var navTint = DYNavTint.black.rawValue
     @AppStorage(DYLaunchMute.key) private var launchMuted = false
     @AppStorage(DYHashtagFilter.storageKey) private var blockedHashtags = ""
     @AppStorage(DYFeedExtras.liveKey) private var feedLive = true
@@ -80,6 +81,13 @@ struct DYSettingsScreen: View {
                                          subtitle: "换掉推荐以外的三个图标") { EmptyView() }
                         }
                         .accessibilityIdentifier("settings.navSlots")
+                        NavigationLink {
+                            DYNavTintScreen()
+                        } label: {
+                            DDSettingRow(icon: "paintpalette", tint: DDSettingTint.gray, title: "导航胶囊颜色",
+                                         subtitle: (DYNavTint(rawValue: navTint) ?? .black).title) { EmptyView() }
+                        }
+                        .accessibilityIdentifier("settings.navTint")
                     }
                 } header: { Text("界面") }
 

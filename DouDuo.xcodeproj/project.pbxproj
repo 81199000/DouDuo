@@ -173,6 +173,7 @@
 		D6A40EE7FB068521E3E7CB20 /* DYRelationsProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8BAE91B96A90EB92AC6A7F /* DYRelationsProbe.swift */; };
 		D7DBD8ABD0AA5084E42C51A0 /* DYWebApiProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C1FF9A03C63C28085E518B4 /* DYWebApiProbe.swift */; };
 		D996BD80B02586202AEDCCDA /* DYWriteCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 363F6A7D08E8394C267F0CA1 /* DYWriteCapture.swift */; };
+		D9F7E532722DCE05F875EC8F /* DYNavTint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5968199D85E99D3C0A4A66B6 /* DYNavTint.swift */; };
 		DB00919D037B31C19DDA94E6 /* DYLiveAudioOnlyCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB7C3693C94BC70CE484612 /* DYLiveAudioOnlyCover.swift */; };
 		DC07FBBAC9BC1DEAF65195AA /* DYSeenHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 408C861D0D10A92B4BBB72C2 /* DYSeenHistory.swift */; };
 		DC20068F342E15BD7D314F4A /* DYPublicationRegionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42EFCE13552FFA329478649E /* DYPublicationRegionClient.swift */; };
@@ -282,6 +283,7 @@
 		5763C978AEF95B5187351667 /* DYTouchpad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYTouchpad.swift; sourceTree = "<group>"; };
 		591344CAF2A91E0D7CC452C4 /* DDReleaseNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DDReleaseNotes.swift; sourceTree = "<group>"; };
 		595FE5CE5D6D10A299C8E468 /* DYChatOptionsPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYChatOptionsPopover.swift; sourceTree = "<group>"; };
+		5968199D85E99D3C0A4A66B6 /* DYNavTint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYNavTint.swift; sourceTree = "<group>"; };
 		5DEE6A38F8578111777EB75A /* DYIMProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYIMProbe.swift; sourceTree = "<group>"; };
 		5F4EDB1340CB08EB4177F079 /* DYNativeJS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYNativeJS.swift; sourceTree = "<group>"; };
 		625A861AD9A0F0C7B5F86B13 /* FCFeedbackApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FCFeedbackApp.swift; sourceTree = "<group>"; };
@@ -545,6 +547,7 @@
 				B70062295B5706AD65203AB1 /* DYNativeStrangers.swift */,
 				FD4757A1395C621509011182 /* DYNativeSwitchScreen.swift */,
 				0C40201AD365787526792119 /* DYNavigationDock.swift */,
+				5968199D85E99D3C0A4A66B6 /* DYNavTint.swift */,
 				CCE7B8B057E03F9F0103866B /* DYNoticeProbe.swift */,
 				7D9B729D9559C66E7A1800C0 /* DYOfflineDownloads.swift */,
 				68F4E1542F53FF3D9DF55FEF /* DYOfflineDownloadScreen.swift */,
@@ -890,6 +893,7 @@
 				C4B2015EF0ADC2D551897C3C /* DYNativeSign.swift in Sources */,
 				A95E4E623BFBC74DDCF375A0 /* DYNativeStrangers.swift in Sources */,
 				E7D266E9136AEAF98DCA90B1 /* DYNativeSwitchScreen.swift in Sources */,
+				D9F7E532722DCE05F875EC8F /* DYNavTint.swift in Sources */,
 				632B32A26293F1A7708B8ED0 /* DYNavigationDock.swift in Sources */,
 				7DC08852457400601AE93BF0 /* DYNoticeProbe.swift in Sources */,
 				A13FD438ECA5B6D6C5C2D9EE /* DYOfflineDownloadScreen.swift in Sources */,

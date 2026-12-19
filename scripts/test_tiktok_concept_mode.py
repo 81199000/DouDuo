@@ -55,7 +55,21 @@ class TikTokConceptMode(unittest.TestCase):
         self.assertNotIn("DYClassicExpandableTitle(", FEED)
         self.assertNotIn('systemImage: "music.note"', FEED)
         self.assertIn("if canExpand, !expanded { toggleButton }", title)
-        self.assertIn(".frame(maxWidth: Self.maxInlineWidth, alignment: .leading)", title)
+        # 标题宽度随屏幕自适应（Duo 内屏 / 横屏不缩成一小截）
+        self.assertIn(".frame(maxWidth: Self.inlineMaxWidth(container: containerWidth), alignment: .leading)", title)
+        self.assertIn("min(container, max(minInlineWidth, container * 0.62))", title)
+
+    def test_nav_tint_setting(self):
+        tint = (ROOT / "DouDuo" / "DYNavTint.swift").read_text()
+        chrome = (ROOT / "DouDuo" / "DYConceptChrome.swift").read_text()
+        settings = (ROOT / "DouDuo" / "DYSettingsScreen.swift").read_text()
+        for case in ("black", "clear", "rainbow", "white", "red", "blue", "custom"):
+            self.assertIn(case, tint)
+        self.assertIn("ColorPicker(", tint)
+        self.assertIn(".modifier(DYNavTintGlass())", chrome)
+        self.assertNotIn(".glassEffect(.regular.tint(Color.black.opacity(DYConceptMetrics.navTint)), in: .capsule)", chrome)
+        self.assertIn("DYNavTintScreen()", settings)
+        self.assertIn('"settings.navTint"', settings)
 
     def test_settings_nav_slots_for_both(self):
         i = SETTINGS.index("DYConceptNavSlotsScreen()")

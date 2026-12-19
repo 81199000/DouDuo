@@ -169,6 +169,16 @@ struct DYConceptNavCapsule: View {
     @Environment(\.colorScheme) private var scheme
     /// 「更多」展开：导航胶囊就地变形成玻璃面板
     @State private var moreOpen = false
+    @AppStorage(DYNavTint.key) private var navTintRaw = DYNavTint.black.rawValue
+    @AppStorage(DYNavTint.customKey) private var navTintCustom = DYNavTint.defaultCustom
+    /// 胶囊底色浅（白 / 黄 / 浅色自定义）时图标换深色
+    private var navGlyphShadow: Bool {
+        let t = DYNavTint(rawValue: navTintRaw) ?? .black
+        return t == .rainbow || t == .clear
+    }
+    private var navGlyph: Color {
+        (DYNavTint(rawValue: navTintRaw) ?? .black).prefersDarkGlyph(custom: navTintCustom) ? Color.black : Color.white
+    }
     /// 手指按住时：(按下的格, 当前指下的格)；松手/被系统取消自动归零
     @GestureState private var touch: Touch?
 
@@ -364,8 +374,8 @@ struct DYConceptNavCapsule: View {
         }
         .padding(.vertical, DYConceptMetrics.navPadding)
         .frame(width: DYConceptMetrics.width)
-        // 浅黑玻璃：和上面的按钮列区分开
-        .glassEffect(.regular.tint(Color.black.opacity(DYConceptMetrics.navTint)), in: .capsule)
+        // 玻璃底颜色跟设置走（默认浅黑，和上面的按钮列区分开）
+        .modifier(DYNavTintGlass())
         .environment(\.colorScheme, .dark)
         .overlay {
             if progressRing { DYConceptProgressRing().padding(-DYConceptProgressRing.outset) }
@@ -396,7 +406,9 @@ struct DYConceptNavCapsule: View {
     private func cell(_ e: Entry, index i: Int) -> some View {
         let glyph = Image(systemName: e.icon)
             .font(.system(size: 19, weight: e.selected ? .semibold : .regular, design: .rounded))
-            .foregroundStyle(Color.white.opacity(e.selected ? 1 : 0.62))
+            .foregroundStyle(navGlyph.opacity(e.selected ? 1 : 0.62))
+            // 彩虹 / 透明底颜色不定（黄色段、浅色画面）：图标垫一层淡阴影，任何底色都看得清
+            .shadow(color: Color.black.opacity(navGlyphShadow ? 0.5 : 0), radius: 1.5, y: 0.5)
             .overlay(alignment: .topTrailing) {
                 if e.id == "messages" && unread > 0 {
                     Text(unreadText)
