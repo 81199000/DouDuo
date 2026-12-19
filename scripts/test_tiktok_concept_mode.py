@@ -35,6 +35,13 @@ class TikTokConceptMode(unittest.TestCase):
         self.assertIn("likeWithHUD", bar)
         self.assertIn("collectWithHUD", bar)
 
+    def test_tiktok_metrics(self):
+        # 照 TikTok：四格等宽内容靠左、数字在图标右、宽图标按心形宽度缩
+        self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", FEED[FEED.index("private func bottomActionItem"):][:1600])
+        self.assertIn("enum DYTikTokBar", FEED)
+        self.assertIn('case "ellipsis.bubble.fill": min(121.0 / 132, 108.0 / 120)', FEED)
+        self.assertIn("if !chromeMode.bottomActions { Spacer(minLength: 0) }", FEED, "按钮排撑满到导航胶囊左边")
+
     def test_settings_nav_slots_for_both(self):
         i = SETTINGS.index("DYConceptNavSlotsScreen()")
         self.assertIn("DDChromeMode.isConceptRail(chromeMode)", SETTINGS[i - 400:i])

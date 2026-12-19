@@ -5021,12 +5021,16 @@ struct DYUpstreamVideoPage: View {
                     HStack(alignment: .bottom, spacing: 12) {
                         if edge == .leading { actionRail(fg, edge: edge) }
                         if !chromeHidden, !chromeMode.hidesInfo || (isCurrent && peek.on) { infoAndActions(fg).transition(.opacity) }
-                        Spacer(minLength: 0)
-                        if edge == .trailing { actionRail(fg, edge: edge) }
+                        // TikTok 概念版：作者区 + 按钮排要撑满到导航胶囊左边，四格才能等宽；有 Spacer 会被它分走一半
+                        if !chromeMode.bottomActions { Spacer(minLength: 0) }
+                        if edge == .trailing, !chromeMode.bottomActions { actionRail(fg, edge: edge) }
                     }
                     .padding(.horizontal, chromeSidePadding)
+                    // TikTok 概念版右边没有按钮列，只给导航胶囊让位（胶囊宽 + 边距 + 8 的缝），按钮排能多出约 40pt
+                    .padding(.trailing, chromeMode.bottomActions && edge == .trailing ? DYConceptMetrics.trailingReserve - chromeSidePadding : 0)
                     // 简洁/极简没有底部进度条（进度画在入口外圈），底部不用再给它留 36pt（issue #4）
-                    .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 8 : 24))
+                    .padding(.bottom, chromeMode.bottomActions ? DYTikTokBar.bottom(insets.bottom)
+                                                               : max(insets.bottom, 18) + (item.images.isEmpty ? 8 : 24))
                 }
                 // 长按加速时淡出按钮和信息，画面干净；不禁用点击区，手指按在按钮上也能继续加速。
                 .opacity(boost.boosting ? 0 : 1)
@@ -5285,27 +5289,26 @@ struct DYUpstreamVideoPage: View {
     @ViewBuilder
     private func infoAndActions(_ fg: Color) -> some View {
         if chromeMode.bottomActions {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: DYTikTokBar.gapAboveBar) {
                 info(fg)
                 bottomActionBar(fg)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             info(fg)
         }
     }
 
-    /// TikTok 概念版底部那排：点赞 / 评论 / 收藏 / 转发，图标左数字右，四格均分到导航胶囊左边。
+    /// TikTok 概念版底部那排：点赞 / 评论 / 收藏 / 转发。照 TikTok 量的：四格等宽、每格内容靠左，
+    /// 第一颗和作者头像左缘对齐；图标按心形宽度统一视觉大小，数字在图标右边。
     /// 动作和概念按钮列一模一样（点赞收藏带提示、转发弹同款对话框），只是换了摆法。
     private func bottomActionBar(_ fg: Color) -> some View {
         HStack(spacing: 0) {
             bottomActionItem("heart.fill", DYFormat.count(item.stats.digg + (liked ? 1 : 0)),
                              tint: liked ? theme.status.danger.color(for: scheme) : fg, "douyin.like", "点赞", likeWithHUD)
-            Spacer(minLength: 6)
             bottomActionItem("ellipsis.bubble.fill", DYFormat.count(item.stats.comment), tint: fg, "douyin.comments", "评论", onComments)
-            Spacer(minLength: 6)
             bottomActionItem("star.fill", DYFormat.count(item.stats.collect + (collected ? 1 : 0)),
                              tint: collected ? theme.status.warning.color(for: scheme) : fg, "douyin.collect", "收藏", collectWithHUD)
-            Spacer(minLength: 6)
             bottomActionItem("arrowshape.turn.up.right.fill", DYFormat.count(item.stats.share), tint: fg, "douyin.share", "转发") {
                 DYLiveModel.log("DDFORWARD share tap open=\(showForwardBubble) bar=bottom")
                 DYForwardBubblePresentation.set($showForwardBubble, !showForwardBubble)
@@ -5322,17 +5325,20 @@ struct DYUpstreamVideoPage: View {
     private func bottomActionItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ name: String,
                                   _ action: @escaping () -> Void) -> some View {
         Button(action: { if !boost.blocksTap { action() } }) {
-            HStack(spacing: 6) {
+            HStack(spacing: DYTikTokBar.iconTextGap) {
                 Image(systemName: icon)
-                    .font(.system(size: theme.media.actionGlyphSize * 0.82, weight: .regular, design: .rounded))
+                    .font(.system(size: DYTikTokBar.glyph * DYTikTokBar.iconScale(icon), weight: .regular))
                     .foregroundStyle(tint)
-                Text(text).font(.subheadline.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(theme.media.onMedia.color(for: scheme)).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(width: DYTikTokBar.iconBox, height: DYTikTokBar.iconBox)
+                Text(text).font(.system(size: DYTikTokBar.number, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(theme.media.onMedia.color(for: scheme)).lineLimit(1).minimumScaleFactor(0.6)
             }
-            .frame(minHeight: 40)
+            .frame(height: DYTikTokBar.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // 四格等宽、内容靠左（TikTok 就是这么排的，不是两端对齐）
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel(name + "，" + text)
         .accessibilityIdentifier(id)
     }
@@ -7731,4 +7737,28 @@ final class DDRingArcView: UIView {
         shape.strokeEnd = v
         CATransaction.commit()
     }
+}
+
+
+/// TikTok 概念版底部按钮排的尺寸（照 TikTok 截图量：心形约 26pt 宽、数字约 14pt 半粗、图标和数字隔 5pt，
+/// 那一排中线离屏幕底约 42pt，和作者头像左缘对齐）
+enum DYTikTokBar {
+    static let glyph: CGFloat = 21.5
+    static let iconBox: CGFloat = 28
+    static let number: CGFloat = 14
+    static let iconTextGap: CGFloat = 5
+    static let rowHeight: CGFloat = 40
+    static let gapAboveBar: CGFloat = 16
+    /// 同字号下 SF Symbols 宽高不一（pointSize 100 实测 宽×高：heart.fill 121×108、ellipsis.bubble.fill 132×120、
+    /// star.fill 128×123、arrowshape.turn.up.right.fill 125×108），按心形的宽和高取较紧的一边缩，四个看着一样大
+    static func iconScale(_ icon: String) -> CGFloat {
+        switch icon {
+        case "ellipsis.bubble.fill": min(121.0 / 132, 108.0 / 120)
+        case "star.fill": min(121.0 / 128, 108.0 / 123)
+        case "arrowshape.turn.up.right.fill": min(121.0 / 125, 108.0 / 108)
+        default: 1
+        }
+    }
+    /// 行高 40、中线离底 42：底边 22；没有底部安全区的机器至少留 12
+    static func bottom(_ inset: CGFloat) -> CGFloat { max(inset - 12, 12) }
 }
