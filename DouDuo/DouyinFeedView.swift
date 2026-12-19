@@ -3182,11 +3182,21 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         ]
     }
     private var liveChannelColumn: some View {
-        DYRailColumn(slots: liveChannelSlots, tint: theme.media.onMedia.color(for: scheme), moreID: "douyin.live.rail.more") {
-            Button("搜索", systemImage: "magnifyingglass") { openSearch() }
-            Toggle("静音", systemImage: "speaker.slash", isOn: $live.muted)
-            Button("重新连接", systemImage: "arrow.clockwise") { live.retry() }
-            DYSettingsButton()
+        // 默认 / 简洁 / 极简：全屏（铺满）键收进「更多」，更多弹概念同款对话框
+        DYRailColumn(slots: liveChannelSlots.filter { $0.id != "douyin.live.rail.fill" },
+                     tint: theme.media.onMedia.color(for: scheme), moreID: "douyin.live.rail.more") {
+            [
+                DYConceptMoreItem(id: "douyin.live.more.search", title: "搜索", icon: "magnifyingglass") { openSearch() },
+                DYConceptMoreItem(id: "douyin.live.more.fill", title: "铺满", icon: "rectangle.expand.vertical",
+                                  isOn: live.fillScreen, closes: false) {
+                    withAnimation(.easeInOut(duration: 0.2)) { live.fillScreen.toggle() }
+                },
+                DYConceptMoreItem(id: "douyin.live.more.muted", title: "静音",
+                                  icon: live.muted ? "speaker.slash.fill" : "speaker.wave.2",
+                                  isOn: live.muted, closes: false) { live.muted.toggle() },
+                DYConceptMoreItem(id: "douyin.live.more.retry", title: "重新连接", icon: "arrow.clockwise") { live.retry() },
+                DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") { showSettings = true },
+            ]
         }
     }
 
@@ -4306,7 +4316,11 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                                    onImmersive: {
                                        if mainTab != .home { mainTab = .home }
                                        cleanScreen.toggle()
-                                   }) { moreExtrasMenu }
+                                   }, moreItems: {
+                                       conceptMoreItems + [DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") {
+                                           showSettings = true
+                                       }]
+                                   })
             }
         }
         // Only the tab selector inherits this accent. Every tab restores the
@@ -4811,7 +4825,6 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
             .environment(\.dyPiPChain, DYPiPChain.Hooks(next: { await pipNext(after: $0) }, settle: { pipSettle($0, $1) }))
     }
 
-    /// 经典顶栏「更多」：铺满宽度 / 静音 / 听书 / 自动连播在表层，其余全在设置页（刷新推荐 / 弹幕 / 界面不在这里重复）。
     /// 概念模式「更多」面板：经典「更多」原有的开关（关注 / 搜索在顶栏，沉浸 / 设置在胶囊上）。
     private var conceptMoreItems: [DYConceptMoreItem] {
         // 关注 / 搜索在顶栏，沉浸 / 设置在胶囊上，这里只留各开关
@@ -4836,25 +4849,6 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         return out
     }
 
-    @ViewBuilder
-    private var moreExtrasMenu: some View {
-        Section {
-            if DYVideoFit.showsLabeledControl(on: .classicMore) {
-                Toggle(isOn: DYActionHUD.announcing($autoFit, DYVideoFit.title)) {
-                    Label(DYVideoFit.title, systemImage: "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityIdentifier(DYVideoFit.moreIdentifier)
-            }
-            Toggle(isOn: DYActionHUD.announcing($muted, "静音")) { Label("静音", systemImage: "speaker.slash") }
-                .accessibilityIdentifier("douyin.quick.muted")
-            Toggle(isOn: DYActionHUD.announcing($bgPlay, "听书")) { Label("听书模式（后台播放）", systemImage: "headphones") }
-                .accessibilityIdentifier("douyin.quick.bgplay")
-            Toggle(isOn: DYActionHUD.announcing($autoNext, "连播")) { Label("自动连播", systemImage: "play.square.stack") }
-                .accessibilityIdentifier("douyin.quick.autonext")
-            DYOrientationLockMenu()
-        }
-        Section { DYSettingsButton() }
-    }
 
 }
 
@@ -4923,6 +4917,8 @@ struct DYUpstreamVideoPage: View {
     @AppStorage(DYVideoFit.preferenceKey) private var autoFit = true
     @AppStorage("douyin_danmaku_v1") private var danmakuOn = true
     @AppStorage("douyin_playback_rate_v1") private var playbackRate = 1.0
+    @AppStorage(DYOrientationLock.key) private var orientationLock = DYOrientationLock.auto.rawValue
+    @Environment(\.dyOpenSettings) private var openSettings
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     private var chromeMode: DDChromeMode { DDChromeMode(rawValue: chromeModeRaw) ?? .classic }
     @ObservedObject private var peek = DDPeekInfo.shared
@@ -5179,7 +5175,8 @@ struct DYUpstreamVideoPage: View {
             }
             DYWorkMetadataText(item: item, active: isCurrent)
                 // TikTok 概念版：日期 / 发布地这一行缩到看得清就行
-                .font(chromeMode.bottomActions ? .system(size: DYTikTokBar.metadata) : .subheadline)
+                // 日期 / 发布地这一行缩到看得清就行（所有模式统一）
+                .font(.system(size: DYTikTokBar.metadata))
                 .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -5187,14 +5184,9 @@ struct DYUpstreamVideoPage: View {
                 DYExpandableTitle(text: item.desc, foreground: fg,
                                   secondary: theme.media.onMediaSecondary.color(for: scheme),
                                   hashtagNames: item.hashtagNames ?? [],
-                                  inlineToggle: chromeMode.bottomActions)
+                                  inlineToggle: true)
             }
-            // TikTok 概念版不放音乐行：同款音乐的作品列表接口（music/aweme）被风控拦着，点了也去不了
-            if !item.music.isEmpty, !chromeMode.bottomActions {
-                Label(item.music, systemImage: "music.note")
-                    .font(.caption).lineLimit(1)
-                    .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
-            }
+            // 不放音乐行：同款音乐的作品列表接口（music/aweme）被风控拦着，点了也去不了
         }
         .themeShadow(.mediaLabel)
     }
@@ -5377,98 +5369,75 @@ struct DYUpstreamVideoPage: View {
                        tint: collected ? theme.status.warning.color(for: scheme) : fg, action: onCollect),
         ]
         if !chromeMode.usesRail { out.append(DYRailSlot(id: "douyin.search", icon: "magnifyingglass", tint: fg, action: onSearch)) }
-        if item.images.isEmpty {
-            out.append(DYRailSlot.fit(fill: autoFit, tint: fg) { autoFit.toggle(); onToast?(autoFit ? "铺满：开" : "完整画面") })
-        }
+        // 原来的全屏（铺满）键换成转发，铺满收进「更多」；转发弹概念同款对话框，尖角指着这颗
+        out.append(DYRailSlot(id: "douyin.share", icon: "arrowshape.turn.up.right", text: DYFormat.count(item.stats.share),
+                              tint: fg, label: "转发", onFrame: { shareAnchor = $0 }) {
+            DYLiveModel.log("DDFORWARD share tap open=\(showForwardBubble) bar=rail")
+            DYForwardBubblePresentation.set($showForwardBubble, !showForwardBubble)
+        })
         return out
     }
 
     private func rateTitle(_ r: Double) -> String { r == 1 ? "正常速度" : String(format: "%g 倍速", r) }
 
-    /// 「更多」：转发 / 不感兴趣 / 下载 → 铺满宽度 / 倍速 / 静音 / 听书 / 自动连播 → 发弹幕 → 设置。
-    @ViewBuilder
-    private func moreMenu(_ fg: Color, share: Bool = false) -> some View {
-        Menu {
-            ControlGroup {
-                if offlinePlayback?.onlineActionsAllowed == false {
-                    Button("复制链接", systemImage: "link") {
-                        DYCopyVideoLink.copy(item)
-                        DYActionHUD.show("链接已复制", icon: "link")
-                    }
-                } else {
-                    DYForwardMenu(item: item, bridge: bridge, foreground: fg)
-                }
-                if let onDislike {
-                    Button("不感兴趣", systemImage: "hand.thumbsdown") { onDislike() }
-                        .accessibilityIdentifier("douyin.dislike")
-                }
-                Button {
-                    save()
-                } label: {
-                    Label(saving ? "保存中…" : "下载", systemImage: "arrow.down.to.line")
-                }
-                .disabled(saving)
-                .accessibilityIdentifier("douyin.save")
-            }
-            // 表层：铺满宽度 / 倍速 / 静音 / 听书 / 自动连播。其余全局偏好都在设置页，不重复。
-            Section {
-                if item.images.isEmpty, DYVideoFit.showsLabeledControl(on: .upstreamMore) {
-                    Toggle(isOn: DYActionHUD.announcing($autoFit, DYVideoFit.title)) {
-                        Label(DYVideoFit.title, systemImage: "arrow.up.left.and.arrow.down.right")
-                    }
-                    .accessibilityIdentifier(DYVideoFit.moreIdentifier)
-                }
-                Menu {
-                    Picker("倍速", selection: Binding(
-                        get: { playbackRate },
-                        set: { r in playbackRate = r; onToast?(rateTitle(r)) })) {
-                        ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Text(rateTitle(r)).tag(r) }
-                    }
-                } label: {
-                    Label("倍速 · \(playbackRate == playbackRate.rounded() ? String(format: "%.0f", playbackRate) : String(format: "%g", playbackRate))×", systemImage: "speedometer")
-                }
-                .accessibilityIdentifier("douyin.quick.speed")
-                Toggle(isOn: DYActionHUD.announcing($muted, "静音")) { Label("静音", systemImage: "speaker.slash") }
-                    .accessibilityIdentifier("douyin.quick.muted")
-                Toggle(isOn: DYActionHUD.announcing($bgPlay, "听书")) { Label("听书模式（后台播放）", systemImage: "headphones") }
-                    .accessibilityIdentifier("douyin.quick.bgplay")
-                Toggle(isOn: DYActionHUD.announcing($autoNext, "连播")) { Label("自动连播", systemImage: "play.square.stack") }
-                    .accessibilityIdentifier("douyin.quick.autonext")
-                DYOrientationLockMenu()
-            }
-            if bridge != nil {
-                Button("稍后再看", systemImage: "clock") { addWatchLater() }
-                    .accessibilityIdentifier("douyin.watchlater.add")
-            }
-            if onBack == nil {
-                Button("沉浸模式", systemImage: "arrow.up.left.and.arrow.down.right") {
-                    withAnimation(.easeOut(duration: 0.2)) { immersive.on = true }
-                }
-                .accessibilityIdentifier("douyin.immersive")
-            }
+    /// 「更多」：和概念模式同一个对话框（DYMoreBubble）。转发在按钮列上（原来全屏键的位置），铺满收进这里
+    private func moreMenu(_ fg: Color) -> some View {
+        DYMoreBubbleButton(items: { moreItems }) { DYRailMoreLabel(tint: fg) }
+    }
 
-            if item.images.isEmpty, bridge != nil {
-                Button("发弹幕", systemImage: "text.bubble") {
-                    dm.showInput = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { danmakuFocused = true }
-                }
-                .accessibilityIdentifier("douyin.danmaku.open")
-            }
-            moreExtras
-        } label: {
-            if share {
-                DYConceptRailLabel(icon: "arrowshape.turn.up.right.fill", text: DYFormat.count(item.stats.share), tint: fg,
-                                   scale: conceptRailLayout.glyph, number: conceptRailLayout.number)
-                    .accessibilityLabel("分享")
-            } else {
-                DYRailMoreLabel(tint: fg)
-            }
+    /// 不感兴趣 / 下载 / 铺满 / 倍速 / 静音 / 听书 / 连播 / 方向 / 稍后再看 / 沉浸 / 发弹幕 / 设置
+    private var moreItems: [DYConceptMoreItem] {
+        var out: [DYConceptMoreItem] = []
+        if let onDislike {
+            out.append(DYConceptMoreItem(id: "douyin.dislike", title: "不感兴趣", icon: "hand.thumbsdown", action: onDislike))
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("douyin.more")
-        .modifier(DYForwardPresentation(item: item, fromOfflineLibrary: usesOfflineFile,
-                                        onVisibilityChanged: { shareCoversOfflineVideo = usesOfflineFile && $0 }))
+        out.append(DYConceptMoreItem(id: "douyin.save", title: saving ? "保存中" : "下载", icon: "arrow.down.to.line") {
+            if !saving { save() }
+        })
+        if item.images.isEmpty {
+            out.append(DYConceptMoreItem(id: DYVideoFit.moreIdentifier, title: "铺满", icon: "rectangle.expand.vertical",
+                                         isOn: autoFit, closes: false) { autoFit.toggle() })
+            out.append(DYConceptMoreItem(id: "douyin.quick.speed",
+                                         title: playbackRate == 1 ? "倍速" : String(format: "%g×", playbackRate),
+                                         icon: "speedometer", isOn: playbackRate != 1, closes: false) { cycleRate() })
+        }
+        out += [
+            DYConceptMoreItem(id: "douyin.quick.muted", title: "静音", icon: muted ? "speaker.slash.fill" : "speaker.wave.2",
+                              isOn: muted, closes: false) { muted.toggle() },
+            DYConceptMoreItem(id: "douyin.quick.bgplay", title: "听书", icon: "headphones",
+                              isOn: bgPlay, closes: false) { bgPlay.toggle() },
+            DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
+                              isOn: autoNext, closes: false) { autoNext.toggle() },
+        ]
+        let o = DYOrientationLock(rawValue: orientationLock) ?? .auto
+        out.append(DYConceptMoreItem(id: DYOrientationLock.moreIdentifier, title: o.shortTitle, icon: o.icon,
+                                     isOn: o != .auto, closes: false) { DYOrientationLock.set(o.next) })
+        if bridge != nil {
+            out.append(DYConceptMoreItem(id: "douyin.watchlater.add", title: "稍后再看", icon: "clock") { addWatchLater() })
+        }
+        if onBack == nil {
+            out.append(DYConceptMoreItem(id: "douyin.immersive", title: "沉浸", icon: "arrow.up.left.and.arrow.down.right") {
+                withAnimation(.easeOut(duration: 0.2)) { immersive.on = true }
+            })
+        }
+        if item.images.isEmpty, bridge != nil {
+            out.append(DYConceptMoreItem(id: "douyin.danmaku.open", title: "发弹幕", icon: "text.bubble") {
+                dm.showInput = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { danmakuFocused = true }
+            })
+        }
+        if let openSettings, offlinePlayback?.inLibrary != true {
+            out.append(DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape", action: openSettings))
+        }
+        return out
+    }
+
+    /// 倍速：点一下换一档（1 → 1.25 → 1.5 → 2 → 0.75 → 1），弹提示
+    private func cycleRate() {
+        let steps = [1.0, 1.25, 1.5, 2.0, 0.75]
+        let i = steps.firstIndex(of: playbackRate) ?? 0
+        playbackRate = steps[(i + 1) % steps.count]
+        DYActionHUD.show(rateTitle(playbackRate), icon: "speedometer")
     }
 
 }
@@ -5800,20 +5769,15 @@ struct DYClassicVideoPage: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("douyin.author")
-            if !item.desc.isEmpty {
-                DYClassicExpandableTitle(text: item.desc, foreground: fg.opacity(0.9),
-                                  secondary: fg.opacity(0.7), hashtagNames: item.hashtagNames ?? [],
-                                  onExpand: expandVideoCaption.map { open in { open(item) } })
-            }
+            // 标题和其它模式统一：日期一行缩小放标题上面，「展开」紧跟标题，不放音乐行
             DYWorkMetadataText(item: item, active: isCurrent)
-                .font(.caption2.weight(.regular))
+                .font(.system(size: DYTikTokBar.metadata))
                 .foregroundStyle(fg.opacity(0.62))
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            if !item.music.isEmpty {
-                Label(item.music, systemImage: "music.note")
-                    .font(.caption2).lineLimit(1)
-                    .foregroundStyle(fg.opacity(0.54))
-                    .accessibilityIdentifier("douyin.video.music")
+            if !item.desc.isEmpty {
+                DYExpandableTitle(text: item.desc, foreground: fg.opacity(0.9),
+                                  secondary: fg.opacity(0.7), hashtagNames: item.hashtagNames ?? [],
+                                  inlineToggle: true)
             }
         }
         .themeShadow(.mediaLabel)

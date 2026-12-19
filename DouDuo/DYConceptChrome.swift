@@ -60,7 +60,7 @@ struct DYConceptMoreItem: Identifiable {
     var closes = true
     let action: () -> Void
     /// 自己会弹提示的格子（倍速报档位、屏幕方向报锁定状态），不再补一句「已开启 / 已关闭」
-    static let selfAnnouncing: Set<String> = ["douyin.concept.speed", DYOrientationLock.moreIdentifier]
+    static let selfAnnouncing: Set<String> = ["douyin.concept.speed", "douyin.quick.speed", DYOrientationLock.moreIdentifier]
 }
 
 /// 导航胶囊可自定义的三格（推荐固定在最上、更多固定在最下，中间三格自己挑；默认 搜索 / 信息 / 我的，直播在「更多」里）。

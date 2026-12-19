@@ -49,6 +49,6 @@ assert enter_at < info_at < fade_at, "淡出只挂在左下信息上"
 assert body.count(".opacity(immersed ? 0 : 1)") == 1
 col = re.search(r"private var immersiveColumn: some View \{(.*?)\n    \}", live, re.S).group(1)
 assert "DYRailCapsule(slots: slots)" in col and ".hidden()" in col and "exitImmersiveButton" in col, "按钮列占位不显示，下面放退出键"
-assert col.count("DYRailSlot(") == 4 and "DYRailSlot.fit" in col and "rootRailTab == nil" in col, "占位按钮个数要跟视频页一致（无侧栏时多一个搜索）"
+assert col.count("DYRailSlot(") == 5 and "immersive.share" in col and "rootRailTab == nil" in col, "占位按钮个数要跟视频页一致（无侧栏时多一个搜索）"
 assert "DYDuoMetrics.actionRailHorizontalOffset(" in live and "vSize == .compact ? 8 : 56" in live, "无侧栏时照视频页按钮列定位"
 print("ok live card keeps enter button, exit aligned")

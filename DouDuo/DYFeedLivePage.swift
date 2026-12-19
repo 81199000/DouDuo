@@ -55,6 +55,7 @@ struct DYFeedLivePage: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dyRootRailTab) private var rootRailTab
+    @Environment(\.dyOpenSettings) private var openSettings
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     /// 概念简洁：转发键位置（全局坐标）和对话框开关
     @State private var shareAnchor: CGRect = .zero
@@ -283,7 +284,8 @@ struct DYFeedLivePage: View {
         if rootRailTab == nil {
             slots.append(DYRailSlot(id: "douyin.feed.live.immersive.search", icon: "magnifyingglass", tint: fg, action: {}))
         }
-        slots.append(DYRailSlot.fit(fill: fillWidth, tint: fg, id: "douyin.feed.live.immersive.fit") {})
+        slots.append(DYRailSlot(id: "douyin.feed.live.immersive.share", icon: "arrowshape.turn.up.right", text: "转发",
+                                tint: fg, reservesText: true, action: {}))
         return VStack(spacing: theme.media.actionGroupSpacing) {
             DYRailCapsule(slots: slots)
                 .hidden()
@@ -304,10 +306,22 @@ struct DYFeedLivePage: View {
             DYRailSlot(id: "douyin.like", icon: "heart", text: liveLikes.map(DYFormat.count) ?? "", tint: fg, label: "本场点赞", reservesText: true, action: enter),
             DYRailSlot(id: "douyin.comments", icon: "person.2", text: liveViewers ?? live.viewers, tint: fg, label: "在看人数", reservesText: true, iconScale: 0.78, action: enter),
             DYRailSlot(id: "douyin.collect", icon: "eye", text: liveTotal ?? "", tint: fg, label: "本场看过", reservesText: true, iconScale: 0.8, action: enter),
-            DYRailSlot.fit(fill: fillWidth, tint: fg) { fillWidth.toggle() },
+            // 原来的全屏（铺满）键换成转发，铺满收进「更多」
+            DYRailSlot(id: "douyin.feed.live.share", icon: "arrowshape.turn.up.right", text: "转发", tint: fg, label: "转发直播间",
+                       reservesText: true, onFrame: { shareAnchor = $0 }) {
+                DYLiveModel.log("DDFORWARD live share tap open=\(shareOpen) bar=rail")
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { shareOpen.toggle() }
+            },
         ], tint: fg, moreID: "douyin.feed.live.more") {
-            Button("进入直播间", systemImage: "dot.radiowaves.left.and.right") { enter() }
-            DYSettingsButton()
+            var out = [
+                DYConceptMoreItem(id: "douyin.feed.live.more.enter", title: "进直播间", icon: "dot.radiowaves.left.and.right") { enter() },
+                DYConceptMoreItem(id: DYVideoFit.moreIdentifier, title: "铺满", icon: "rectangle.expand.vertical",
+                                  isOn: fillWidth, closes: false) { fillWidth.toggle() },
+            ]
+            if let openSettings {
+                out.append(DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape", action: openSettings))
+            }
+            return out
         }
     }
 

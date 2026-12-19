@@ -49,9 +49,11 @@ class TikTokConceptMode(unittest.TestCase):
         self.assertIn("if chromeModeRaw == DDChromeMode.conceptTikTok.rawValue { return [] }", live)
         self.assertIn("if tiktokBar { tiktokActions", live)
         # 日期行缩小、展开紧跟标题、不放音乐行
-        self.assertIn(".font(chromeMode.bottomActions ? .system(size: DYTikTokBar.metadata) : .subheadline)", FEED)
-        self.assertIn("inlineToggle: chromeMode.bottomActions", FEED)
-        self.assertIn("if !item.music.isEmpty, !chromeMode.bottomActions {", FEED)
+        # 所有模式的标题统一：日期行缩小、「展开」紧跟标题、不放音乐行
+        self.assertEqual(FEED.count(".font(.system(size: DYTikTokBar.metadata))"), 2)
+        self.assertEqual(FEED.count("inlineToggle: true"), 2)
+        self.assertNotIn("DYClassicExpandableTitle(", FEED)
+        self.assertNotIn('systemImage: "music.note"', FEED)
         self.assertIn("if canExpand, !expanded { toggleButton }", title)
         self.assertIn(".frame(maxWidth: Self.maxInlineWidth, alignment: .leading)", title)
 
