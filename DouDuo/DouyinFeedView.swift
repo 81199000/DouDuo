@@ -5123,25 +5123,21 @@ struct DYUpstreamVideoPage: View {
         }
     }
 
-    private var showsDanmakuEntry: Bool { chromeMode.isConceptRail && item.images.isEmpty && bridge != nil }
+    @AppStorage(DYDanmakuEntry.key) private var danmakuEntryOn = DYDanmakuEntry.defaultOn
+    /// 博主名上面那颗「弹」：所有模式都有，设置里可关
+    private var showsDanmakuEntry: Bool { danmakuEntryOn && item.images.isEmpty && bridge != nil }
 
     private func danmakuEntry(_ fg: Color) -> some View {
-        Button {
+        DYDanmakuEntryButton(foreground: fg) {
             dm.showInput = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { danmakuFocused = true }
-        } label: {
-            Text("弹").font(.system(size: 15, weight: .bold)).foregroundStyle(fg)
-                .frame(width: 34, height: 34).ddMediaGlassCircle()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("发弹幕")
-        .accessibilityIdentifier("douyin.danmaku.entry")
     }
 
     /// 小红书式左下信息区：头像 + 昵称 + 红色「关注」胶囊，下面文案 / 音乐
     private func info(_ fg: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            // 博主名上面一排：「弹」发弹幕（概念模式没有「更多」菜单，入口放这里，官方同位）、小黄车
+            // 博主名上面一排：「弹」发弹幕（所有模式都有，设置可关；官方同位）、小黄车
             if item.product != nil || showsDanmakuEntry {
                 HStack(spacing: 8) {
                     if showsDanmakuEntry { danmakuEntry(fg) }
@@ -5759,10 +5755,25 @@ struct DYClassicVideoPage: View {
         visibleVideo.wrappedValue = item
     }
 
+    @AppStorage(DYDanmakuEntry.key) private var danmakuEntryOn = DYDanmakuEntry.defaultOn
+    private var showsDanmakuEntry: Bool { danmakuEntryOn && item.images.isEmpty && bridge != nil }
+
     /// 作者、文案、元数据、音乐；音乐贴近进度条，作者头像归入互动栏。
     private func info(_ fg: Color) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            if let product = item.product { DYProductPill(product: product, foreground: fg) }
+            // 博主名上面一排：「弹」发弹幕（所有模式都有，设置可关）、小黄车
+            if item.product != nil || showsDanmakuEntry {
+                HStack(spacing: 8) {
+                    if showsDanmakuEntry {
+                        DYDanmakuEntryButton(foreground: fg) {
+                            dm.showInput = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { danmakuFocused = true }
+                        }
+                    }
+                    if let product = item.product { DYProductPill(product: product, foreground: fg) }
+                }
+                .modifier(DYIslandSideAvoid())
+            }
             Button(action: onAuthor) {
                 Text("@" + item.author.name).font(.headline.weight(.bold))
                     .foregroundStyle(fg).lineLimit(1)
@@ -7747,4 +7758,25 @@ enum DYTikTokBar {
     }
     /// 行高 40、中线离底 42：底边 22；没有底部安全区的机器至少留 12
     static func bottom(_ inset: CGFloat) -> CGFloat { max(inset - 12, 12) }
+}
+
+
+/// 博主名上面的「弹」：点了弹出发弹幕输入框
+enum DYDanmakuEntry {
+    static let key = "douyin_danmaku_entry_v1"
+    static let defaultOn = true
+}
+
+struct DYDanmakuEntryButton: View {
+    let foreground: Color
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text("弹").font(.system(size: 15, weight: .bold)).foregroundStyle(foreground)
+                .frame(width: 34, height: 34).ddMediaGlassCircle()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("发弹幕")
+        .accessibilityIdentifier("douyin.danmaku.entry")
+    }
 }

@@ -21,6 +21,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
     @AppStorage(DYLetterboxFill.key) private var letterboxBlur = DYLetterboxFill.defaultOn
     @AppStorage(DYAutoPiP.storageKey) private var autoPiP = false
+    @AppStorage(DYDanmakuEntry.key) private var danmakuEntryOn = DYDanmakuEntry.defaultOn
     @AppStorage(DYNavTint.key) private var navTint = DYNavTint.black.rawValue
     @AppStorage(DYLaunchMute.key) private var launchMuted = false
     @AppStorage(DYHashtagFilter.storageKey) private var blockedHashtags = ""
@@ -161,6 +162,11 @@ struct DYSettingsScreen: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { if danmakuEnabled { withAnimation(.snappy(duration: 0.2)) { danmakuExpanded.toggle() } } }
+                    DDSettingRow(icon: "character.bubble", tint: DDSettingTint.orange, title: "「弹」按钮",
+                                 subtitle: danmakuEntryOn ? "博主名上面显示，点了发弹幕" : "已隐藏，发弹幕在「更多」里") {
+                        Toggle("「弹」按钮", isOn: $danmakuEntryOn).labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.danmakuEntry")
+                    }
                     if danmakuEnabled, danmakuExpanded {
                         DDSettingRow(icon: "line.3.horizontal.decrease", tint: DDSettingTint.orange, title: "弹幕密度") {
                             Picker("弹幕密度", selection: $density) {
