@@ -115,17 +115,18 @@ struct DYFeedLivePage: View {
                         .font(.subheadline).foregroundStyle(fg.opacity(0.9))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("douyin.feed.live.title")
+                    if tiktokBar { tiktokActions.padding(.top, DYTikTokBar.gapAboveBar - 6) }
                 }
                 .themeShadow(.mediaLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 14)
-                .padding(.trailing, 80)
+                .padding(.leading, tiktokBar ? 12 : 14)
+                .padding(.trailing, tiktokBar ? DYConceptMetrics.trailingReserve : 80)
                 // 沉浸时左下信息淡出；「点击进入直播间」保留，直播没有暂停态，靠它提示可以进
                 .opacity(immersed ? 0 : 1)
                 .allowsHitTesting(!immersed)
                 .accessibilityHidden(immersed)
             }
-            .padding(.bottom, max(insets.bottom, 12) + 28)
+            .padding(.bottom, tiktokBar ? DYTikTokBar.bottom(insets.bottom) : max(insets.bottom, 12) + 28)
             // 侧栏模式由根视图的侧栏放退出键（railEntry），这里只管没有侧栏的界面：
             // 按视频页按钮列的同一套定位放，退出键落在视频页「更多」的位置
             if menuImmersive, rootRailTab == nil {
@@ -227,10 +228,35 @@ struct DYFeedLivePage: View {
         if menuImmersive {
             return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(immersiveColumn))]
         }
+        // TikTok 概念版：按钮排在标题下面（tiktokBar），右侧不出列
+        if chromeModeRaw == DDChromeMode.conceptTikTok.rawValue { return [] }
         if DDChromeMode.isConceptRail(chromeModeRaw) {
             return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(conceptActions))]
         }
         return [DYFeedRailEntry(id: item.id, tab: rootRailTab, actions: AnyView(railActions))]
+    }
+
+    /// TikTok 概念版：推荐流里刷到直播也把按钮放到标题下面，跟视频同一排位置（沉浸时不画）
+    private var tiktokBar: Bool { chromeModeRaw == DDChromeMode.conceptTikTok.rawValue && !menuImmersive && rootRailTab != nil }
+
+    private var tiktokActions: some View {
+        HStack(spacing: 0) {
+            DYTikTokBarButton(icon: "heart.fill", text: liveLikes.map(DYFormat.count) ?? "", tint: fg,
+                              id: "douyin.like", name: "本场点赞", action: enter)
+            DYTikTokBarButton(icon: "person.2.fill", text: liveViewers ?? live.viewers, tint: fg,
+                              id: "douyin.comments", name: "在看人数", iconScale: 121.0 / 159.0, action: enter)
+            DYTikTokBarButton(icon: "eye.fill", text: liveTotal ?? "", tint: fg,
+                              id: "douyin.collect", name: "本场看过", iconScale: 121.0 / 153.0, action: enter)
+            DYTikTokBarButton(icon: "arrowshape.turn.up.right.fill", text: "转发", tint: fg,
+                              id: "douyin.feed.live.share", name: "转发直播间") {
+                DYLiveModel.log("DDFORWARD live share tap open=\(shareOpen) bar=bottom")
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { shareOpen.toggle() }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { shareAnchor = $0 }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("douyin.feed.live.actions")
     }
 
     /// 概念简洁：和视频页同一套按钮列（玻璃胶囊、实心图标），第四格就是转发，位置和视频的转发键一致；不放「更多」

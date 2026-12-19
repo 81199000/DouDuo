@@ -37,10 +37,23 @@ class TikTokConceptMode(unittest.TestCase):
 
     def test_tiktok_metrics(self):
         # 照 TikTok：四格等宽内容靠左、数字在图标右、宽图标按心形宽度缩
-        self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", FEED[FEED.index("private func bottomActionItem"):][:1600])
+        self.assertIn(".frame(maxWidth: .infinity, alignment: .leading)", FEED[FEED.index("struct DYTikTokBarButton"):][:1800])
         self.assertIn("enum DYTikTokBar", FEED)
         self.assertIn('case "ellipsis.bubble.fill": min(121.0 / 132, 108.0 / 120)', FEED)
         self.assertIn("if !chromeMode.bottomActions { Spacer(minLength: 0) }", FEED, "按钮排撑满到导航胶囊左边")
+
+    def test_live_bar_and_caption(self):
+        live = (ROOT / "DouDuo" / "DYFeedLivePage.swift").read_text()
+        title = (ROOT / "DouDuo" / "DouyinExpandableTitle.swift").read_text()
+        # 推荐流直播：按钮排在标题下，右侧不出列
+        self.assertIn("if chromeModeRaw == DDChromeMode.conceptTikTok.rawValue { return [] }", live)
+        self.assertIn("if tiktokBar { tiktokActions", live)
+        # 日期行缩小、展开紧跟标题、不放音乐行
+        self.assertIn(".font(chromeMode.bottomActions ? .system(size: DYTikTokBar.metadata) : .subheadline)", FEED)
+        self.assertIn("inlineToggle: chromeMode.bottomActions", FEED)
+        self.assertIn("if !item.music.isEmpty, !chromeMode.bottomActions {", FEED)
+        self.assertIn("if canExpand, !expanded { toggleButton }", title)
+        self.assertIn(".frame(maxWidth: Self.maxInlineWidth, alignment: .leading)", title)
 
     def test_settings_nav_slots_for_both(self):
         i = SETTINGS.index("DYConceptNavSlotsScreen()")

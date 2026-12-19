@@ -5178,16 +5178,19 @@ struct DYUpstreamVideoPage: View {
                 .accessibilityIdentifier("douyin.author")
             }
             DYWorkMetadataText(item: item, active: isCurrent)
-                .font(.subheadline)
+                // TikTok 概念版：日期 / 发布地这一行缩到看得清就行
+                .font(chromeMode.bottomActions ? .system(size: DYTikTokBar.metadata) : .subheadline)
                 .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if !item.desc.isEmpty {
                 DYExpandableTitle(text: item.desc, foreground: fg,
                                   secondary: theme.media.onMediaSecondary.color(for: scheme),
-                                  hashtagNames: item.hashtagNames ?? [])
+                                  hashtagNames: item.hashtagNames ?? [],
+                                  inlineToggle: chromeMode.bottomActions)
             }
-            if !item.music.isEmpty {
+            // TikTok 概念版不放音乐行：同款音乐的作品列表接口（music/aweme）被风控拦着，点了也去不了
+            if !item.music.isEmpty, !chromeMode.bottomActions {
                 Label(item.music, systemImage: "music.note")
                     .font(.caption).lineLimit(1)
                     .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
@@ -5324,23 +5327,8 @@ struct DYUpstreamVideoPage: View {
 
     private func bottomActionItem(_ icon: String, _ text: String, tint: Color, _ id: String, _ name: String,
                                   _ action: @escaping () -> Void) -> some View {
-        Button(action: { if !boost.blocksTap { action() } }) {
-            HStack(spacing: DYTikTokBar.iconTextGap) {
-                Image(systemName: icon)
-                    .font(.system(size: DYTikTokBar.glyph * DYTikTokBar.iconScale(icon), weight: .regular))
-                    .foregroundStyle(tint)
-                    .frame(width: DYTikTokBar.iconBox, height: DYTikTokBar.iconBox)
-                Text(text).font(.system(size: DYTikTokBar.number, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(theme.media.onMedia.color(for: scheme)).lineLimit(1).minimumScaleFactor(0.6)
-            }
-            .frame(height: DYTikTokBar.rowHeight)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        // 四格等宽、内容靠左（TikTok 就是这么排的，不是两端对齐）
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel(name + "，" + text)
-        .accessibilityIdentifier(id)
+        DYTikTokBarButton(icon: icon, text: text, tint: tint, id: id, name: name,
+                          blocksTap: { boost.blocksTap }, action: action)
     }
 
     /// 概念简洁首页的按钮列：不放头像（左下作者区已有），只有实心图标。尺寸同概念模式，由外壳按屏幕高度给（矮屏自动收）。
@@ -7740,6 +7728,39 @@ final class DDRingArcView: UIView {
 }
 
 
+/// TikTok 概念版底部那排的一格：图标左、数字右，四格等宽、内容靠左。视频页和推荐流直播共用。
+struct DYTikTokBarButton: View {
+    let icon: String
+    let text: String
+    let tint: Color
+    let id: String
+    let name: String
+    var iconScale: CGFloat = 1
+    var blocksTap: () -> Bool = { false }
+    let action: () -> Void
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Button(action: { if !blocksTap() { action() } }) {
+            HStack(spacing: DYTikTokBar.iconTextGap) {
+                Image(systemName: icon)
+                    .font(.system(size: DYTikTokBar.glyph * DYTikTokBar.iconScale(icon) * iconScale, weight: .regular))
+                    .foregroundStyle(tint)
+                    .frame(width: DYTikTokBar.iconBox, height: DYTikTokBar.iconBox)
+                Text(text).font(.system(size: DYTikTokBar.number, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(theme.media.onMedia.color(for: scheme)).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .frame(height: DYTikTokBar.rowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // 四格等宽、内容靠左（TikTok 就是这么排的，不是两端对齐）
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel(name + "，" + text)
+        .accessibilityIdentifier(id)
+    }
+}
+
 /// TikTok 概念版底部按钮排的尺寸（照 TikTok 截图量：心形约 26pt 宽、数字约 14pt 半粗、图标和数字隔 5pt，
 /// 那一排中线离屏幕底约 42pt，和作者头像左缘对齐）
 enum DYTikTokBar {
@@ -7749,6 +7770,7 @@ enum DYTikTokBar {
     static let iconTextGap: CGFloat = 5
     static let rowHeight: CGFloat = 40
     static let gapAboveBar: CGFloat = 16
+    static let metadata: CGFloat = 11
     /// 同字号下 SF Symbols 宽高不一（pointSize 100 实测 宽×高：heart.fill 121×108、ellipsis.bubble.fill 132×120、
     /// star.fill 128×123、arrowshape.turn.up.right.fill 125×108），按心形的宽和高取较紧的一边缩，四个看着一样大
     static func iconScale(_ icon: String) -> CGFloat {
