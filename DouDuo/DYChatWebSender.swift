@@ -27,9 +27,14 @@ enum DYChatWebSender {
     private static var busy = false
 
     /// conversationID 是原始会话 id（不带 `conversation:` 前缀）
-    static func send(_ text: String, conversationID: String) async -> Outcome {
-        guard !busy else { return .notSent("busy") }
-        guard let window = keyWindow() else { return .notSent("no-window") }
+    ///
+    /// `confirm`：点完发送后、**网页还活着的时候**做回查。输入框清空只说明网页收下了这条，真正发到服务端是网页随后
+    /// 异步发的请求；以前这里一清空就 stopLoading + 移除网页，发送请求跟着被掐掉（3.0.4~3.0.5 反馈日志：submitted 之后
+    /// 回查全是 missing，没有一条送达）。所以回查必须在拆网页之前做完。
+    static func send(_ text: String, conversationID: String,
+                     confirm: (() async -> Bool)? = nil) async -> (outcome: Outcome, confirmed: Bool) {
+        guard !busy else { return (.notSent("busy"), false) }
+        guard let window = keyWindow() else { return (.notSent("no-window"), false) }
         busy = true
         defer { busy = false }
         let t0 = Date()
@@ -49,7 +54,12 @@ enum DYChatWebSender {
         let id = "conversation:" + conversationID
         let outcome = await run(web, id: id, text: text)
         DYLiveModel.log("DDCHATWEB send \(label(outcome)) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
-        return outcome
+        // 没发出去就不用等；发出去了（或可能发出去了）要等回查完再拆网页，别把正在路上的发送请求掐掉
+        if case .notSent = outcome { return (outcome, false) }
+        guard let confirm else { return (outcome, false) }
+        let ok = await confirm()
+        DYLiveModel.log("DDCHATWEB confirm ok=\(ok) ms=\(Int(Date().timeIntervalSince(t0) * 1000))")
+        return (outcome, ok)
     }
 
     private static func run(_ web: WKWebView, id: String, text: String) async -> Outcome {

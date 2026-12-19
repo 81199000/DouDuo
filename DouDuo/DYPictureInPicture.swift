@@ -91,6 +91,9 @@ final class DYPictureInPicture: NSObject, ObservableObject, @MainActor AVPicture
         releaseController()
         if previous?.isPictureInPictureActive == true { previous?.stopPictureInPicture() }
         layer = nil
+        // 两个回调捕获了整页（含 @State 播放器）：拆页时一起丢，否则页面拆了播放器也放不掉
+        onBackgroundClose = nil
+        onUnavailable = nil
         enabled = false
         starting = false
         restoring = false

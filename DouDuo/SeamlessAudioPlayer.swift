@@ -352,15 +352,37 @@ final class DDAudioStream {
         }
     }
 
-    /// 回退原生声音时要把关掉的音轨重新打开，否则只取消静音也没声
-    static func enableAudioTracks(on item: AVPlayerItem) {
-        for t in item.tracks where t.assetTrack?.mediaType == .audio && !t.isEnabled { t.isEnabled = true }
+    /// 每条视频（AVPlayerItem）的原生音轨我们最后一次设成了开还是关，以及当时有几条音轨。
+    /// **不许读 `AVPlayerItemTrack.isEnabled`**：读它要同步问系统媒体服务、等播放器命令队列排空，系统一忙主线程就干等
+    /// （3.0.5 真机 hang 栈：enableAudioTracks → isEnabled → itemasync_CopyTrackProperty，主线程卡 2.3 秒）。
+    /// 开关状态自己记：新视频的音轨默认开着；状态一样、音轨数也没变就不重复写。
+    private struct TrackState { let enabled: Bool; let count: Int }
+    private static var trackStates: [ObjectIdentifier: (item: Weak<AVPlayerItem>, state: TrackState)] = [:]
+    private final class Weak<T: AnyObject> { weak var value: T?; init(_ v: T) { value = v } }
+
+    private static func setAudioTracks(on item: AVPlayerItem, enabled: Bool) {
+        let audio = item.tracks.filter { $0.assetTrack?.mediaType == .audio }
+        let key = ObjectIdentifier(item)
+        let known = trackStates[key].flatMap { $0.item.value === item ? $0.state : nil }
+        let current = known ?? TrackState(enabled: true, count: audio.count)
+        guard current.enabled != enabled || current.count != audio.count else { return }
+        for t in audio { t.isEnabled = enabled }
+        if trackStates.count > 64 { trackStates = trackStates.filter { $0.value.item.value != nil } }
+        trackStates[key] = (Weak(item), TrackState(enabled: enabled, count: audio.count))
     }
 
-    static func disableAudioTracks(on item: AVPlayerItem) {
-        for t in item.tracks where t.assetTrack?.mediaType == .audio {
-            if t.isEnabled { t.isEnabled = false }
-        }
+    /// 回退原生声音时要把关掉的音轨重新打开，否则只取消静音也没声
+    static func enableAudioTracks(on item: AVPlayerItem) { setAudioTracks(on: item, enabled: true) }
+
+    static func disableAudioTracks(on item: AVPlayerItem) { setAudioTracks(on: item, enabled: false) }
+
+    /// 这一条的原生音轨是不是开着（看自己记的账，不问系统）
+    static func audioTracksEnabled(on item: AVPlayerItem?) -> Bool {
+        guard let item else { return false }
+        guard item.tracks.contains(where: { $0.assetTrack?.mediaType == .audio }) else { return false }
+        let key = ObjectIdentifier(item)
+        guard let e = trackStates[key], e.item.value === item else { return true }
+        return e.state.enabled
     }
 
     func seek(to seconds: Double) {
@@ -960,7 +982,7 @@ final class DDSeamlessController {
         let vp = videoPlayer
         let tracks = vp?.currentItem?.tracks.filter { $0.assetTrack?.mediaType == .audio } ?? []
         let s = AVAudioSession.sharedInstance()
-        return "mode=\(mode) handoff=\(engagedByHandoff) want=\(wantPlaying) owner=\(hub.activeOwner == ownerID) engine=\(hub.engine.isRunning) node=\(hub.playerNode.isPlaying) pend=\(pendingBuffers) gate=\(hub.gateDescription) vMuted=\(vp?.isMuted.description ?? "-") vRate=\(vp?.rate ?? -1) tcs=\(vp?.timeControlStatus.rawValue ?? -1) aTracks=\(tracks.filter(\.isEnabled).count)/\(tracks.count) cat=\(s.category.rawValue.replacingOccurrences(of: "AVAudioSessionCategory", with: "")) other=\(s.isOtherAudioPlaying) route=\(s.currentRoute.outputs.map(\.portType.rawValue).joined(separator: "+"))"
+        return "mode=\(mode) handoff=\(engagedByHandoff) want=\(wantPlaying) owner=\(hub.activeOwner == ownerID) engine=\(hub.engine.isRunning) node=\(hub.playerNode.isPlaying) pend=\(pendingBuffers) gate=\(hub.gateDescription) vMuted=\(vp?.isMuted.description ?? "-") vRate=\(vp?.rate ?? -1) tcs=\(vp?.timeControlStatus.rawValue ?? -1) aTracks=\((DDAudioStream.audioTracksEnabled(on: vp?.currentItem) ? tracks.count : 0))/\(tracks.count) cat=\(s.category.rawValue.replacingOccurrences(of: "AVAudioSessionCategory", with: "")) other=\(s.isOtherAudioPlaying) route=\(s.currentRoute.outputs.map(\.portType.rawValue).joined(separator: "+"))"
     }
 
     func pause() {
@@ -1178,6 +1200,8 @@ final class DDSeamlessController {
         stream?.cancel()
         stream = nil
         videoPlayer = nil
+        // 回调闭包捕获了整页（含 @State 播放器），不清掉就成环：页面拆了播放器也放不掉
+        onBackgroundEnded = nil
         mode = .preparing
     }
 }

@@ -32,6 +32,8 @@ final class DYClipboardLinkWatcher: ObservableObject {
     @Published var pendingVideoID: String?
     /// 要打开的主页 sec_uid
     @Published var pendingUserSec: String?
+    /// 剪贴板里认出的链接：先弹框问要不要打开，不直接播（同一条只问一次，靠 handledText 去重）
+    @Published var askTarget: DYShareLink.Target?
     private var lastChangeCount = -1
     private var handledText: String?
 
@@ -93,12 +95,20 @@ final class DYClipboardLinkWatcher: ObservableObject {
                 guard let landed = await DYShareLink.resolve(url) else {
                     DYLiveModel.log("DDSHARELINK short unresolved"); return
                 }
-                open(landed, short: true)
+                self.ask(landed, short: true)
             }
         default:
-            open(target, short: false)
+            ask(target, short: false)
         }
     }
+
+    private func ask(_ target: DYShareLink.Target, short: Bool) {
+        DYLiveModel.log("DDSHARELINK ask\(short ? " (short)" : "")")
+        askTarget = target
+    }
+
+    /// 用户在确认框里点了「打开」
+    func confirm(_ target: DYShareLink.Target) { open(target, short: false) }
 
     private func open(_ target: DYShareLink.Target, short: Bool) {
         switch target {
@@ -138,6 +148,11 @@ struct DYSharedLinkOpener: ViewModifier {
                 watcher.pendingVideoID = nil
                 Task { await open(id) }
             }
+            .onChange(of: watcher.askTarget) { _, target in
+                guard let target else { return }
+                watcher.askTarget = nil
+                presentConfirm(target)
+            }
             .onChange(of: watcher.pendingUserSec) { _, sec in
                 guard let sec else { return }
                 watcher.pendingUserSec = nil
@@ -167,8 +182,9 @@ struct DYSharedLinkOpener: ViewModifier {
             let title = item.desc.isEmpty ? "分享的视频" : item.desc
             let playback = DYListTarget(title: title, items: [item], start: 0, model: nil).playback
             present { _ in
+                // 关掉时彻底停（同私信分享）：不硬停的话播放器和系统音量监听会留在后台越积越多
                 DYListPlayer(bridge: bridge, title: title, playback: playback,
-                             onAuthor: { _ in }, presentsAuthor: true)
+                             onAuthor: { _ in }, hardStopOnDismiss: true, presentsAuthor: true)
             }
             DYLiveModel.log("DDSHARELINK presented id=\(id)")
         } catch {
@@ -199,10 +215,53 @@ struct DYSharedLinkOpener: ViewModifier {
         top.present(controller, animated: true)
     }
 
+    /// 确认框放在独立的顶层窗口里弹：挂在页面控制器上会被启动时 SwiftUI 的弹页 / 收页顺手带走（实测 1 秒内自己消失）。
+    /// 回前台那一刻场景可能还没激活：等激活了再弹，最多等约 8 秒。
+    private func presentConfirm(_ target: DYShareLink.Target, attempt: Int = 0) {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard let scene else {
+            guard attempt < 16 else { DYLiveModel.log("DDSHARELINK ask dropped"); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { presentConfirm(target, attempt: attempt + 1) }
+            return
+        }
+        let isUser: Bool
+        if case .user = target { isUser = true } else { isUser = false }
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert
+        window.backgroundColor = .clear
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.backgroundColor = .clear
+        DYShareAskWindow.current = window   // 窗口要有人持有，否则一出作用域就消失
+        window.makeKeyAndVisible()
+        let finish = {
+            window.isHidden = true
+            if DYShareAskWindow.current === window { DYShareAskWindow.current = nil }
+        }
+        let alert = UIAlertController(title: isUser ? "打开复制的主页？" : "播放复制的视频？",
+                                      message: "剪贴板里有一条抖音链接", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "不用", style: .cancel) { _ in
+            finish()
+            DYLiveModel.log("DDSHARELINK ask declined")
+        })
+        alert.addAction(UIAlertAction(title: isUser ? "打开" : "播放", style: .default) { _ in
+            finish()
+            DYLiveModel.log("DDSHARELINK ask accepted")
+            watcher.confirm(target)
+        })
+        window.rootViewController?.present(alert, animated: true) { DYLiveModel.log("DDSHARELINK ask shown") }
+    }
+
     private func presentAlert(_ message: String) {
         guard let top = topController() else { return }
         let alert = UIAlertController(title: "打不开这条链接", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .cancel))
         top.present(alert, animated: true)
     }
+}
+
+/// 剪贴板确认框所在的顶层窗口（同时只有一个）
+@MainActor enum DYShareAskWindow {
+    static var current: UIWindow?
 }

@@ -864,7 +864,11 @@ struct PlayerPage: View {
             DDPlayback.shared.unregister(playbackID)
             telemetry.end()
             pageLife.alive = false
+            pageLife.onEnded = nil
             teardown()
+            // 拆页兜底：teardown 走「还给预热池」分支时不 reset，这里把捕获整页的回调也断掉
+            seamAudio.onBackgroundEnded = nil
+            ffWatch.detach()
         }
         // 切后台 / 来电 / 下拉控制中心立刻停声（否则退出 App 声音还在响）
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
@@ -1943,7 +1947,8 @@ struct PlayerPage: View {
                 return hub.activeOwner == seam.ownerID && hub.playerNode.isPlaying && hub.engine.mainMixerNode.outputVolume > 0
             }
             guard seam.mode == .fallbackAVPlayer, !p.isMuted, p.volume > 0, p.timeControlStatus == .playing else { return false }
-            return p.currentItem?.tracks.contains { $0.assetTrack?.mediaType == .audio && $0.isEnabled } ?? false
+            // 每 20ms 轮询一次：不能读 isEnabled（同步问系统，会卡主线程），看自己记的账
+            return DDAudioStream.audioTracksEnabled(on: p.currentItem)
         }
     }
 
