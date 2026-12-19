@@ -933,13 +933,18 @@ final class DYNativeIM {
     func deliveryState(_ c: DYIMConversation, clientID: String, text: String, since: UInt64,
                        baseline: DYIMMessageBaseline = .empty, attempts: Int = 3) async -> DYIMDelivery {
         var sawHeld = false
+        var lastSeen = "rows=-"
         for attempt in 0..<max(1, attempts) {
             if attempt > 0 { try? await Task.sleep(nanoseconds: 800_000_000) }
             guard let rows = try? await recentMessages(c, limit: 30) else { continue }
+            lastSeen = "rows=\(rows.count) mineNew=\(rows.filter { $0.sender == selfUID && !baseline.serverIDs.contains($0.serverID) }.count)"
             let mine = rows.filter { $0.sender == selfUID && selfUID > 0 && !baseline.serverIDs.contains($0.serverID) }
+            let fresh = mine.filter { $0.createdMS + 1500 >= since && !baseline.clientIDs.contains($0.clientID) && !$0.isSystem }
+            // 网页输入框代发时文字可能被网页改写（表情转成 [火] 之类），按文字对不上；
+            // 发送前后只多出**唯一一条**我方新消息时，就认它（基线已排除发送前就有的）
             let hit = mine.first { $0.clientID == clientID && !clientID.isEmpty }
-                ?? mine.filter { $0.text == text && $0.createdMS + 1500 >= since && !baseline.clientIDs.contains($0.clientID) }
-                    .max(by: { $0.createdMS < $1.createdMS })
+                ?? fresh.filter { $0.text == text }.max(by: { $0.createdMS < $1.createdMS })
+                ?? (fresh.count == 1 ? fresh.first : nil)
             guard let m = hit else { continue }
             // 服务端只回了 id、消息体还查不到：先按「未确认」继续等
             guard m.serverID > 0 else { sawHeld = true; continue }
@@ -971,6 +976,7 @@ final class DYNativeIM {
             DYLiveModel.log("DDNATIVEIM delivery delivered server=\(m.serverID) peer=\(peer) visible=\(m.ext["s:visible"] ?? "-") status=0")
             return .delivered
         }
+        if !sawHeld { DYLiveModel.log("DDNATIVEIM delivery missing conv=\(c.id.suffix(6)) \(lastSeen)") }
         return sawHeld ? .held : .missing
     }
 

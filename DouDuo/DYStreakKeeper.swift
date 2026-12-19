@@ -328,7 +328,13 @@ final class DYStreakKeeper: ObservableObject {
         // 发送交给后台私信网页的官方输入框（imapi 直发会被风控 KICK 并作废登录）；
         // 只发一次，结果用只读接口回查；没确认就按失败退避，绝不在同一轮补发（免得发两条）
         let sentAt = UInt64(Date().timeIntervalSince1970 * 1000)
-        let outcome = await DYChatWebSender.send(body, conversationID: c.id)
+        // 回查放进 send 里、在后台网页还活着时做：网页一拆，正在路上的发送请求就被掐掉了
+        var state: DYIMDelivery = .missing
+        let (outcome, _) = await DYChatWebSender.send(body, conversationID: c.id) {
+            state = await DYNativeIM.shared.deliveryState(c, clientID: "", text: body,
+                                                          since: sentAt, baseline: baseline, attempts: 12)
+            return state == .delivered
+        }
         switch outcome {
         case .notSent(let why):
             backoff(t, why: "web \(why)")
@@ -338,8 +344,6 @@ final class DYStreakKeeper: ObservableObject {
         case .submitted:
             DYLiveModel.log("DDSTREAK reason=submitted conv=\(conv) via=web")
         }
-        let state = await DYNativeIM.shared.deliveryState(c, clientID: "", text: body,
-                                                          since: sentAt, baseline: baseline, attempts: 6)
 
         if state == .delivered {
             markSucceeded(t.id)
