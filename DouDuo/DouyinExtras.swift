@@ -1578,6 +1578,13 @@ struct DYListPlayer: View {
             }
         }
         .environment(\.dyOpenSettings, { if !offlineLibrary { showSettings = true } })
+        // 评论区点头像 / 昵称：先收评论（底部弹层是全屏覆盖），等它退场再开作者主页，否则主页弹不出来
+        .environment(\.dyOpenCommentAuthor, { a in
+            guard requireConnection() else { return }
+            let wasShowing = showComments
+            showComments = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + (wasShowing ? 0.35 : 0)) { openAuthor(a) }
+        })
         .sheet(isPresented: $showSettings, onDismiss: { DDPlayback.shared.releaseCover() }) {
             DYSettingsScreen()
                 .onAppear { DDPlayback.shared.pauseAll(reason: .cover) }   // 设置页也停掉视频
