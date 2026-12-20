@@ -174,7 +174,7 @@ struct DYConceptNavCapsule: View {
     /// 胶囊底色浅（白 / 黄 / 浅色自定义）时图标换深色
     private var navGlyphShadow: Bool {
         let t = DYNavTint(rawValue: navTintRaw) ?? .black
-        return t == .rainbow || t == .clear
+        return t == .rainbow
     }
     private var navGlyph: Color {
         (DYNavTint(rawValue: navTintRaw) ?? .black).prefersDarkGlyph(custom: navTintCustom) ? Color.black : Color.white

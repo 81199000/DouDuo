@@ -66,6 +66,10 @@ class TikTokConceptMode(unittest.TestCase):
         for case in ("black", "clear", "rainbow", "white", "red", "blue", "custom"):
             self.assertIn(case, tint)
         self.assertIn("ColorPicker(", tint)
+        # 透明和上面按钮胶囊同一种毛玻璃；黑色描边，防止黑画面上看不出胶囊
+        self.assertIn("            content.ddMediaGlassCapsule()", tint)
+        self.assertNotIn("glassEffect(.clear", tint)
+        self.assertIn("if outline { Capsule().strokeBorder(", tint)
         self.assertIn(".modifier(DYNavTintGlass())", chrome)
         self.assertNotIn(".glassEffect(.regular.tint(Color.black.opacity(DYConceptMetrics.navTint)), in: .capsule)", chrome)
         self.assertIn("DYNavTintScreen()", settings)

@@ -76,6 +76,17 @@ enum DYNavTint: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 胶囊底色很深：黑画面上要描边才看得出轮廓
+    func needsOutline(custom: String) -> Bool {
+        switch self {
+        case .black: return true
+        case .custom:
+            guard let c = Self.rgb(hex: custom) else { return false }
+            return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b < 0.25
+        default: return false
+        }
+    }
+
     static func rgb(hex: String) -> (r: Double, g: Double, b: Double)? {
         var s = hex.trimmingCharacters(in: .whitespaces)
         if s.hasPrefix("#") { s.removeFirst() }
@@ -99,19 +110,27 @@ enum DYNavTint: String, CaseIterable, Identifiable {
 struct DYNavTintGlass: ViewModifier {
     @AppStorage(DYNavTint.key) private var raw = DYNavTint.black.rawValue
     @AppStorage(DYNavTint.customKey) private var custom = DYNavTint.defaultCustom
+    @Environment(\.appTheme) private var theme
 
     func body(content: Content) -> some View {
         let t = DYNavTint(rawValue: raw) ?? .black
         switch t {
         case .clear:
-            content.glassEffect(.clear, in: .capsule)
+            // 透明 = 和上面按钮胶囊同一种毛玻璃（不着色）
+            content.ddMediaGlassCapsule()
         case .rainbow:
             content
                 .background(LinearGradient(colors: DYNavTint.rainbowColors, startPoint: .top, endPoint: .bottom)
                     .opacity(0.55), in: Capsule())
                 .glassEffect(.regular, in: .capsule)
         default:
-            content.glassEffect(.regular.tint((t.solid(custom: custom) ?? Color.black).opacity(t.tintOpacity)), in: .capsule)
+            let outline = t.needsOutline(custom: custom)
+            let edge = theme.media.onMedia.color(for: .dark)
+            content
+                .glassEffect(.regular.tint((t.solid(custom: custom) ?? Color.black).opacity(t.tintOpacity)), in: .capsule)
+                // 深色底（黑 / 深色自定义）压在黑画面上看不出轮廓：描一圈细亮边 + 淡外发光把胶囊勾出来
+                .overlay { if outline { Capsule().strokeBorder(edge.opacity(0.22), lineWidth: 0.75) } }
+                .shadow(color: edge.opacity(outline ? 0.12 : 0), radius: 6)
         }
     }
 }
