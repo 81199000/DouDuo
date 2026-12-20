@@ -647,12 +647,6 @@ actor DYVideoCache {
         save()
     }
 
-    /// 清理之前版本留下的头段文件；目前的常规预缓存不再生成这些文件。
-    func purgeHeads() {
-        for head in Self.headFiles() { _ = DYStorageFiles.removeIfPresent(head) }
-        _ = DYStorageFiles.removeIfPresent(Self.headIndexURL)
-    }
-
     private func save() {
         if let d = try? JSONEncoder().encode(entries) { try? d.write(to: Self.indexURL, options: .atomic) }
     }

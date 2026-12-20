@@ -2083,7 +2083,6 @@ extension EnvironmentValues {
     @Entry var duoCleanScreen = false
 }
 
-
 struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     init(bridge: DouyinBridge, feed: DYFeedModel) {
         self.bridge = bridge
@@ -2357,8 +2356,6 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 }
             }
             #if DEBUG
-            if ProcessInfo.processInfo.environment["DOUDUO_SELFTEST"] == "1" { Task { await DDSelfTest.run(bridge) } }
-            if ProcessInfo.processInfo.environment["DOUDUO_APITEST"] == "1" { Task { await DDApiProbe.run(bridge) } }
             if ProcessInfo.processInfo.environment["DOUDUO_SEARCHCAT"] == "1" { Task { await DDSearchCatProbe.run(bridge) } }
             if ProcessInfo.processInfo.environment["DOUDUO_IMREAD"] == "1" { Task { await DDIMReadProbe.run() } }
             if ProcessInfo.processInfo.environment["DOUDUO_CLIENTAB"] == "1" { Task { await DDClientABProbe.run() } }
@@ -2657,12 +2654,6 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     }
                 }
         }
-    }
-
-    /// 半折叠按真实折痕切分（同直播 Layout A/B）。
-    /// 拿不到折痕几何（旧系统 / DOUDUO_FOLD 模拟）时返回 nil，调用方回退到比例切分。
-    private func foldPanes(_ geo: GeometryProxy) -> (video: CGRect, panel: CGRect, book: Bool)? {
-        tab == .recommend ? DYDuoMetrics.videoCommentPanes(geo) : nil
     }
 
     /// 一套布局通吃所有状态，且**不换容器**（换容器会重建播放器 → 黑屏 / 重播）：
@@ -3968,7 +3959,6 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
     @State private var topChrome = CGRect.zero
     /// Duo 横置（合屏外屏或完全展开内屏；半折不算）。
     @State private var duoLandscape = false
-    private var titleCentersOnScreen: Bool { duoLandscape && !sidePanelOpen }
     @State private var supportsSidePanel = false
     @State private var measuredSidePanel = false
     @State private var residentComments = false
@@ -4055,8 +4045,6 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 }
             }
             #if DEBUG
-            if ProcessInfo.processInfo.environment["DOUDUO_SELFTEST"] == "1" { Task { await DDSelfTest.run(bridge) } }
-            if ProcessInfo.processInfo.environment["DOUDUO_APITEST"] == "1" { Task { await DDApiProbe.run(bridge) } }
             if ProcessInfo.processInfo.environment["DOUDUO_SEARCHCAT"] == "1" { Task { await DDSearchCatProbe.run(bridge) } }
             if ProcessInfo.processInfo.environment["DOUDUO_IMREAD"] == "1" { Task { await DDIMReadProbe.run() } }
             if ProcessInfo.processInfo.environment["DOUDUO_CLIENTAB"] == "1" { Task { await DDClientABProbe.run() } }
@@ -4889,7 +4877,6 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         ]
         return out
     }
-
 
 }
 
@@ -7269,22 +7256,6 @@ struct DYCommentPanel: View {
 
 // MARK: - 评论表情
 
-/// 评论输入框的表情面板（纯 emoji，跟着文字一起发，不依赖抖音的表情包接口）
-enum DYCommentEmoji {
-    static let all: [String] = [
-        "😀", "😄", "😁", "😂", "🤣", "😊", "😍", "🥰",
-        "😘", "😎", "🤩", "🥳", "😏", "😅", "😅", "🙃",
-        "😢", "😭", "😤", "😡", "🤬", "😱", "😨", "😰",
-        "🤔", "🤨", "😐", "😑", "🙄", "😴", "🥱", "🤯",
-        "😳", "🥺", "😬", "🤐", "🤫", "🤭", "😷", "🤒",
-        "👍", "👎", "👏", "🙏", "💪", "🤝", "👌", "✌️",
-        "👊", "🫶", "❤️", "💔", "🔥", "🎉", "🎊", "💯",
-        "⭐", "✨", "🌹", "🌸", "🍺", "🍻", "☕", "🧋",
-        "🍜", "🍚", "🍗", "🍰", "🎮", "⚽", "🏀", "🚀",
-        "💰", "🎁", "🐶", "🐱", "🐼", "🦁", "🐸", "🦄"
-    ]
-}
-
 // MARK: - 评论配图 / 表情包贴纸
 
 /// 评论里的图片与贴纸：缩略图按原比例限高显示，点开全屏横滑看原图（同图集用 TabView 分页）
@@ -7347,36 +7318,6 @@ struct DYCommentViewerTarget: Identifiable {
     let id = UUID()
     let images: [DYCommentImage]
     let start: Int
-}
-
-struct DYCommentImageViewer: View {
-    let target: DYCommentViewerTarget
-    @Environment(\.dismiss) private var dismiss
-    @State private var page = 0
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.ddBackground.ignoresSafeArea()
-            TabView(selection: $page) {
-                ForEach(Array(target.images.enumerated()), id: \.offset) { i, img in
-                    CachedAsyncImage(url: URL(string: img.full)) { v in v.resizable().scaledToFit() }
-                        placeholder: { ProgressView().tint(.white) }
-                        .tag(i)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: target.images.count > 1 ? .always : .never))
-            .ignoresSafeArea()
-            .onTapGesture { dismiss() }
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.headline.weight(.semibold)).foregroundStyle(.white)
-                    .frame(width: 44, height: 44).background(Circle().fill(.black.opacity(0.4)))
-            }
-            .padding(16)
-            .accessibilityIdentifier("douyin.comment.viewer.close")
-        }
-        .dyEdgeBack { dismiss() }
-        .onAppear { page = target.start }
-    }
 }
 
 private struct DYTopChromeFrameKey: PreferenceKey {
@@ -7717,7 +7658,6 @@ struct DYSignWaitHint: View {
     }
 }
 
-
 /// 进度弧：CAShapeLayer + 隐式动画（补间在渲染服务里跑，不占主线程）
 private struct DDRingArc: UIViewRepresentable {
     let fraction: Double
@@ -7770,7 +7710,6 @@ final class DDRingArcView: UIView {
         CATransaction.commit()
     }
 }
-
 
 /// TikTok 概念版底部那排的一格：图标左、数字右，四格等宽、内容靠左。视频页和推荐流直播共用。
 struct DYTikTokBarButton: View {
@@ -7828,7 +7767,6 @@ enum DYTikTokBar {
     /// 行高 40、中线离底 42：底边 22；没有底部安全区的机器至少留 12
     static func bottom(_ inset: CGFloat) -> CGFloat { max(inset - 12, 12) }
 }
-
 
 /// 博主名上面的「弹」：点了弹出发弹幕输入框
 enum DYDanmakuEntry {
