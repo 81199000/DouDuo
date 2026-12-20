@@ -22,6 +22,10 @@ class LaunchPoolTests(unittest.TestCase):
     def test_wired(self):
         self.assertIn("let plan = (whole == 0 ? launchPool :", CACHE)
         self.assertIn("whole == 0 && !DYNetPath.shared.cellular", CACHE)
+        # 秒开池要排在 30 条开头之前，否则每划一条就被取消、永远下不成
+        i_pool = CACHE.index("if whole == 0 {\n                for id in plan {")
+        i_rest = CACHE.index("for a in heads.dropFirst(early)")
+        self.assertLess(i_pool, i_rest)
 
     def test_plan(self):
         fn = extract(CACHE, "    nonisolated static func launchPoolPlan(").replace("nonisolated static func", "func")

@@ -197,11 +197,27 @@ actor DYVideoCache {
         job = Task { [weak self] in
             await previous?.value
             guard self != nil else { return }
-            for a in heads {
+            // 秒开池排在「后面 2 条的开头」之后、其余 28 条开头之前：原来排在 30 条开头后面，
+            // 每划一条任务就被取消重来，真机日志里一条都没下成（冷启动照样等推荐接口）
+            let early = whole == 0 ? 2 : heads.count
+            for a in heads.prefix(early) {
                 guard !Task.isCancelled else { return }
                 if let u = a.play.flatMap(URL.init(string:)) { await DYStreamLoader.shared.fillHead(a, remote: u) }
             }
             guard let self else { return }
+            if whole == 0 {
+                for id in plan {
+                    guard !Task.isCancelled else { return }
+                    if let item = candidates.first(where: { $0.id == id }) ?? rest.first(where: { $0.id == id }) {
+                        await self.store(item)
+                    }
+                }
+                for a in heads.dropFirst(early) {
+                    guard !Task.isCancelled else { return }
+                    if let u = a.play.flatMap(URL.init(string:)) { await DYStreamLoader.shared.fillHead(a, remote: u) }
+                }
+                return
+            }
             for id in plan {
                 guard !Task.isCancelled else { return }
                 if let item = candidates.first(where: { $0.id == id }) {
