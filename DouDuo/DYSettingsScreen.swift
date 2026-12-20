@@ -67,21 +67,17 @@ struct DYSettingsScreen: View {
                         .labelsHidden()
                         .accessibilityIdentifier("settings.chrome")
                     }
-                    if chromeMode == DDChromeMode.conceptRail.rawValue {
-                        DDSettingRow(icon: "capsule.portrait", tint: DDSettingTint.gray, title: "按钮胶囊",
-                                     subtitle: conceptRailGlass ? "右侧按钮列带玻璃胶囊底" : "右侧按钮只显示图标") {
-                            Toggle("按钮胶囊", isOn: $conceptRailGlass).labelsHidden().tint(Color(uiColor: .systemGreen))
-                                .accessibilityIdentifier("settings.conceptRailGlass")
+                } header: { Text("界面") }
+
+                if DDChromeMode.isConceptRail(chromeMode) {
+                    Section {
+                        if chromeMode == DDChromeMode.conceptRail.rawValue {
+                            DDSettingRow(icon: "capsule.portrait", tint: DDSettingTint.gray, title: "按钮胶囊",
+                                         subtitle: conceptRailGlass ? "上方互动按钮显示玻璃背景" : "上方互动按钮只显示图标") {
+                                Toggle("按钮胶囊", isOn: $conceptRailGlass).labelsHidden().tint(Color(uiColor: .systemGreen))
+                                    .accessibilityIdentifier("settings.conceptRailGlass")
+                            }
                         }
-                    }
-                    if DDChromeMode.isConceptRail(chromeMode) {
-                        NavigationLink {
-                            DYConceptNavSlotsScreen()
-                        } label: {
-                            DDSettingRow(icon: "square.grid.3x1.below.line.grid.1x2", tint: DDSettingTint.gray, title: "导航胶囊图标",
-                                         subtitle: "换掉推荐以外的三个图标") { EmptyView() }
-                        }
-                        .accessibilityIdentifier("settings.navSlots")
                         NavigationLink {
                             DYNavTintScreen()
                         } label: {
@@ -89,8 +85,27 @@ struct DYSettingsScreen: View {
                                          subtitle: (DYNavTint(rawValue: navTint) ?? .black).title) { EmptyView() }
                         }
                         .accessibilityIdentifier("settings.navTint")
-                    }
-                } header: { Text("界面") }
+                        NavigationLink {
+                            DYConceptNavSlotsScreen()
+                        } label: {
+                            DDSettingRow(icon: "square.grid.3x1.below.line.grid.1x2", tint: DDSettingTint.gray, title: "导航胶囊图标",
+                                         subtitle: "自定义下方导航按钮") { EmptyView() }
+                        }
+                        .accessibilityIdentifier("settings.navSlots")
+                        if DYDuoMetrics.isDuoHardware {
+                                DDSettingRow(icon: "iphone.gen3", tint: DDSettingTint.gray, title: "外屏菜单对齐时间 / 电池",
+                                             subtitle: "外屏横放时，胶囊与状态栏对齐") {
+                                    Toggle("外屏菜单对齐时间 / 电池", isOn: $alignOuter).labelsHidden().tint(Color(uiColor: .systemGreen))
+                                        .accessibilityIdentifier("settings.duoAlignOuter")
+                                }
+                                DDSettingRow(icon: "ipad.landscape", tint: DDSettingTint.gray, title: "内屏菜单对齐时间 / 电池",
+                                             subtitle: "展开横放时，胶囊与状态栏对齐") {
+                                    Toggle("内屏菜单对齐时间 / 电池", isOn: $alignInner).labelsHidden().tint(Color(uiColor: .systemGreen))
+                                        .accessibilityIdentifier("settings.duoAlignInner")
+                                }
+                        }
+                    } header: { Text("胶囊") }
+                }
 
                 Section {
                     DDSettingRow(icon: "circle.dashed", tint: DDSettingTint.gray, title: "灵动岛进度圈",
@@ -104,18 +119,8 @@ struct DYSettingsScreen: View {
                             Toggle("外屏显示时间 / 电池", isOn: $outerStatusShown).labelsHidden().tint(Color(uiColor: .systemGreen))
                                 .accessibilityIdentifier("settings.duoOuterStatus")
                         }
-                        DDSettingRow(icon: "iphone.gen3", tint: DDSettingTint.gray, title: "外屏菜单对齐时间 / 电池",
-                                     subtitle: "概念模式：外屏横放时，右侧两根胶囊和系统时间 / 电池那一列对齐") {
-                            Toggle("外屏菜单对齐时间 / 电池", isOn: $alignOuter).labelsHidden().tint(Color(uiColor: .systemGreen))
-                                .accessibilityIdentifier("settings.duoAlignOuter")
-                        }
-                        DDSettingRow(icon: "ipad.landscape", tint: DDSettingTint.gray, title: "内屏菜单对齐时间 / 电池",
-                                     subtitle: "概念模式：展开横放时，右侧两根胶囊和系统时间 / 电池那一列对齐") {
-                            Toggle("内屏菜单对齐时间 / 电池", isOn: $alignInner).labelsHidden().tint(Color(uiColor: .systemGreen))
-                                .accessibilityIdentifier("settings.duoAlignInner")
-                        }
                     }
-                } header: { Text("灵动岛与时间电池") }
+                } header: { Text("进度与状态栏") }
 
                 Section {
                     DDSettingRow(icon: "wifi", tint: DDSettingTint.blue, title: "Wi-Fi 清晰度") {
@@ -151,7 +156,14 @@ struct DYSettingsScreen: View {
                         Toggle("打开时默认静音", isOn: $launchMuted).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.launch.muted")
                     }
-                    DDSettingRow(icon: "text.bubble.fill", tint: DDSettingTint.orange, title: "弹幕") {
+                    DDSettingRow(icon: "pip.enter", tint: DDSettingTint.orange, title: "离开应用时自动画中画") {
+                        Toggle("离开应用时自动画中画", isOn: $autoPiP).labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.autoPip")
+                    }
+                } header: { Text("播放") }
+
+                Section {
+                    DDSettingRow(icon: "text.bubble.fill", tint: DDSettingTint.orange, title: "显示弹幕") {
                         HStack(spacing: 10) {
                             if danmakuEnabled {
                                 DDFoldChevron(expanded: $danmakuExpanded, id: "settings.danmaku.expand")
@@ -162,11 +174,6 @@ struct DYSettingsScreen: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { if danmakuEnabled { withAnimation(.snappy(duration: 0.2)) { danmakuExpanded.toggle() } } }
-                    DDSettingRow(icon: "character.bubble", tint: DDSettingTint.orange, title: "「弹」按钮",
-                                 subtitle: danmakuEntryOn ? "博主名上面显示，点了发弹幕" : "已隐藏，发弹幕在「更多」里") {
-                        Toggle("「弹」按钮", isOn: $danmakuEntryOn).labelsHidden().tint(Color(uiColor: .systemGreen))
-                            .accessibilityIdentifier("settings.danmakuEntry")
-                    }
                     if danmakuEnabled, danmakuExpanded {
                         DDSettingRow(icon: "line.3.horizontal.decrease", tint: DDSettingTint.orange, title: "弹幕密度") {
                             Picker("弹幕密度", selection: $density) {
@@ -189,13 +196,12 @@ struct DYSettingsScreen: View {
                         }
                         .padding(.leading, 16)
                     }
-                    DDSettingRow(icon: "pip.enter", tint: DDSettingTint.orange, title: "离开应用时自动画中画") {
-                        Toggle("离开应用时自动画中画", isOn: $autoPiP).labelsHidden().tint(Color(uiColor: .systemGreen))
-                            .accessibilityIdentifier("settings.autoPip")
+                    DDSettingRow(icon: "character.bubble", tint: DDSettingTint.orange, title: "「弹」按钮",
+                                 subtitle: "在博主名上方显示发弹幕快捷按钮") {
+                        Toggle("「弹」按钮", isOn: $danmakuEntryOn).labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.danmakuEntry")
                     }
-                } header: { Text("播放") } footer: {
-                    Text("倍速、静音、听书、自动连播、铺满宽度、发弹幕在播放页菜单里。")
-                }
+                } header: { Text("弹幕") }
 
                 Section {
                     DDSettingRow(icon: "hand.draw.fill", tint: DDSettingTint.orange, title: "双指手势",

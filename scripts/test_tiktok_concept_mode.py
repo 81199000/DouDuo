@@ -67,6 +67,17 @@ class TikTokConceptMode(unittest.TestCase):
         self.assertIn('track.lineWidth = lineWidth', ring)
         self.assertIn('glowMask, lineWidth * 3.5', ring)
 
+    def test_settings_groups(self):
+        settings = (ROOT / 'DouDuo' / 'DYSettingsScreen.swift').read_text()
+        group = settings.split('if DDChromeMode.isConceptRail(chromeMode) {', 1)[1].split('header: { Text("胶囊") }')[0]
+        self.assertIn('settings.navTint', group)
+        self.assertIn('settings.navSlots', group)
+        duo = group.split('if DYDuoMetrics.isDuoHardware {')[1]
+        for key in ('settings.duoAlignInner', 'settings.duoAlignOuter'):
+            self.assertIn(key, duo)
+        self.assertLess(settings.index('douyin.danmaku.opacity'), settings.index('settings.danmakuEntry'))
+        self.assertIn('header: { Text("弹幕") }', settings)
+
     def test_nav_tint_setting(self):
         tint = (ROOT / "DouDuo" / "DYNavTint.swift").read_text()
         chrome = (ROOT / "DouDuo" / "DYConceptChrome.swift").read_text()
@@ -85,7 +96,8 @@ class TikTokConceptMode(unittest.TestCase):
 
     def test_settings_nav_slots_for_both(self):
         i = SETTINGS.index("DYConceptNavSlotsScreen()")
-        self.assertIn("DDChromeMode.isConceptRail(chromeMode)", SETTINGS[i - 400:i])
+        self.assertLess(SETTINGS.index("if DDChromeMode.isConceptRail(chromeMode) {"), i)
+        self.assertLess(i, SETTINGS.index('header: { Text("胶囊") }'))
 
 
 if __name__ == "__main__":

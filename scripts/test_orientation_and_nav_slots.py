@@ -80,7 +80,8 @@ class NavSlots(unittest.TestCase):
     def test_settings_entry(self):
         self.assertIn("DYConceptNavSlotsScreen()", SETTINGS)
         i = SETTINGS.index("DYConceptNavSlotsScreen()")
-        self.assertIn("conceptRail.rawValue", SETTINGS[i - 900:i])
+        self.assertLess(SETTINGS.index("if DDChromeMode.isConceptRail(chromeMode) {"), i)
+        self.assertLess(i, SETTINGS.index('header: { Text("胶囊") }'))
 
 
 if __name__ == "__main__":
