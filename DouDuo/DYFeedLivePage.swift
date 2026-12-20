@@ -57,6 +57,9 @@ struct DYFeedLivePage: View {
     @Environment(\.dyRootRailTab) private var rootRailTab
     @Environment(\.dyOpenSettings) private var openSettings
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
+    @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeftSetting = false
+    /// 胶囊靠左：直播间的信息块给左边的胶囊让位
+    private var conceptCapsuleLeft: Bool { capsuleLeftSetting }
     /// 概念简洁：转发键位置（全局坐标）和对话框开关
     @State private var shareAnchor: CGRect = .zero
     @State private var shareOpen = false
@@ -120,8 +123,10 @@ struct DYFeedLivePage: View {
                 }
                 .themeShadow(.mediaLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, tiktokBar ? 12 : 14)
-                .padding(.trailing, tiktokBar ? DYConceptMetrics.trailingReserve : 80)
+                .padding(.leading, tiktokBar ? (conceptCapsuleLeft ? DYConceptMetrics.trailingReserve : 12)
+                                             : (conceptCapsuleLeft ? 80 : 14))
+                .padding(.trailing, tiktokBar ? (conceptCapsuleLeft ? 12 : DYConceptMetrics.trailingReserve)
+                                              : (conceptCapsuleLeft ? 14 : 80))
                 // 沉浸时左下信息淡出；「点击进入直播间」保留，直播没有暂停态，靠它提示可以进
                 .opacity(immersed ? 0 : 1)
                 .allowsHitTesting(!immersed)

@@ -2163,6 +2163,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     private var overlayOpen: Bool { hashtagFilterPresented || (showSearch && (!searchIsSplit || searchSession?.presentsVideo == true)) || showMine || messagesCovering || authorTarget != nil }
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     private var chromeMode: DDChromeMode { DDChromeMode(rawValue: chromeModeRaw) ?? .classic }
+    @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeftSetting = false
+    /// 设置「胶囊靠左」：概念模式的两根胶囊（按钮列 + 导航胶囊）和直播信息块换到左缘
+    private var capsuleOnLeft: Bool { capsuleLeftSetting }
     /// 关注流列表与当前条留在屏幕上：切回关注页直接复用，不再每次重建、重新拉第一页。
     @StateObject private var followList = DYPagedModelHolder()
     @State private var followCurrentID: String?
@@ -3037,16 +3040,18 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 if let actions { actions.id(entry.map { "\($0.tab)-\($0.id)" } ?? "live-channel") }
             }
             .environment(\.dyConceptRailLayout, layout)
-            // 列宽 54、胶囊宽 44 居中：右边距扣掉多出的一半，按钮和下面那根对齐
-            .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
+            // 列宽 54、胶囊宽 44 居中：外边距扣掉多出的一半，按钮和下面那根对齐
+            .padding(capsuleOnLeft ? .leading : .trailing,
+                     DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
             .padding(.bottom, navHidden ? max(12, (h - layout.height) / 2)
                                         : DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: layout.height))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
             .animation(.easeOut(duration: 0.2), value: layout)
         }
         // 挪动量要在忽略安全区之前加：加在外面会叠上系统那一列的宽度，挪过头
         .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "rail"))
-        .ignoresSafeArea(.container, edges: [.top, .bottom, .trailing])
+        .ignoresSafeArea(.container, edges: capsuleOnLeft ? [.top, .bottom, .leading] : [.top, .bottom, .trailing])
         .ignoresSafeArea(.keyboard)
         .modifier(DYRailInputLock())
     }
@@ -3077,9 +3082,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 .buttonStyle(.plain)
                 .accessibilityLabel("解除横屏锁定")
                 .accessibilityIdentifier("douyin.orientation.unlock")
-                .padding(.trailing, 12).padding(.bottom, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+                .padding(capsuleOnLeft ? .leading : .trailing, 12).padding(.bottom, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
+                .ignoresSafeArea(.container, edges: capsuleOnLeft ? [.bottom, .leading] : [.bottom, .trailing])
             }
         } else if #available(iOS 27.1, *) {
             DYConceptNavCapsule(channel: tab, mineSelected: false, messagesSelected: false,
@@ -3088,19 +3094,21 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 onMessages: { messagesStartOnMine = false; showMessages = true },
                                 onMine: { messagesStartOnMine = true; showMessages = true },
                                 onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
-                                moreItems: conceptRailMoreItems, progressRing: tab != .live)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                                moreItems: conceptRailMoreItems, progressRing: tab != .live,
+                                onLeft: capsuleOnLeft)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
                 .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "nav"))
-                .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+                .ignoresSafeArea(.container, edges: capsuleOnLeft ? [.bottom, .leading] : [.bottom, .trailing])
                 .ignoresSafeArea(.keyboard)
                 .modifier(DYRailInputLock())
         }
     }
 
     /// Duo 展开横放：系统把时间/电池放进右侧竖列，位置由系统定、App 挪不动。右缘两根胶囊对齐到这一列
-    /// 外屏、内屏分别由设置开关决定（默认只对齐内屏）
+    /// 外屏、内屏分别由设置开关决定（默认只对齐内屏）；胶囊挪到左边就不用对齐了
     private var alignsConceptToStatusColumn: Bool {
-        DYDuoMetrics.isDuoHardware && (hingeClosed ? alignOuter : alignInner)
+        !capsuleOnLeft && DYDuoMetrics.isDuoHardware && (hingeClosed ? alignOuter : alignInner)
     }
 
     /// 概念简洁：信息 / 我的页右下角也是这根导航胶囊。点推荐 / 直播关掉信息页回首页对应频道；信息 / 我的原地切换
@@ -3117,8 +3125,10 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 onMessages: { setMine(false) },
                                 onMine: { setMine(true) },
                                 onImmersive: {},
-                                moreItems: conceptRailMoreItems.filter { $0.id != "douyin.concept.immersive" && $0.id != "douyin.dislike" })
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                                moreItems: conceptRailMoreItems.filter { $0.id != "douyin.concept.immersive" && $0.id != "douyin.dislike" },
+                                onLeft: capsuleOnLeft)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
         }
     }
 
@@ -3130,7 +3140,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
 
     /// 概念简洁「更多」对话框：关注 / 搜索 / 沉浸，再接铺满、静音、听书、连播和设置
     private var conceptRailMoreItems: [DYConceptMoreItem] {
-        [
+        var out: [DYConceptMoreItem] = [
             DYConceptMoreItem(id: "douyin.concept.follow", title: "关注", icon: tab == .follow ? "person.2.fill" : "person.2") {
                 tapChannel(.follow, switchTab: selectTab)
             },
@@ -3158,6 +3168,11 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             },
             DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") { showSettings = true },
         ]
+        // 「更多」里直接两格胶囊换边
+        out.insert(DYConceptMoreItem(id: "douyin.concept.capsuleLeft", title: "胶囊靠左",
+                                     icon: "arrow.left.arrow.right",
+                                     isOn: capsuleLeftSetting, closes: false) { capsuleLeftSetting.toggle() }, at: 3)
+        return out
     }
     /// 概念简洁「更多」里的倍速：点一下换一档（1 → 1.25 → 1.5 → 2 → 0.75 → 1），弹提示
     private func cycleConceptRate() {
@@ -4947,6 +4962,9 @@ struct DYUpstreamVideoPage: View {
     @Environment(\.dyOpenSettings) private var openSettings
     @AppStorage(DDChromeMode.key) private var chromeModeRaw = DDChromeMode.classic.rawValue
     private var chromeMode: DDChromeMode { DDChromeMode(rawValue: chromeModeRaw) ?? .classic }
+    @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeftSetting = false
+    /// 设置「胶囊靠左」：互动按钮列 / 导航胶囊换到左缘，文案跟着让位
+    private var capsuleOnLeft: Bool { capsuleLeftSetting }
     @ObservedObject private var peek = DDPeekInfo.shared
     /// 长按加速时右侧按钮/作者区淡出；这些控件按住也能触发加速（见 DYHoldBoost）。
     @StateObject private var boost = DYBoostControl()
@@ -5041,15 +5059,20 @@ struct DYUpstreamVideoPage: View {
                 // 简洁 / 极简：整组按钮跟着系统侧栏边缘走
                 DYAdaptiveActionRail { edge in
                     HStack(alignment: .bottom, spacing: 12) {
-                        if edge == .leading { actionRail(fg, edge: edge) }
+                        // 胶囊靠左：给按钮列让位的占位块换到左边，文案跟着右移
+                        if edge == .leading || (capsuleOnLeft && !chromeMode.bottomActions) { actionRail(fg, edge: edge) }
                         if !chromeHidden, !chromeMode.hidesInfo || (isCurrent && peek.on) { infoAndActions(fg).transition(.opacity) }
                         // TikTok 概念版：作者区 + 按钮排要撑满到导航胶囊左边，四格才能等宽；有 Spacer 会被它分走一半
                         if !chromeMode.bottomActions { Spacer(minLength: 0) }
-                        if edge == .trailing, !chromeMode.bottomActions { actionRail(fg, edge: edge) }
+                        if edge == .trailing, !chromeMode.bottomActions, !capsuleOnLeft { actionRail(fg, edge: edge) }
                     }
                     .padding(.horizontal, chromeSidePadding)
                     // TikTok 概念版右边没有按钮列，只给导航胶囊让位（胶囊宽 + 边距 + 8 的缝），按钮排能多出约 40pt
-                    .padding(.trailing, chromeMode.bottomActions && edge == .trailing ? DYConceptMetrics.trailingReserve - chromeSidePadding : 0)
+                    .padding(.trailing, chromeMode.bottomActions && !capsuleOnLeft && edge == .trailing
+                                 ? DYConceptMetrics.trailingReserve - chromeSidePadding : 0)
+                    // 胶囊靠左：让位改到左边（TikTok 概念版只有导航胶囊一根）
+                    .padding(.leading, chromeMode.bottomActions && capsuleOnLeft
+                                 ? DYConceptMetrics.trailingReserve - chromeSidePadding : 0)
                     // 简洁/极简没有底部进度条（进度画在入口外圈），底部不用再给它留 36pt（issue #4）
                     .padding(.bottom, chromeMode.bottomActions ? DYTikTokBar.bottom(insets.bottom)
                                                                : max(insets.bottom, 18) + (item.images.isEmpty ? 8 : 24))
@@ -5059,17 +5082,25 @@ struct DYUpstreamVideoPage: View {
                 .animation(.easeOut(duration: 0.15), value: boost.boosting)
             } else {
                 HStack(alignment: .bottom, spacing: 12) {
+                    // 胶囊靠左：互动按钮列换到左边，文案跟着右移
+                    if capsuleOnLeft {
+                        actions(fg)
+                            .modifier(DYRailReservedNudge(railEdge: .leading))
+                            .padding(.bottom, actionsLift)
+                    }
                     info(fg).opacity(chromeHidden ? 0 : 1).allowsHitTesting(!chromeHidden)
                     Spacer(minLength: 0)
-                    actions(fg)
-                        .offset(x: DYDuoMetrics.actionRailHorizontalOffset(
-                            isRegular: hSize == .regular, trailingInset: systemColumnInset,
-                            columnWidth: actionColumnWidth, outerPadding: chromeSidePadding,
-                            opticalLeadingInset: theme.media.expandedRailOpticalInset))
-                        .modifier(DYRailReservedNudge())
-                        // 直板机右侧列贴近屏幕边缘；Duo 外屏保持原来的 -9 内收
-                        .offset(x: hSize == .compact && DYDuoMetrics.isDuoHardware ? -9 : 0)
-                        .padding(.bottom, actionsLift)
+                    if !capsuleOnLeft {
+                        actions(fg)
+                            .offset(x: DYDuoMetrics.actionRailHorizontalOffset(
+                                isRegular: hSize == .regular, trailingInset: systemColumnInset,
+                                columnWidth: actionColumnWidth, outerPadding: chromeSidePadding,
+                                opticalLeadingInset: theme.media.expandedRailOpticalInset))
+                            .modifier(DYRailReservedNudge())
+                            // 直板机右侧列贴近屏幕边缘；Duo 外屏保持原来的 -9 内收
+                            .offset(x: hSize == .compact && DYDuoMetrics.isDuoHardware ? -9 : 0)
+                            .padding(.bottom, actionsLift)
+                    }
                 }
                 .padding(.horizontal, chromeSidePadding)
                 .padding(.bottom, max(insets.bottom, 18) + (item.images.isEmpty ? 36 : 24))
@@ -5266,9 +5297,11 @@ struct DYUpstreamVideoPage: View {
                 if !chromeMode.bottomActions { conceptColumn(fg) }
             }
             .environment(\.dyConceptRailLayout, layout)
-            .padding(.trailing, DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
+            .padding(capsuleOnLeft ? .leading : .trailing,
+                     DYConceptMetrics.edge - (DYRailCapsule.columnWidth - DYConceptMetrics.width) / 2)
             .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: layout.height))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
             .animation(.easeOut(duration: 0.2), value: layout)
         }
         .ignoresSafeArea()
@@ -5475,6 +5508,9 @@ struct DYClassicVideoPage: View {
     @Environment(\.dyClassicBottomBar) private var bottomBar
     @Environment(\.duoInlineVideoNavigation) private var inlineNavigation
     @Environment(\.dyConceptChrome) private var conceptChrome
+    @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeftSetting = false
+    /// 设置「胶囊靠左」：右边的互动胶囊换到左缘，文案跟着右移
+    private var capsuleOnLeft: Bool { capsuleLeftSetting }
     @Environment(\.dyStacksLandscapeComments) private var stacksLandscapeComments
     @Environment(\.dyHingeClosed) private var hingeClosed
     @Environment(\.displayScale) private var displayScale
@@ -5520,6 +5556,11 @@ struct DYClassicVideoPage: View {
         // complete system bottom inset when tabs become horizontal in portrait.
         let bottom = bottomBar > 0 ? 0 : verticalBarEdge == nil && !inlineNavigation ? min(insets.bottom, 24) : 0
         if bottomBar > 0 { return EdgeInsets(top: 0, leading: max(insets.leading, left), bottom: 0, trailing: 0) }
+        // 胶囊靠左：给胶囊让位的宽度换到左边，右边只留系统状态列
+        if capsuleOnLeft {
+            return EdgeInsets(top: 0, leading: max(max(insets.leading, left), railWidth + chromeSidePadding),
+                              bottom: bottom, trailing: inlineNavigation ? 0 : systemColumnInset)
+        }
         return EdgeInsets(top: 0, leading: max(insets.leading, left),
                           bottom: bottom, trailing: inlineNavigation ? 0 : max(systemColumnInset, railWidth + chromeSidePadding))
     }
@@ -5682,7 +5723,7 @@ struct DYClassicVideoPage: View {
                     .padding(.bottom, DYDuoMetrics.mediaBottomPadding(mediaBottomInset) + (item.images.isEmpty ? 16 * ui : 16) + (bottomBar > 0 ? 14 : 0))
             }
         }
-        .overlay(alignment: .trailing) {
+        .overlay(alignment: capsuleOnLeft ? .leading : .trailing) {
             if conceptChrome {
                 if !cleanScreen && !inlineCommentVisible && !inlineNavigation {
                     GeometryReader { viewport in
@@ -5701,15 +5742,17 @@ struct DYClassicVideoPage: View {
                 }
             } else if !cleanScreen && !inlineCommentVisible && !inlineNavigation && (!systemBars || verticalBarEdge == nil || bottomBar > 0) {
                 let rail = actionCapsule(fg)
-                    .modifier(DYRailReservedNudge())
-                    .padding(.trailing, actionRailTrailingPadding)
+                    .modifier(DYRailReservedNudge(railEdge: capsuleOnLeft ? .leading : nil))
+                    .padding(capsuleOnLeft ? .leading : .trailing,
+                             capsuleOnLeft ? chromeSidePadding : actionRailTrailingPadding)
                 if lowersActionRail {
                     GeometryReader { viewport in
                         let viewportBottom = viewport.frame(in: .global).maxY
                         let windowBottom = videoWindow?.bounds.maxY ?? viewportBottom
                         // Keep the rail beside the description and clear of the home dock.
                         let bottomPadding = max(0, viewportBottom - windowBottom + 96) + bottomBar
-                        rail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        rail.frame(maxWidth: .infinity, maxHeight: .infinity,
+                                   alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
                             .padding(.bottom, bottomPadding)
                     }
                 } else {

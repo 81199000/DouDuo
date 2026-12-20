@@ -14,6 +14,7 @@ struct DYSettingsScreen: View {
     @AppStorage(DDAppearance.key) private var appearance = DDAppearance.dark.rawValue
     @AppStorage(DDChromeMode.key) private var chromeMode = DDChromeMode.classic.rawValue
     @AppStorage(DYConceptMetrics.railGlassKey) private var conceptRailGlass = true
+    @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeft = false
     @AppStorage(DYCameraCutout.key) private var islandRing = true
     @AppStorage(DYDuoStatusPrefs.outerShowKey) private var outerStatusShown = false
     @AppStorage(DDFrameRateCap.key) private var cap60 = false
@@ -67,6 +68,11 @@ struct DYSettingsScreen: View {
                         .labelsHidden()
                         .accessibilityIdentifier("settings.chrome")
                     }
+                    DDSettingRow(icon: "arrow.left.arrow.right", tint: DDSettingTint.gray, title: "胶囊靠左",
+                                 subtitle: capsuleLeft ? "按钮列和导航胶囊贴在屏幕左缘" : "按钮列和导航胶囊贴在屏幕右缘") {
+                        Toggle("胶囊靠左", isOn: $capsuleLeft).labelsHidden().tint(Color(uiColor: .systemGreen))
+                            .accessibilityIdentifier("settings.capsuleLeft")
+                    }
                 } header: { Text("界面") }
 
                 if DDChromeMode.isConceptRail(chromeMode) {
@@ -92,7 +98,7 @@ struct DYSettingsScreen: View {
                                          subtitle: "自定义下方导航按钮") { EmptyView() }
                         }
                         .accessibilityIdentifier("settings.navSlots")
-                        if DYDuoMetrics.isDuoHardware {
+                        if DYDuoMetrics.isDuoHardware, !capsuleLeft {
                                 DDSettingRow(icon: "iphone.gen3", tint: DDSettingTint.gray, title: "外屏菜单对齐时间 / 电池",
                                              subtitle: "外屏横放时，胶囊与状态栏对齐") {
                                     Toggle("外屏菜单对齐时间 / 电池", isOn: $alignOuter).labelsHidden().tint(Color(uiColor: .systemGreen))
