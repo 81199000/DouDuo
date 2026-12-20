@@ -59,6 +59,14 @@ class TikTokConceptMode(unittest.TestCase):
         self.assertIn(".frame(maxWidth: Self.inlineMaxWidth(container: containerWidth), alignment: .leading)", title)
         self.assertIn("min(container, max(minInlineWidth, container * 0.62))", title)
 
+    def test_capsule_progress_width(self):
+        ring = (ROOT / 'DouDuo' / 'DYConceptChrome.swift').read_text().split('final class DYRainbowCapsuleView: UIView')[1]
+        self.assertIn('progressScale: CGFloat = 1.5', ring)
+        self.assertIn('progressScale = 1', ring.split('func setStyle(')[1].split('}')[0])
+        self.assertIn('lineMask, progressWidth)', ring)
+        self.assertIn('track.lineWidth = lineWidth', ring)
+        self.assertIn('glowMask, lineWidth * 3.5', ring)
+
     def test_nav_tint_setting(self):
         tint = (ROOT / "DouDuo" / "DYNavTint.swift").read_text()
         chrome = (ROOT / "DouDuo" / "DYConceptChrome.swift").read_text()

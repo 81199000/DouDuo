@@ -581,6 +581,8 @@ final class DYRainbowCapsuleView: UIView {
     private let glowBox = CALayer(), glowGradient = CAGradientLayer(), glowMask = CAShapeLayer()
     private var last: Double = -1
     private var lineWidth: CGFloat = 1.2
+    // 仅加粗已播放的彩线，底轨和柔光保持原宽，避免跟深色胶囊的描边混在一起。
+    private var progressScale: CGFloat = 1.5
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -618,6 +620,7 @@ final class DYRainbowCapsuleView: UIView {
 
     /// 灵动岛外圈用：更粗、更亮（导航胶囊外圈保持默认的淡反光）
     func setStyle(width: CGFloat, line: Float, glow: Float, track trackAlpha: CGFloat) {
+        progressScale = 1
         baseWidth = width; lineWidth = width
         lineOpacity = line; glowOpacity = glow
         lineBox.opacity = line; glowBox.opacity = glow
@@ -647,12 +650,13 @@ final class DYRainbowCapsuleView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        let path = Self.capsulePath(bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2))
+        let progressWidth = lineWidth * progressScale
+        let path = Self.capsulePath(bounds.insetBy(dx: progressWidth / 2, dy: progressWidth / 2))
         // 渐变层做成覆盖整块的正方形，转起来不露角
         let side = hypot(bounds.width, bounds.height) + 24
         let square = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
         track.frame = bounds; track.path = path; track.lineWidth = lineWidth
-        for (box, gradient, mask, width) in [(lineBox, lineGradient, lineMask, lineWidth), (glowBox, glowGradient, glowMask, lineWidth * 3.5)] {
+        for (box, gradient, mask, width) in [(lineBox, lineGradient, lineMask, progressWidth), (glowBox, glowGradient, glowMask, lineWidth * 3.5)] {
             box.frame = bounds
             gradient.frame = square
             mask.frame = bounds
