@@ -2125,6 +2125,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     @State var initialized = false
     @State var refreshing = false
     @State var showComments = false
+    /// 评论面板收起时下滑动画还没走完：这段时间右侧按钮列先不回来
+    @State private var commentRailSettle = false
+    @State private var commentRailSettleToken = UUID()
     @State private var web: DYWebTarget?
     /// App 内登录页（关注页「登录」等入口）
     @State private var showAppLogin = false
@@ -2249,7 +2252,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             }
         }
         .overlayPreferenceValue(DYFeedRailPreference.self) { entries in
-            if railMode, !commentsOpen {
+            if railMode, !commentChromeHidden {
                 let entry = entries.first { $0.tab == tab && (tab != .recommend || $0.id == currentID) }
                 if chromeMode.isConceptRail {
                     conceptTopRail(entry)
@@ -2259,7 +2262,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             }
         }
         .overlay {
-            if railMode, !(tab == .live && (live.clean || live.entered)), !commentsOpen {
+            if railMode, !(tab == .live && (live.clean || live.entered)), !commentChromeHidden {
                 if tab == .live, layoutAModuleAnchor.active, feedHost.width > 1 {
                     layoutAModuleButton.modifier(DYRailInputLock())
                 } else if chromeMode.isConceptRail {
@@ -2547,7 +2550,14 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             DYSearchSession.transition { searchSession = nil }
             enterFeedLive(room)
         })
-        .onChange(of: showComments) { _, shown in if shown { searchSession = nil } }
+        .onChange(of: showComments) { _, shown in
+            if shown {
+                searchSession = nil
+                commentRailSettle = false
+            } else {
+                settleCommentRail()
+            }
+        }
         .environment(\.dyOpenCommentAuthor, { a in showComments = false; authorTarget = a })
         .environment(\.dyOpenSettings, { showSettings = true })
         .sheet(isPresented: $showSettings, onDismiss: {
@@ -2671,6 +2681,22 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
     private var commentsOpen: Bool {
         !showSearch && tab != .live && commentItem != nil && (showComments || residentComments)
     }
+    /// 右侧按钮列要不要收起：评论打开期间，以及评论面板滑下去的那段动画里。
+    /// 按钮列画在这一层（评论区在视频页里面），面板收起时按钮列回来早了会压在面板上。
+    private var commentChromeHidden: Bool { commentsOpen || commentRailSettle }
+    /// 评论面板下滑动画（.snappy）时长，按钮列等这么久再回来
+    private static let commentRailSettleDelay: Duration = .milliseconds(400)
+
+    private func settleCommentRail() {
+        commentRailSettle = true
+        let token = UUID()
+        commentRailSettleToken = token
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.commentRailSettleDelay)
+            guard commentRailSettleToken == token else { return }
+            commentRailSettle = false
+        }
+    }
 
     private func sidePanelWidth(_ geo: GeometryProxy) -> CGFloat {
         let resident = DYCommentPaneMetrics(geo, isPresented: false, allowsResident: !showSearch && tab != .live)
@@ -2721,7 +2747,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             if !showComments, tab == .follow { followCommentItem = DYTwoFingerCurrentVideo.video }
             guard commentItem != nil else { return }
             authorTarget = nil
-            withAnimation(.snappy) { showComments.toggle() }
+            showComments.toggle()
         case .switchTab(let t):
             showComments = false
             tapChannel(t, switchTab: selectTab)
@@ -3410,7 +3436,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                            onLike: { toggleLike(item.id, force: nil) },
                            onCollect: { toggleCollect(item.id) },
                            onDoubleTap: { toggleLike(item.id, force: true) },
-                           onComments: { withAnimation(.snappy) { showComments.toggle() } },
+                           onComments: { showComments.toggle() },
                            onSearch: { openSearch() },
                            onAuthor: { authorTarget = item.author },
                            onSavePosition: { resume[item.id] = $0; saveSession() },
