@@ -5622,7 +5622,7 @@ struct DYClassicVideoPage: View {
                     .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(width: DYRailCapsule.width, height: l.rowHeight, alignment: .top)
+            .frame(width: DYConceptMetrics.width, height: l.rowHeight, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
