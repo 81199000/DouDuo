@@ -2363,6 +2363,11 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 settleCommentRail()
             }
         }
+        // 评论开着时上下划到下一条：评论自动收起（常驻评论栏除外）
+        .onChange(of: commentItem?.id) { old, new in
+            guard old != nil, old != new, showComments, !residentComments else { return }
+            showComments = false
+        }
         .environment(\.dyOpenCommentAuthor, { a in showComments = false; authorTarget = a })
         .environment(\.dyOpenSettings, { showSettings = true })
         .sheet(isPresented: $showSettings, onDismiss: {
@@ -5140,6 +5145,11 @@ struct DYClassicVideoPage: View {
     @Environment(\.duoInlineVideoNavigation) private var inlineNavigation
     @Environment(\.dyConceptChrome) private var conceptChrome
     @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeftSetting = false
+    @AppStorage(DYDuoStatusPrefs.alignOuterKey) private var alignOuter = false
+    @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
+    private var alignsToStatusColumn: Bool {
+        !capsuleOnLeft && DYDuoMetrics.isDuoHardware && (hingeClosed ? alignOuter : alignInner)
+    }
     /// 设置「胶囊靠左」：右边的互动胶囊换到左缘，文案跟着右移
     private var capsuleOnLeft: Bool { capsuleLeftSetting }
     @Environment(\.dyStacksLandscapeComments) private var stacksLandscapeComments
@@ -5368,6 +5378,8 @@ struct DYClassicVideoPage: View {
                             .padding(.trailing, max(0, DYConceptMetrics.edge + frame.maxX - window.maxX))
                             .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: layout.height)
                                                   + frame.maxY - window.maxY))
+                            // 主页里点开的视频也要跟首页一样让开右侧时间 / 电池那一列（原来没让，按钮列压在状态列下面）
+                            .modifier(DYStatusColumnAlign(enabled: alignsToStatusColumn && frame.maxX >= window.maxX - 1, tag: "page"))
                             .animation(.easeOut(duration: 0.2), value: layout)
                     }
                 }

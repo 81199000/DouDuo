@@ -475,8 +475,11 @@ struct PlayerPage: View {
     /// 简洁 / 极简 / 概念简洁：隐藏底部进度条，进度改画在模块入口（概念简洁是导航胶囊）外圈
     @AppStorage("douyin_chrome_mode_v1") private var chromeModeRaw = "classic"
     private var progressOnRail: Bool {
-        offlineContext?.inLibrary != true && (chromeModeRaw == "minimal" || chromeModeRaw == "rail" || chromeModeRaw == "conceptRail" || chromeModeRaw == "conceptTikTok")
+        offlineContext?.inLibrary != true && !bottomProgress
+            && (chromeModeRaw == "minimal" || chromeModeRaw == "rail" || chromeModeRaw == "conceptRail" || chromeModeRaw == "conceptTikTok")
     }
+    /// 设置「底部进度条与时长」：简洁 / 极简 / 概念也在底部画进度条，并在右端显示「已播 / 总时长」
+    @AppStorage(DDBottomProgress.key) private var bottomProgress = false
     /// 上一次刷新「正在播放」信息的位置（约每秒一次）
     @State private var lastNowPlaying = -10.0
     /// 静音（右下角按钮，全局记住）
@@ -1113,7 +1116,7 @@ struct PlayerPage: View {
     }
 
     private func pushRailProgress() {
-        guard isActive, progressOnRail || DYImmersiveState.shared.on else { return }
+        guard isActive, progressOnRail || DYImmersiveState.shared.on || bottomProgress else { return }
         let pos = seeking ? seekPreview : current
         DDRailProgress.shared.update(id: id, fraction: duration > 0 ? pos / duration : 0, seeking: seeking)
     }
@@ -1354,6 +1357,16 @@ struct PlayerPage: View {
                 .onChange(of: g.size.width) { _, w in barWidth = w }
             }
             .frame(height: 16 * ui)
+            .overlay(alignment: .bottomTrailing) {
+                if bottomProgress && !seeking && duration > 0 {
+                    Text("\(DDBottomProgress.clock(pos)) / \(DDBottomProgress.clock(duration))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.75))
+                        .shadow(color: .black.opacity(0.5), radius: 2)
+                        .offset(y: -12 * ui)
+                        .allowsHitTesting(false)
+                }
+            }
             .padding(.horizontal, 16 * ui)
             // 拖动区：进度条往上多 20pt 好按，不往下占空白
             .padding(.top, 20 * ui)
@@ -2876,5 +2889,14 @@ struct DDOptionalMask<M: View>: ViewModifier {
     @ViewBuilder let mask: () -> M
     func body(content: Content) -> some View {
         if on { content.mask { mask() } } else { content }
+    }
+}
+
+/// 设置「底部进度条与时长」
+enum DDBottomProgress {
+    static let key = "douyin_bottom_progress_v1"
+    static func clock(_ t: Double) -> String {
+        let s = Int((t.isFinite ? t : 0).rounded(.down))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 }
