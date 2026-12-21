@@ -721,7 +721,13 @@ struct DYMessagesScreen: View {
     var startsOnMine = false
     /// 概念简洁：右下角换成首页那根导航胶囊（推荐 / 直播 / 信息 / 我的 / 更多），参数 = 当前是否在「我的」、切信息/我的
     var conceptNav: ((Bool, Int, @escaping (Bool) -> Void) -> AnyView)? = nil
-    @State private var showingMine = false
+    /// 用户在页内切过就以它为准；没切过时按 startsOnMine 决定。不用 onAppear 再改：
+    /// 有的系统版本上那一下没生效，点「我的」进来停在了信息页
+    @State private var mineChoice: Bool?
+    private var showingMine: Bool {
+        get { mineChoice ?? (startsOnMine && mineContent != nil) }
+        nonmutating set { mineChoice = newValue }
+    }
     /// 「我的」第一次切过去后就常驻（隐藏而不销毁），之后信息 ⇄ 我的来回切不再重建、不重拉资料和作品
     @State private var mineMounted = false
     let onWeb: (URL) -> Void
@@ -825,7 +831,6 @@ struct DYMessagesScreen: View {
             GeometryReader { safeGeometry in
                 messageContent
                     .onChange(of: safeGeometry.safeAreaInsets.top, initial: true) { _, value in messageTopInset = value }
-                    .onAppear { if startsOnMine, mineContent != nil { showingMine = true } }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("douyin.messages.root")
                     .modifier(DYSystemTabBar(hidden: !sidebarVisible && navigation.hasDetail && !keepsSharedChatDock,

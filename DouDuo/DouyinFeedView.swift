@@ -2363,6 +2363,11 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 settleCommentRail()
             }
         }
+        // 评论开着时上下划到下一条：评论自动收起（常驻评论栏除外）
+        .onChange(of: commentItem?.id) { old, new in
+            guard old != nil, old != new, showComments, !residentComments else { return }
+            showComments = false
+        }
         .environment(\.dyOpenCommentAuthor, { a in showComments = false; authorTarget = a })
         .environment(\.dyOpenSettings, { showSettings = true })
         .sheet(isPresented: $showSettings, onDismiss: {
@@ -2383,7 +2388,9 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             DouyinWebScreen(start: t.url)
         }
         .sheet(isPresented: $showAppLogin, onDismiss: { reloadAfterLogin() }) { DYAppLoginScreen() }
-        .fullScreenCover(isPresented: $showMessages, onDismiss: { DDPlayback.shared.releaseCover(); messagesStartOnMine = false }) {
+        // 不在 onDismiss 里复位 messagesStartOnMine：关掉信息页马上点「我的」时，上一次的 onDismiss 晚于新的打开才到，
+        // 会把刚设好的 true 改回 false，结果进了信息页。每个入口打开时自己设好这个值。
+        .fullScreenCover(isPresented: $showMessages, onDismiss: { DDPlayback.shared.releaseCover() }) {
             // 信息 + 我的融合：点右侧栏「我的」在信息页里原地切换，返回键回到信息（不再跳到另一个全屏页）
             DYMessagesScreen(bridge: bridge, onClose: { showMessages = false },
                              mineContent: AnyView(DYMineScreen(bridge: bridge,
@@ -2430,7 +2437,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 Task { await refreshNoticeUnread() }
             }
         }
-        .modifier(DYDMBannerModifier(messagesVisible: showMessages, openMessages: { showMessages = true }))
+        .modifier(DYDMBannerModifier(messagesVisible: showMessages, openMessages: { messagesStartOnMine = false; showMessages = true }))
         // 启动查新版本 / 刚升级完显示一次本次更新内容
         .modifier(DDReleaseNotesModifier())
         .onReceive(DYLikeSyncCenter.shared.$lastChange) { feed.applyExternalLikeChange($0) }
@@ -2711,7 +2718,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 .accessibilityValue(t == .recommend && refreshing ? "正在刷新" : tab == t ? "已选择" : "")
             }
             // 「信息」：带字的入口，跟 tab 同款字体；未读红点独立显示
-            Button { showMessages = true } label: {
+            Button { messagesStartOnMine = false; showMessages = true } label: {
                 // 跟左边页签同一结构（文字 + 3pt 下划线位，这里不显示）：页签文字被下划线顶高了 3pt，
                 // 「信息」只有文字就会比「直播」低一截
                 VStack(spacing: 3) {
@@ -2888,7 +2895,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 unread: noticeUnread, immersive: DYImmersiveState.shared.on && tab != .live,
                                 onChannel: { tapChannel($0, switchTab: selectTab) },
                                 onMessages: { messagesStartOnMine = false; showMessages = true },
-                                onMine: { messagesStartOnMine = true; showMessages = true },
+                                onMine: { openMineFromMenu() },
                                 onImmersive: { withAnimation(.easeOut(duration: 0.2)) { DYImmersiveState.shared.on = false } },
                                 moreItems: conceptRailMoreItems, progressRing: tab != .live,
                                 onLeft: capsuleOnLeft)
@@ -3138,9 +3145,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                     minimalMenuRow("信息", "bubble.left.and.bubble.right", badge: noticeUnread > 0, id: "douyin.module.messages") {
                         messagesStartOnMine = false; showMessages = true
                     }
-                    minimalMenuRow("我的", "person.crop.circle", id: "douyin.module.mine") {
-                        messagesStartOnMine = true; showMessages = true
-                    }
+                    minimalMenuRow("我的", "person.crop.circle", id: "douyin.module.mine") { openMineFromMenu() }
                 }
                 .padding(.vertical, 8)
                 .frame(minWidth: 170)
@@ -3157,6 +3162,16 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             .accessibilityLabel("切换模块，当前\(tab.title)")
             .accessibilityIdentifier("douyin.module.menu")
             .accessibilityAction { minimalMenuOpen = true }
+    }
+
+    /// 「我的」：iOS 27.1 起在信息页里原地切过去；更早的系统信息页走旧排版、没有「我的」那一栏，
+    /// 直接开独立的「我的」页，否则点「我的」进了信息页
+    private func openMineFromMenu() {
+        if #available(iOS 27.1, *) {
+            messagesStartOnMine = true; showMessages = true
+        } else {
+            showMine = true
+        }
     }
 
     private func minimalMenuRow(_ title: String, _ symbol: String, selected: Bool = false, badge: Bool = false, id: String, action: @escaping () -> Void) -> some View {
@@ -4748,7 +4763,11 @@ struct DYUpstreamVideoPage: View {
         .onAppear { if isCurrent, onBack == nil { DYBoostRouter.shared.adopt(boost) } }
         // 弹幕：轮到这条时才拉（一次拉整条视频的）——共用 DYDanmakuModel
         .task(id: isCurrent) { await dm.load(item, isCurrent: isCurrent, bridge: bridge) }
+        .onReceive(bridge?.$authorFollowStates.eraseToAnyPublisher() ?? Just([:]).eraseToAnyPublisher()) { states in
+            followedOverride = item.author.secUid.flatMap { states[$0] } ?? item.author.uid.flatMap { states[$0] }
+        }
     }
+    @State private var followedOverride: Bool?
 
     private func sendDanmaku() {
         Task { if await dm.send(item, bridge: bridge, onToast: onToast) { danmakuFocused = false } }
@@ -4830,7 +4849,8 @@ struct DYUpstreamVideoPage: View {
                         .overlay(Circle().stroke(fg.opacity(0.9), lineWidth: 1))
                         .overlay(alignment: .bottomTrailing) {
                             // 已关注：绿色对勾；未关注：红色加号。follow_status > 0 即已关注（互关为 2）。
-                            let followed = (item.author.follow ?? 0) > 0
+                            // 主页 / 右侧加号里关注过的以 bridge 记下的为准，返回后立即变对勾
+                            let followed = followedOverride ?? ((item.author.follow ?? 0) > 0)
                             DYAuthorFollowMark(followed: followed)
                                 .offset(x: 3, y: 3)
                                 .accessibilityIdentifier(followed ? "douyin.author.followed" : "douyin.author.notfollowed")
@@ -5125,6 +5145,11 @@ struct DYClassicVideoPage: View {
     @Environment(\.duoInlineVideoNavigation) private var inlineNavigation
     @Environment(\.dyConceptChrome) private var conceptChrome
     @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeftSetting = false
+    @AppStorage(DYDuoStatusPrefs.alignOuterKey) private var alignOuter = false
+    @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
+    private var alignsToStatusColumn: Bool {
+        !capsuleOnLeft && DYDuoMetrics.isDuoHardware && (hingeClosed ? alignOuter : alignInner)
+    }
     /// 设置「胶囊靠左」：右边的互动胶囊换到左缘，文案跟着右移
     private var capsuleOnLeft: Bool { capsuleLeftSetting }
     @Environment(\.dyStacksLandscapeComments) private var stacksLandscapeComments
@@ -5353,6 +5378,8 @@ struct DYClassicVideoPage: View {
                             .padding(.trailing, max(0, DYConceptMetrics.edge + frame.maxX - window.maxX))
                             .padding(.bottom, max(0, DYConceptMetrics.centeredRailBottom(screenHeight: window.height, railHeight: layout.height)
                                                   + frame.maxY - window.maxY))
+                            // 主页里点开的视频也要跟首页一样让开右侧时间 / 电池那一列（原来没让，按钮列压在状态列下面）
+                            .modifier(DYStatusColumnAlign(enabled: alignsToStatusColumn && frame.maxX >= window.maxX - 1, tag: "page"))
                             .animation(.easeOut(duration: 0.2), value: layout)
                     }
                 }
