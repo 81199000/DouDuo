@@ -988,6 +988,7 @@ struct DYMessagesScreen: View {
                     Task { try? await Task.sleep(for: .milliseconds(600)); await nativeChat.refreshLatest() }
                 }
             }
+            composer.detachedSend = Self.detachedChatSend
             composer.onImageSent = { [weak nativeChat] in
                 guard DYNativeChat.enabled, let nativeChat else { return }
                 nativeChat.bumpPolling()
@@ -1882,7 +1883,7 @@ struct DYMessagesScreen: View {
         navigation.openChat(row.id, from: nil)
         composerAttachFailed = nil
         composer.setAccountScope(cache.accountScope)
-        composer.attachNative(id: row.id)
+        if !row.stranger { composer.attachNative(id: row.id) }
         composerAttach = Task { await attachComposer(row) }
         await nativeChat.open(row.id)
         markChatRead(row.id, fallbackLast: row.lastMessageID)
@@ -1911,6 +1912,31 @@ struct DYMessagesScreen: View {
         }
         guard let web = chatModel.web else { return }
         Task { await DYChatOpener.reportRead(rowID, web: web) }
+    }
+
+    /// 主私信网页一直没连上：另开一张后台私信网页代发（同续火花），网页还活着时回查送达再拆
+    private static func detachedChatSend(_ convID: String, _ text: String) async -> DYChatSendOutcome {
+        let c = try? await DYNativeIM.shared.conversation(convID)
+        var recent: [DYIMMessage] = []
+        if let c { recent = (try? await DYNativeIM.shared.recentMessages(c, limit: 30)) ?? [] }
+        let baseline = DYIMMessageBaseline(serverIDs: Set(recent.map(\.serverID)),
+                                           clientIDs: Set(recent.map(\.clientID).filter { !$0.isEmpty }))
+        let since = UInt64(Date().timeIntervalSince1970 * 1000)
+        var state: DYIMDelivery = .missing
+        let (outcome, _) = await DYChatWebSender.send(text, conversationID: convID) {
+            if let c {
+                state = await DYNativeIM.shared.deliveryState(c, clientID: "", text: text, since: since,
+                                                              baseline: baseline, attempts: 12)
+            } else {
+                try? await Task.sleep(for: .seconds(4))
+            }
+            return state == .delivered
+        }
+        switch outcome {
+        case .notSent: return .failed
+        case .submitted: return state == .delivered || c == nil ? .sent : .unconfirmed
+        case .unconfirmed: return state == .delivered ? .sent : .unconfirmed
+        }
     }
 
     /// 后台把私信网页切到这条会话并接上原生输入框；页面没准备好就重载一次私信页再试
