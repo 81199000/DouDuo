@@ -2363,11 +2363,6 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                 settleCommentRail()
             }
         }
-        // 评论开着时上下划到下一条：评论自动收起（常驻评论栏除外）
-        .onChange(of: commentItem?.id) { old, new in
-            guard old != nil, old != new, showComments, !residentComments else { return }
-            showComments = false
-        }
         .environment(\.dyOpenCommentAuthor, { a in showComments = false; authorTarget = a })
         .environment(\.dyOpenSettings, { showSettings = true })
         .sheet(isPresented: $showSettings, onDismiss: {
@@ -5627,7 +5622,7 @@ struct DYClassicVideoPage: View {
                     .foregroundStyle(theme.media.onMediaSecondary.color(for: scheme))
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
-            .frame(width: DYRailCapsule.width, height: l.rowHeight, alignment: .top)
+            .frame(width: DYConceptMetrics.width, height: l.rowHeight, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

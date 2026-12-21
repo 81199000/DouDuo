@@ -16,7 +16,6 @@ struct DYSettingsScreen: View {
     @AppStorage(DYConceptMetrics.railGlassKey) private var conceptRailGlass = true
     @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeft = false
     @AppStorage(DYCameraCutout.key) private var islandRing = true
-    @AppStorage(DDBottomProgress.key) private var bottomProgress = false
     @AppStorage(DYDuoStatusPrefs.outerShowKey) private var outerStatusShown = false
     @AppStorage(DDFrameRateCap.key) private var cap60 = false
     @AppStorage(DYDuoStatusPrefs.alignOuterKey) private var alignOuter = false
@@ -85,6 +84,7 @@ struct DYSettingsScreen: View {
                                     .accessibilityIdentifier("settings.conceptRailGlass")
                             }
                         }
+                        DYCapsuleSizeRow()
                         NavigationLink {
                             DYNavTintScreen()
                         } label: {
@@ -119,11 +119,6 @@ struct DYSettingsScreen: View {
                                  subtitle: "沉浸模式、概念模式横屏播放时，进度绕着灵动岛 / 前摄画一圈彩虹") {
                         Toggle("灵动岛进度圈", isOn: $islandRing).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.islandRing")
-                    }
-                    DDSettingRow(icon: "timer", tint: DDSettingTint.gray, title: "底部进度条与时长",
-                                 subtitle: "简洁、极简、概念模式也在底部显示进度条和「已播 / 总时长」") {
-                        Toggle("底部进度条与时长", isOn: $bottomProgress).labelsHidden().tint(Color(uiColor: .systemGreen))
-                            .accessibilityIdentifier("settings.bottomProgress")
                     }
                     if DYDuoMetrics.isDuoHardware {
                         DDSettingRow(icon: "clock", tint: DDSettingTint.gray, title: "外屏显示时间 / 电池",
@@ -510,5 +505,76 @@ private struct DYTwoFingerSettingRow: View {
             .labelsHidden()
             .accessibilityIdentifier("settings.twoFinger.\(dir)")
         }
+    }
+}
+
+/// 设置 → 胶囊大小：滑条 + 实时示意（右缘按钮列 + 导航胶囊，跟首页同一套尺寸）
+struct DYCapsuleSizeRow: View {
+    @State private var size = DYCapsuleSize.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DDSettingRow(icon: "plus.magnifyingglass", tint: DDSettingTint.gray, title: "胶囊大小",
+                         subtitle: size.user > 0 ? "已手动调整，所有屏幕一样大"
+                                                 : (DYDuoMetrics.isDuoHardware ? "自动：展开内屏时放大" : "自动")) {
+                HStack(spacing: 8) {
+                    Text("\(Int((size.value * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+                    if size.user > 0 {
+                        Button("自动") { withAnimation(.easeOut(duration: 0.2)) { size.user = 0 } }
+                            .buttonStyle(.bordered).controlSize(.small)
+                            .accessibilityIdentifier("settings.capsuleSize.auto")
+                    }
+                }
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "capsule.portrait").font(.caption).foregroundStyle(.secondary)
+                Slider(value: Binding(get: { size.value },
+                                      set: { size.user = ($0 * 20).rounded() / 20 }),
+                       in: DYCapsuleSize.range, step: 0.05)
+                    .accessibilityIdentifier("settings.capsuleSize")
+                Image(systemName: "capsule.portrait").font(.title3).foregroundStyle(.secondary)
+            }
+            preview.frame(maxWidth: .infinity)
+        }
+    }
+
+    /// 示意：一块「画面」右缘贴着按钮列和导航胶囊，按 1:1 实际尺寸画，滑条一动跟着变
+    private var preview: some View {
+        let w = DYConceptMetrics.width
+        let glyph = 27 * 0.95 * CGFloat(size.value)
+        return VStack(spacing: DYConceptMetrics.gap) {
+                VStack(spacing: 8 * CGFloat(size.value)) {
+                    ForEach(["heart.fill", "ellipsis.bubble.fill", "star.fill", "arrowshape.turn.up.right.fill"], id: \.self) { icon in
+                        Image(systemName: icon)
+                            .font(.system(size: glyph, weight: .regular, design: .rounded))
+                            .foregroundStyle(.white)
+                            .frame(width: w, height: 50 * 0.95 * CGFloat(size.value))
+                    }
+                }
+                .padding(.vertical, DYConceptRailLayout.verticalPadding)
+                .frame(width: w)
+                .ddMediaGlassCapsule()
+                VStack(spacing: 0) {
+                    ForEach(["house.fill", "dot.radiowaves.left.and.right", "bubble.left.and.bubble.right", "person.crop.circle", "ellipsis"],
+                            id: \.self) { icon in
+                        Image(systemName: icon)
+                            .font(.system(size: 19 * CGFloat(size.value), weight: .regular, design: .rounded))
+                            .foregroundStyle(.white.opacity(icon == "house.fill" ? 1 : 0.62))
+                            .frame(width: w, height: DYConceptMetrics.navItemHeight)
+                    }
+                }
+                .padding(.vertical, DYConceptMetrics.navPadding)
+                .frame(width: w)
+                .modifier(DYNavTintGlass())
+                .environment(\.colorScheme, .dark)
+            }
+        .padding(.trailing, DYConceptMetrics.edge)
+        .padding(.vertical, 16)
+        .frame(width: 220, alignment: .trailing)
+        .background(LinearGradient(colors: [Color(uiColor: .systemTeal), Color(uiColor: .systemIndigo)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .animation(.easeOut(duration: 0.15), value: size.value)
+        .accessibilityHidden(true)
     }
 }
