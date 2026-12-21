@@ -945,6 +945,8 @@ final class DYCapsuleSize {
     }
     /// 由根视图 DYHingeStateRoot 按铰链状态写入
     var unfolded = false
+    /// 首页正中正在显示调节滑块（设置里点「胶囊大小」打开）
+    var adjusting = false
 
     var auto: Double { DYDuoMetrics.isDuoHardware && unfolded ? Self.autoUnfolded : 1 }
     var value: Double { user > 0 ? min(Self.range.upperBound, max(Self.range.lowerBound, user)) : auto }
