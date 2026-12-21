@@ -33,6 +33,13 @@ checks += [
     ("后台代发走官方输入框", "DYChatComposerBridge.edit(web" in sender and "action: .send" in sender),
     ("直播点赞走官网双击", "await likeViaWeb(count: count, targetRoom: targetRoom, token: token)" in live and "#LikeLayout > div" in live),
 ]
+cm = (root / "DYChatComposerModel.swift").read_text()
+checks += [
+    ("进聊天输入框立刻可用", "func attachNative(id: String) {\n        guard id.hasPrefix(\"conversation:\") else { return }" in cm),
+    ("发文字排队后台走网页输入框", "sendQueued()" in cm and "DYChatComposerBridge.act(web, id: id, action: .send" in cm),
+    ("网页连不上改开后台网页代发", "composer.detachedSend = Self.detachedChatSend" in msg and "DYChatWebSender.send(text, conversationID: convID)" in msg),
+    ("排队发送不直发 imapi", "sendTextReceipt" not in cm.split("private func sendQueued()")[1].split("func perform(")[0]),
+]
 bad = [n for n, ok in checks if not ok]
 assert not bad, "失败: " + ", ".join(bad)
 print("✅ 原生发私信已关（转发原生选人、网页分享框发送；发文字走网页输入框）")
