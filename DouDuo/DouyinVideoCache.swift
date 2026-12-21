@@ -184,7 +184,11 @@ actor DYVideoCache {
         jobID = target.id
         // 边下边播时当前这条由播放器自己边播边存，整条下载只管后面的，免得同一条下两遍。
         // 省流量（whole=0）时一条都不整条下；关掉省流量就按设置条数整条下（长视频也下，仍受 30 分钟 / 400MB 上限）
-        let plan = (whole == 0 ? [] : Self.plan(current: target, ahead: follow))
+        // 省流量（whole=0）时 Wi-Fi 下仍整条留几条短视频，作为下次冷启动直接起播的「没看过」缓存
+        let pending = entries.filter { !$0.watched }.map(\.aweme.id)
+        let launchPool = (whole == 0 && !DYNetPath.shared.cellular)
+            ? Self.launchPoolPlan(ahead: rest, pending: pending) : []
+        let plan = (whole == 0 ? launchPool : Self.plan(current: target, ahead: follow))
             .filter { !(DYStream.enabled && current != nil && $0 == target.id) }
         // 边下边播时：先把后面最多 30 条的开头下好（低优先级、串行），再整条预下（整条下载会把下一条的开头挤掉，见 fillHead）
         let heads = DYStream.enabled
@@ -193,11 +197,27 @@ actor DYVideoCache {
         job = Task { [weak self] in
             await previous?.value
             guard self != nil else { return }
-            for a in heads {
+            // 秒开池排在「后面 2 条的开头」之后、其余 28 条开头之前：原来排在 30 条开头后面，
+            // 每划一条任务就被取消重来，真机日志里一条都没下成（冷启动照样等推荐接口）
+            let early = whole == 0 ? 2 : heads.count
+            for a in heads.prefix(early) {
                 guard !Task.isCancelled else { return }
                 if let u = a.play.flatMap(URL.init(string:)) { await DYStreamLoader.shared.fillHead(a, remote: u) }
             }
             guard let self else { return }
+            if whole == 0 {
+                for id in plan {
+                    guard !Task.isCancelled else { return }
+                    if let item = candidates.first(where: { $0.id == id }) ?? rest.first(where: { $0.id == id }) {
+                        await self.store(item)
+                    }
+                }
+                for a in heads.dropFirst(early) {
+                    guard !Task.isCancelled else { return }
+                    if let u = a.play.flatMap(URL.init(string:)) { await DYStreamLoader.shared.fillHead(a, remote: u) }
+                }
+                return
+            }
             for id in plan {
                 guard !Task.isCancelled else { return }
                 if let item = candidates.first(where: { $0.id == id }) {
@@ -205,6 +225,22 @@ actor DYVideoCache {
                 }
             }
         }
+    }
+
+    /// 冷启动秒开池保持的「没看过」整条缓存条数
+    static let launchPoolTarget = 3
+    /// 冷启动秒开池补哪几条（纯函数）：跳过紧挨着的下一条（它由预热播放器取开头），
+    /// 从后面挑 ≤90 秒的短视频补到 launchPoolTarget 条。
+    nonisolated static func launchPoolPlan(ahead: [DYAweme], pending: [String]) -> [String] {
+        let need = launchPoolTarget - pending.count
+        guard need > 0 else { return [] }
+        var out: [String] = []
+        for a in ahead.dropFirst() where out.count < need {
+            guard a.images.isEmpty, a.play != nil, a.duration > 0, a.duration <= blockingDuration,
+                  !pending.contains(a.id), localURL(a.id) == nil else { continue }
+            out.append(a.id)
+        }
+        return out
     }
 
     /// Wi-Fi 省流量关时按预缓存数量整条下（含长视频，受 30 分钟 / 400MB 上限）。省流量开时一条都不整条下。
@@ -609,12 +645,6 @@ actor DYVideoCache {
         entries.removeAll(where: \.watched)
         evict()
         save()
-    }
-
-    /// 清理之前版本留下的头段文件；目前的常规预缓存不再生成这些文件。
-    func purgeHeads() {
-        for head in Self.headFiles() { _ = DYStorageFiles.removeIfPresent(head) }
-        _ = DYStorageFiles.removeIfPresent(Self.headIndexURL)
     }
 
     private func save() {
