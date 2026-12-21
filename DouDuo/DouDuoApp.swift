@@ -246,6 +246,7 @@ struct DouDuoApp: App {
             #if DEBUG
             .overlay(alignment: .topLeading) { DDAppearanceStateProbe() }
             #endif
+            .modifier(DYCapsuleSizeAdjuster())
             .modifier(DYHingeStateRoot())
             .modifier(DYCollectPromptHost(owner: .feed))
             // 统一通知：新通知打开 App 弹一次
