@@ -16,7 +16,6 @@ struct DYSettingsScreen: View {
     @AppStorage(DYConceptMetrics.railGlassKey) private var conceptRailGlass = true
     @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeft = false
     @AppStorage(DYCameraCutout.key) private var islandRing = true
-    @AppStorage(DDBottomProgress.key) private var bottomProgress = false
     @AppStorage(DYDuoStatusPrefs.outerShowKey) private var outerStatusShown = false
     @AppStorage(DDFrameRateCap.key) private var cap60 = false
     @AppStorage(DYDuoStatusPrefs.alignOuterKey) private var alignOuter = false
@@ -119,11 +118,6 @@ struct DYSettingsScreen: View {
                                  subtitle: "沉浸模式、概念模式横屏播放时，进度绕着灵动岛 / 前摄画一圈彩虹") {
                         Toggle("灵动岛进度圈", isOn: $islandRing).labelsHidden().tint(Color(uiColor: .systemGreen))
                             .accessibilityIdentifier("settings.islandRing")
-                    }
-                    DDSettingRow(icon: "timer", tint: DDSettingTint.gray, title: "底部进度条与时长",
-                                 subtitle: "简洁、极简、概念模式也在底部显示进度条和「已播 / 总时长」") {
-                        Toggle("底部进度条与时长", isOn: $bottomProgress).labelsHidden().tint(Color(uiColor: .systemGreen))
-                            .accessibilityIdentifier("settings.bottomProgress")
                     }
                     if DYDuoMetrics.isDuoHardware {
                         DDSettingRow(icon: "clock", tint: DDSettingTint.gray, title: "外屏显示时间 / 电池",
