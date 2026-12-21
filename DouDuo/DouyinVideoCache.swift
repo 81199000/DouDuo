@@ -118,6 +118,8 @@ actor DYVideoCache {
     private var jobID: String?
     private var focusedItems: [DYAweme] = []
     private var longCompletion: Task<Void, Never>?
+    /// 冷启动秒开池的补货任务：独立于 job，划动不取消
+    private var poolTask: Task<Void, Never>?
     private var failed: Set<String> = []
     /// 本次运行已划到过的：markWatched 时这条可能还没入库（边下边播看着看着才拼齐 / 整条下载晚于划到），
     /// 入库时按这里置已看，否则重启后会被当成「没看过」塞回推荐
@@ -188,7 +190,18 @@ actor DYVideoCache {
         let pending = entries.filter { !$0.watched }.map(\.aweme.id)
         let launchPool = (whole == 0 && !DYNetPath.shared.cellular)
             ? Self.launchPoolPlan(ahead: rest, pending: pending) : []
-        let plan = (whole == 0 ? launchPool : Self.plan(current: target, ahead: follow))
+        // 秒开池单独跑、不随划动取消：挂在 job 上时每划一条就被取消，真机连看几十条一条都没补成（下次冷启动又转圈）
+        if !launchPool.isEmpty, poolTask == nil {
+            let items = launchPool.compactMap { id in rest.first { $0.id == id } }
+            poolTask = Task { [weak self] in
+                for item in items {
+                    guard !Task.isCancelled else { break }
+                    await self?.store(item)
+                }
+                await self?.poolFinished()
+            }
+        }
+        let plan = (whole == 0 ? [] : Self.plan(current: target, ahead: follow))
             .filter { !(DYStream.enabled && current != nil && $0 == target.id) }
         // 边下边播时：先把后面最多 30 条的开头下好（低优先级、串行），再整条预下（整条下载会把下一条的开头挤掉，见 fillHead）
         let heads = DYStream.enabled
@@ -197,27 +210,11 @@ actor DYVideoCache {
         job = Task { [weak self] in
             await previous?.value
             guard self != nil else { return }
-            // 秒开池排在「后面 2 条的开头」之后、其余 28 条开头之前：原来排在 30 条开头后面，
-            // 每划一条任务就被取消重来，真机日志里一条都没下成（冷启动照样等推荐接口）
-            let early = whole == 0 ? 2 : heads.count
-            for a in heads.prefix(early) {
+            for a in heads {
                 guard !Task.isCancelled else { return }
                 if let u = a.play.flatMap(URL.init(string:)) { await DYStreamLoader.shared.fillHead(a, remote: u) }
             }
             guard let self else { return }
-            if whole == 0 {
-                for id in plan {
-                    guard !Task.isCancelled else { return }
-                    if let item = candidates.first(where: { $0.id == id }) ?? rest.first(where: { $0.id == id }) {
-                        await self.store(item)
-                    }
-                }
-                for a in heads.dropFirst(early) {
-                    guard !Task.isCancelled else { return }
-                    if let u = a.play.flatMap(URL.init(string:)) { await DYStreamLoader.shared.fillHead(a, remote: u) }
-                }
-                return
-            }
             for id in plan {
                 guard !Task.isCancelled else { return }
                 if let item = candidates.first(where: { $0.id == id }) {
@@ -225,6 +222,11 @@ actor DYVideoCache {
                 }
             }
         }
+    }
+
+    private func poolFinished() {
+        poolTask = nil
+        DYLiveModel.log("DDCACHE pool pending=\(entries.filter { !$0.watched }.count)/\(Self.launchPoolTarget)")
     }
 
     /// 冷启动秒开池保持的「没看过」整条缓存条数
@@ -558,6 +560,7 @@ actor DYVideoCache {
     private func stopAutomaticWork() async {
         let pendingJob = job
         let pendingCompletion = longCompletion
+        poolTask?.cancel(); poolTask = nil
         pendingJob?.cancel()
         pendingCompletion?.cancel()
         await pendingJob?.value
