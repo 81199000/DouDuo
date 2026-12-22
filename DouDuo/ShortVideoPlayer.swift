@@ -1113,7 +1113,7 @@ struct PlayerPage: View {
     }
 
     private func pushRailProgress() {
-        guard isActive, progressOnRail || DYImmersiveState.shared.on else { return }
+        guard isActive, progressOnRail || DYImmersiveState.shared.on || DYImmersiveState.shared.listOn else { return }
         let pos = seeking ? seekPreview : current
         DDRailProgress.shared.update(id: id, fraction: duration > 0 ? pos / duration : 0, seeking: seeking)
     }
