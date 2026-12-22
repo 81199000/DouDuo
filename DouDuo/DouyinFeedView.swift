@@ -4600,6 +4600,13 @@ struct DYUpstreamVideoPage: View {
     @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeftSetting = false
     /// 设置「胶囊靠左」：互动按钮列 / 导航胶囊换到左缘，文案跟着让位
     private var capsuleOnLeft: Bool { capsuleLeftSetting }
+    @Environment(\.dyHingeClosed) private var hingeClosed
+    @AppStorage(DYDuoStatusPrefs.alignOuterKey) private var alignOuter = false
+    @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
+    /// 单独视频页的按钮列对齐右侧时间 / 电池列：条件与首页 alignsConceptToStatusColumn 相同
+    private var alignsToStatusColumn: Bool {
+        !capsuleOnLeft && DYDuoMetrics.isDuoHardware && (hingeClosed ? alignOuter : alignInner)
+    }
     @ObservedObject private var peek = DDPeekInfo.shared
     /// 长按加速时右侧按钮/作者区淡出；这些控件按住也能触发加速（见 DYHoldBoost）。
     @StateObject private var boost = DYBoostControl()
@@ -4952,6 +4959,8 @@ struct DYUpstreamVideoPage: View {
                    alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
             .animation(.easeOut(duration: 0.2), value: layout)
         }
+        // 跟首页 conceptTopRail 一样让开右侧时间 / 电池那一列；要加在忽略安全区之前，加在外面会挪过头
+        .modifier(DYStatusColumnAlign(enabled: alignsToStatusColumn, tag: "standalone"))
         .ignoresSafeArea()
         .opacity(boost.boosting ? 0 : 1)
         .animation(.easeOut(duration: 0.15), value: boost.boosting)
