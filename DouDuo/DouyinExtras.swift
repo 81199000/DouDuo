@@ -2633,7 +2633,8 @@ struct DYMineScreen: View {
         // 同一账号再进来：列表沿用缓存（不清空、不重拉），只有换了账号才重建
         if let u = user, previous?.secUid != u.secUid {
             cancelLikeResync()
-            DYLikeSyncCenter.shared.reset(reason: "secUidChanged")
+            // 首次读到资料（previous 为空）不算换号：此前在推荐流点的赞还等着同步，不能清
+            if previous != nil { DYLikeSyncCenter.shared.reset(reason: "secUidChanged") }
             models = [:]; Self.cachedModels = [:]; ensure(kind)
         } else if user != nil, models.isEmpty {
             models = [:]; Self.cachedModels = [:]; ensure(kind)
