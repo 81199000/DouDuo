@@ -81,6 +81,57 @@ final class DTVDesktopTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "FAKE TV")).firstMatch.waitForExistence(timeout: 10)); shot(app, "approval-passed")
     }
 
+    /// 连两台电视：选哪台就传到哪台，转发面板也要先问。给 `DTV_AERIAL_A` / `_B`（假桌面地址，IP 不同）才跑；实际落在哪台由外面的脚本看假桌面的记录
+    func testTwoTVs() throws {
+        let e = ProcessInfo.processInfo.environment
+        guard let a = e["DTV_AERIAL_A"], let b = e["DTV_AERIAL_B"], let ha = URL(string: a)?.host, let hb = URL(string: b)?.host else { throw XCTSkip("没给假桌面") }
+        var app = open("settings.tvWallpaper")
+        let off = app.buttons["断开这台电视"].firstMatch
+        for _ in 0..<6 {      // 清掉上次留下的连接
+            if app.textFields["dtv.wall.address"].waitForExistence(timeout: 3) { break }
+            for _ in 0..<6 where !(off.exists && off.isHittable) { app.swipeUp() }
+            off.tap(); sleep(1)
+        }
+        type(app, "dtv.wall.address", a); app.buttons["dtv.wall.connect"].tap()
+        let rowA = app.buttons["dtv.wall.tv.\(ha)"].firstMatch, rowB = app.buttons["dtv.wall.tv.\(hb)"].firstMatch
+        XCTAssertTrue(rowA.waitForExistence(timeout: 10), "第一台没连上")
+        sleep(3)      // 等连接页换成壁纸页、键盘收完
+        app.buttons["dtv.wall.addtv"].firstMatch.tap()
+        let manual = app.buttons["手动输入地址"].firstMatch
+        XCTAssertTrue(manual.waitForExistence(timeout: 5)); manual.tap()
+        let f = app.alerts.textFields.firstMatch
+        XCTAssertTrue(f.waitForExistence(timeout: 5)); f.tap(); f.typeText(b)
+        app.alerts.buttons["连接"].tap()
+        XCTAssertTrue(rowB.waitForExistence(timeout: 10), "第二台没连上"); XCTAssertTrue(rowA.exists, "连第二台把第一台挤掉了")
+        XCTAssertTrue(app.staticTexts["自带 \(hb)"].firstMatch.waitForExistence(timeout: 8)); shot(app, "two-b")
+
+        for (row, host) in [(rowA, ha), (rowB, hb)] {
+            for _ in 0..<4 where !row.isHittable { app.swipeDown() }
+            row.tap(); sleep(2)
+            app.buttons["dtv.wall.pick"].firstMatch.tap()
+            let cells = app.images.matching(NSPredicate(format: "identifier == %@", "PXGGridLayout-Info"))
+            XCTAssertTrue(cells.firstMatch.waitForExistence(timeout: 20)); sleep(1)
+            cells.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let add = app.buttons.matching(NSPredicate(format: "label IN %@", ["Add", "添加", "完成", "Done"])).firstMatch
+            XCTAssertTrue(add.waitForExistence(timeout: 5)); add.tap()
+            let note = any(app, "dtv.wall.note")
+            XCTAssertTrue(note.waitForExistence(timeout: 40), "没提示传好"); XCTAssertTrue(note.label.contains(host), note.label)
+            shot(app, "two-sent-\(host)")
+        }
+        app.terminate()
+
+        // 最近用的是 B；转发面板里选 A
+        app = XCUIApplication()
+        app.launchEnvironment = ["DOUDUO_SHARE_LAYOUT": "1", "DOUDUO_FORWARD_LAYOUT_FIXTURE": "1", "DOUDUO_MESSAGE_FIXTURE": "1", "DOUDUO_CHROME_MODE": "conceptTikTok", "DOUDUO_SHARE_WORK": "7722668681683315641"]
+        app.launch()
+        XCTAssertTrue(app.buttons["douyin.share"].waitForExistence(timeout: 15)); app.buttons["douyin.share"].tap()
+        let wall = app.buttons["douyin.forward.action.tvwallpaper"]
+        XCTAssertTrue(wall.waitForExistence(timeout: 10)); sleep(1); wall.tap()
+        let pick = app.alerts.buttons.matching(NSPredicate(format: "label CONTAINS %@", ha)).firstMatch
+        XCTAssertTrue(pick.waitForExistence(timeout: 5), "两台电视没有先问"); shot(app, "two-forward"); pick.tap()
+        sleep(45); shot(app, "two-forward-done")
+    }
+
     /// 默认匿名；选了账号，后台和广场都要看到昵称、头像
     func testPlazaSign() throws {
         let e = ProcessInfo.processInfo.environment

@@ -4005,6 +4005,8 @@ struct DYForwardScreen: View {
     @State private var tvKnown = false
     @State private var tvLinked = false
     @State private var linkingTV = false
+    /// 连过不止一台电视：先问传到哪台
+    @State private var pickingTV = false
     @State private var confirmPlaza = false
     /// 可以用来署名的抖音昵称，空 = 没登录
     @State private var plazaName: String?
@@ -4015,7 +4017,7 @@ struct DYForwardScreen: View {
         guard tvKnown, onlineActionsAllowed else { return [] }
         let tv = DTVForward.shared
         return [.init(id: DTVForward.wallpaperID, title: "设为电视壁纸", symbol: "tv",
-                      detail: tv.wallpaperNote ?? (tvLinked ? "传完直接换上" : "先扫一次电视上的码")),
+                      detail: tv.wallpaperNote ?? (tvLinked ? (DTVAerialLink.all().count > 1 ? "选一台电视" : "传完直接换上") : "先扫一次电视上的码")),
                 .init(id: DTVForward.plazaID, title: "发到壁纸广场", symbol: "photo.on.rectangle.angled",
                       detail: tv.sharing ? "正在发…" : "所有人都能看到")]
     }
@@ -4289,6 +4291,12 @@ struct DYForwardScreen: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { linkingTV = false }.accessibilityIdentifier("douyin.forward.tv.done") } }
             }
         }
+        .alert("传到哪台电视？", isPresented: $pickingTV) {
+            ForEach(DTVAerialLink.all(), id: \.self) { tv in
+                Button(tv.label) { DTVForward.shared.setWallpaper(item.webURL, to: tv); close() }
+            }
+            Button("取消", role: .cancel) {}
+        }
         .alert("发到壁纸广场？", isPresented: $confirmPlaza) {
             Button("匿名发布") { sharePlaza(signed: false) }
             if let plazaName { Button("用抖音名「\(plazaName)」发布") { sharePlaza(signed: true) } }
@@ -4490,6 +4498,7 @@ struct DYForwardScreen: View {
             }
         case DTVForward.wallpaperID:
             guard tvLinked else { linkingTV = true; return }
+            if DTVAerialLink.all().count > 1 { pickingTV = true; return }
             DTVForward.shared.setWallpaper(item.webURL)
             close()
         case DTVForward.plazaID: plazaName = DTVForward.signName; confirmPlaza = true

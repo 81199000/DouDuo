@@ -171,6 +171,7 @@ private struct DTVPlazaDetail: View {
     let onChange: (DTVPlazaItem) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var link = DTVAerialLink.load()
+    @State private var links = DTVAerialLink.all()
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
     @State private var full: UIImage?
@@ -226,6 +227,10 @@ private struct DTVPlazaDetail: View {
                 if link == nil {
                     NavigationLink("先连接电视") { DTVWallpaperView() }.accessibilityIdentifier("dtv.plaza.link")
                 } else {
+                    if links.count > 1 {
+                        Picker("传到哪台", selection: $link) { ForEach(links, id: \.self) { Text($0.label).tag(Optional($0)) } }
+                            .disabled(step != nil).accessibilityIdentifier("dtv.plaza.tv")
+                    } else if let link { LabeledContent("传到", value: link.label) }
                     Button("传到电视") { Task { await send() } }.disabled(step != nil).accessibilityIdentifier("dtv.plaza.send")
                     Toggle("传完直接设为壁纸", isOn: $useNow).tint(DTVTheme.toggleOn)
                     if item.isDouyin { Toggle("抖音竖屏作品完整显示", isOn: $whole).tint(DTVTheme.toggleOn) }
@@ -256,7 +261,8 @@ private struct DTVPlazaDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(step != nil) } }
         .interactiveDismissDisabled(step != nil)
-        .onAppear { link = DTVAerialLink.load(); player?.play() }
+        .onAppear { links = DTVAerialLink.all(); if link.map({ !links.contains($0) }) ?? true { link = DTVAerialLink.load() }; player?.play() }
+        .onChange(of: link) { _, l in l?.save() }
         .onDisappear { player?.pause() }
         .task {
             if item.isDouyin { if work == nil { await loadDouyin() } }
@@ -349,7 +355,7 @@ private struct DTVPlazaDetail: View {
             let ok = await wall.sendDouyin(item.link ?? "", use: useNow, whole: whole)
             error = wall.error
             guard ok else { return }
-            note = useNow ? "已设为电视壁纸" : "已传到电视"
+            note = (useNow ? "已设为壁纸：" : "已传到：") + link.label
             if let n = await DTVPlaza.countDownload(item.id) { item.downloads = n; onChange(item) }
             return
         }
@@ -368,7 +374,7 @@ private struct DTVPlazaDetail: View {
             } else {
                 _ = try await c.sendPhoto(try Data(contentsOf: f), use: useNow, progress: report)
             }
-            note = useNow ? "已设为电视壁纸" : "已传到电视"
+            note = (useNow ? "已设为壁纸：" : "已传到：") + link.label
             if let n = await DTVPlaza.countDownload(item.id) { item.downloads = n; onChange(item) }
         } catch { self.error = "没传成功：" + error.localizedDescription }
     }

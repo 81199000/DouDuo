@@ -40,18 +40,19 @@ final class DTVForward {
         return s.progress > 0 && s.progress < 1 ? "\(s.text)\(Int(s.progress * 100))%" : s.text
     }
 
-    func setWallpaper(_ url: URL) {
+    /// to：传到哪台；不给就用最近连的那台
+    func setWallpaper(_ url: URL, to tv: DTVAerialLink? = nil) {
         guard !sendingWall else { DYActionHUD.show("上一个壁纸还在传，稍等一下", icon: "hourglass"); return }
-        guard let link = DTVAerialLink.load() else { return }
+        guard let link = tv ?? DTVAerialLink.load() else { return }
         sendingWall = true
         wall.link = link
         let whole = UserDefaults.standard.object(forKey: "dtv.tv.wallpaper.whole") as? Bool ?? true
-        DYActionHUD.show("正在传到电视，先别切走抖多", icon: "tv", duration: 2.2)
+        DYActionHUD.show("正在传到 \(link.label)，先别切走抖多", icon: "tv", duration: 2.2)
         Task {
             defer { sendingWall = false }
             if await wall.sendDouyin(url.absoluteString, use: true, whole: whole) {
                 // 图文传到一半断了：前面的已经换上，也要说明没传全
-                DYActionHUD.show(wall.error == nil ? "已设为电视壁纸" : "已设为电视壁纸，有几张没传上", icon: "tv.fill", duration: 2.5)
+                DYActionHUD.show(wall.error == nil ? "已设为壁纸：\(link.label)" : "已设为壁纸：\(link.label)，有几张没传上", icon: "tv.fill", duration: 2.5)
             } else {
                 DYActionHUD.show(wall.error ?? "没传成功，稍后再试", icon: "exclamationmark.circle.fill", duration: 4)
             }
