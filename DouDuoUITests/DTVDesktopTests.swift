@@ -7,12 +7,12 @@ final class DTVDesktopTests: XCTestCase {
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a)
     }
 
-    private func open(_ id: String, env: [String: String] = [:]) -> XCUIApplication {
+    private func open(_ id: String, env: [String: String] = [:], online: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         for (k, v) in env { app.launchEnvironment[k] = v }
         app.launchEnvironment["DOUDUO_CHROME_MODE"] = "duoClassic"
         app.launchEnvironment["OD_NOTICE_OFF"] = "1"      // 公告和手势说明都有「知道了」，叠在一起会点错
-        app.launchEnvironment["DOUDUO_HASHTAG_FIXTURE"] = "1"
+        if !online { app.launchEnvironment["DOUDUO_HASHTAG_FIXTURE"] = "1" }     // 这个开关会禁掉抖音接口
         app.launchArguments = ["-douyin_muted_v1", "YES", "-douyin_autoplay_v1", "NO", "-douduo_dismissed_update_v1", "9.9.9", "-duoduomain_tab_v1", "首页"]
         app.launch()
         let news = app.buttons["whatsnew.close"].firstMatch
@@ -216,6 +216,32 @@ final class DTVDesktopTests: XCTestCase {
         XCTAssertTrue(any(app, "dtv.plaza.note").waitForExistence(timeout: 10), "举报没成功"); shot(app, "reported")
         let pending = try XCTUnwrap(try admin(base, key, "list?status=pending")["items"] as? [[String: Any]])
         XCTAssertTrue(pending.contains { ($0["reason"] as? String)?.contains("侵权") == true }, "侵权举报没有立刻隐藏")
+    }
+
+    /// 抖音作品的出处：列表和详情有原作者，能复制原链接，能在 App 里打开原视频。只读线上广场，不写入
+    func testPlazaSource() throws {
+        guard ProcessInfo.processInfo.environment["DTV_PLAZA_SOURCE"] == "1" else { throw XCTSkip("要联网，给了 DTV_PLAZA_SOURCE 才跑") }
+        let app = open("settings.tvPlaza", online: true)
+        let tab = app.buttons["抖音"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["dtv.plaza.item"].firstMatch.waitForExistence(timeout: 15)); sleep(3)     // 等页面停稳再点，免得点到封面上
+        shot(app, "source-before"); print("DTVTAB", tab.frame, app.buttons.matching(NSPredicate(format: "label == '抖音'")).count)
+        tab.tap(); sleep(1)
+        XCTAssertFalse(any(app, "dtv.plaza.origin").exists, "点分类却打开了详情")
+        XCTAssertTrue(tab.isSelected, "没切到抖音分类")
+        let cell = app.buttons["dtv.plaza.item"].firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 15)); sleep(8); shot(app, "source-list")
+        XCTAssertTrue(cell.label.contains("@"), "列表没有原作者：\(cell.label)")
+        cell.tap()
+        XCTAssertTrue(any(app, "dtv.plaza.player").waitForExistence(timeout: 20))
+        let watch = app.buttons["dtv.plaza.watch"].firstMatch
+        for _ in 0..<5 where !(watch.exists && watch.isHittable) { app.swipeUp() }
+        XCTAssertTrue(any(app, "dtv.plaza.origin").label.contains("@"), any(app, "dtv.plaza.origin").label)
+        let copy = app.buttons["dtv.plaza.copy"].firstMatch
+        copy.tap(); sleep(1); XCTAssertTrue(copy.label.contains("已复制"), copy.label); shot(app, "source-detail")
+        watch.tap(); sleep(12); shot(app, "source-watch")
+        XCTAssertFalse(app.alerts.firstMatch.exists, app.alerts.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " "))
+        XCTAssertFalse(watch.isHittable, "没有打开播放器")
     }
 
     /// 「下载到手机」：拒绝权限有提示；允许后图片、视频进相册；下载中能取消。相册里的文件由外面的脚本逐字节核对

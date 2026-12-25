@@ -77,7 +77,7 @@ struct DTVPlazaView: View {
                     }
                 }
             DTVPlazaName(item: i).font(.subheadline).foregroundStyle(DTVTheme.textPrimary).lineLimit(1)
-            Text(i.signed ? i.author ?? "" : "匿名").font(.caption).foregroundStyle(DTVTheme.textSecondary).lineLimit(1).accessibilityIdentifier("dtv.plaza.author")
+            DTVPlazaBy(item: i).font(.caption).foregroundStyle(DTVTheme.textSecondary).lineLimit(1).accessibilityIdentifier("dtv.plaza.author")
             HStack(spacing: 10) {
                 Label("\(i.likes)", systemImage: i.liked ? "heart.fill" : "heart").foregroundStyle(i.liked ? DTVTheme.accent : DTVTheme.textSecondary)
                 Label("\(i.downloads)", systemImage: "tv").foregroundStyle(DTVTheme.textSecondary)
@@ -110,11 +110,22 @@ struct DTVPlazaThumb: View {
     var body: some View {
         DTVTheme.surfaceHigh
             .aspectRatio(16 / 9, contentMode: .fit)
-            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } else { Image(systemName: "photo").foregroundStyle(DTVTheme.textTertiary) } }
+            .overlay { if let image { Image(uiImage: image).resizable().scaledToFill().allowsHitTesting(false) } else { Image(systemName: "photo").foregroundStyle(DTVTheme.textTertiary) } }
             .clipShape(RoundedRectangle(cornerRadius: DTVTheme.radius))
+            .contentShape(Rectangle())      // 竖屏封面裁掉的部分不能接收点击，否则会盖住上面的分类
             .task(id: item.id) {
                 image = item.linkOnly ? await DTVDouyinCovers.shared.image(item.link ?? "") : await DTVApp.image(DTVPlaza.url(item.thumb))
             }
+    }
+}
+
+/// 封面下面那行名字：抖音作品写原作者，自己上传的写上传者
+private struct DTVPlazaBy: View {
+    let item: DTVPlazaItem
+    @State private var author = ""
+    var body: some View {
+        Text(item.isDouyin ? (author.isEmpty ? "抖音作品" : "@" + author) : item.signed ? item.author ?? "" : "匿名")
+            .task(id: item.id) { if item.isDouyin { author = await DTVDouyinCovers.shared.meta(item.link ?? "")?.author ?? "" } }
     }
 }
 
@@ -185,6 +196,9 @@ private struct DTVPlazaDetail: View {
     @State private var note: String?
     @State private var error: String?
     @State private var asking = false
+    @State private var copied = false
+    /// 要在 App 里打开的抖音作品号
+    @State private var watching: String?
     @AppStorage(DTVApp.key("tv.wallpaper.use")) private var useNow = true
     @AppStorage(DTVApp.key("tv.wallpaper.whole")) private var whole = true
 
@@ -222,6 +236,7 @@ private struct DTVPlazaDetail: View {
                 }
                 .font(.subheadline).accessibilityElement(children: .combine).accessibilityIdentifier("dtv.plaza.by")
             }
+            if item.isDouyin { source }
             Section {
                 Button("下载到手机") { save() }.disabled(step != nil).accessibilityIdentifier("dtv.plaza.save")
                 if link == nil {
@@ -269,10 +284,46 @@ private struct DTVPlazaDetail: View {
             else if item.isVideo { if player == nil { play(AVURLAsset(url: DTVPlaza.url(item.file))) } }
             else if full == nil { full = await DTVApp.image(DTVPlaza.url(item.file)) }
         }
+        .modifier(DTVWorkHost(id: $watching))
+        .onChange(of: watching) { _, id in if id == nil { player?.play() } else { player?.pause() } }
         .confirmationDialog("举报这张壁纸？", isPresented: $asking, titleVisibility: .visible) {
             Button("侵犯版权或肖像", role: .destructive) { Task { await report(copyright: true) } }
             Button("违规、广告或其他", role: .destructive) { Task { await report(copyright: false) } }
             Button("取消", role: .cancel) {}
+        }
+    }
+
+    /// 抖音作品的出处：原作者、原链接
+    private var source: some View {
+        Section("作品出处") {
+            HStack(spacing: 8) {
+                Text("原作者").foregroundStyle(DTVTheme.textSecondary)
+                Spacer()
+                if let a = work?.avatar {
+                    AsyncImage(url: a) { $0.resizable().scaledToFill() } placeholder: { DTVTheme.surfaceHigh }
+                        .frame(width: 24, height: 24).clipShape(Circle())
+                }
+                if let work { Text(work.author.isEmpty ? "抖音没有提供" : "@" + work.author).lineLimit(1) }
+                else { Text(loadError == nil ? "正在读取…" : "没读到").foregroundStyle(DTVTheme.textSecondary) }
+            }
+            .font(.subheadline).accessibilityElement(children: .combine).accessibilityIdentifier("dtv.plaza.origin")
+            Button {
+                UIPasteboard.general.string = item.link
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(2)); copied = false }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(item.link ?? "").font(.footnote).foregroundStyle(DTVTheme.textSecondary).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text(copied ? "已复制" : "复制链接").font(.subheadline).foregroundStyle(DTVTheme.accent).fixedSize()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless).accessibilityIdentifier("dtv.plaza.copy")
+            if DTVApp.playsDouyin, let id = item.link.flatMap(URL.init(string:)).flatMap(DTVDouyinLink.workID) {
+                Button(item.isVideo ? "在\(DTVApp.name)里看原视频" : "在\(DTVApp.name)里看原图文", systemImage: "play.circle") { watching = id }
+                    .disabled(step != nil).accessibilityIdentifier("dtv.plaza.watch")
+            }
         }
     }
 
