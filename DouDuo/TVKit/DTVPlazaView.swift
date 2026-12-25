@@ -22,16 +22,14 @@ struct DTVPlazaView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                Picker("排序", selection: $sort) { Text("最新").tag("new"); Text("最多使用").tag("downloads"); Text("最多赞").tag("likes") }.pickerStyle(.segmented)
-                Picker("类型", selection: $kind) { Text("全部").tag(""); Text("图片").tag("photo"); Text("视频").tag("video"); Text("抖音").tag("douyin") }.pickerStyle(.segmented)
-                Picker("横竖", selection: $shape) { Text("横竖都看").tag(""); Text("横屏").tag("wide"); Text("竖屏").tag("tall") }.pickerStyle(.segmented)
+                filters
                 if let error {
                     VStack(spacing: 10) { Text(error).foregroundStyle(DTVTheme.accent).multilineTextAlignment(.center); Button("重试") { Task { await load(reset: true) } } }
                         .font(.subheadline).padding(.top, 40).accessibilityIdentifier("dtv.plaza.error")
                 } else if items.isEmpty, !loading {
                     Text(kind.isEmpty && shape.isEmpty ? "还没有壁纸，来传第一张吧" : "这个分类还没有壁纸").font(.subheadline).foregroundStyle(DTVTheme.textSecondary).padding(.top, 60)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
                     ForEach(items) { i in
                         Button { open = i } label: { cell(i) }.buttonStyle(.plain).accessibilityIdentifier("dtv.plaza.item")
                     }
@@ -63,29 +61,73 @@ struct DTVPlazaView: View {
         .sheet(isPresented: $sharing) { NavigationStack { DTVPlazaShare { Task { await load(reset: true) } } } }
     }
 
-    private func cell(_ i: DTVPlazaItem) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            DTVPlazaThumb(item: i, tall: shape == "tall")
-                .overlay(alignment: .bottomTrailing) {
-                    if i.isVideo {
-                        Label(i.duration > 0 ? "\(Int(i.duration.rounded())) 秒" : "视频", systemImage: "play.fill").font(.caption2).foregroundStyle(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 3).background(.black.opacity(0.6), in: Capsule()).padding(6)
-                    }
+    /// 一行放完：类型直接点，排序和横竖收成两头的下拉；字号调大放不下时可以横着滑
+    private var filters: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                drop("排序", [("new", "最新"), ("downloads", "最多使用"), ("likes", "最多赞")], $sort, idle: nil).accessibilityIdentifier("dtv.plaza.sort")
+                Divider().frame(height: 18)
+                ForEach([("", "全部"), ("photo", "图片"), ("video", "视频"), ("douyin", "抖音")], id: \.0) { id, name in
+                    Button { kind = id } label: { chip(name, on: kind == id) }
+                        .buttonStyle(.plain).accessibilityAddTraits(kind == id ? .isSelected : [])
                 }
-                .overlay(alignment: .topLeading) {
-                    if i.isDouyin {
-                        Text("抖音").font(.caption2).foregroundStyle(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 3).background(.black.opacity(0.6), in: Capsule()).padding(6)
-                    }
-                }
-            DTVPlazaName(item: i).font(.subheadline).foregroundStyle(DTVTheme.textPrimary).lineLimit(1)
-            DTVPlazaBy(item: i).font(.caption).foregroundStyle(DTVTheme.textSecondary).lineLimit(1).accessibilityIdentifier("dtv.plaza.author")
-            HStack(spacing: 10) {
-                Label("\(i.likes)", systemImage: i.liked ? "heart.fill" : "heart").foregroundStyle(i.liked ? DTVTheme.accent : DTVTheme.textSecondary)
-                Label("\(i.downloads)", systemImage: "tv").foregroundStyle(DTVTheme.textSecondary)
+                drop("横竖", [("", "横竖都看"), ("wide", "横屏"), ("tall", "竖屏")], $shape, idle: "横竖").accessibilityIdentifier("dtv.plaza.shape")
             }
-            .font(.caption).monospacedDigit()
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .padding(.horizontal, -16)
+    }
+
+    private func chip(_ name: String, on: Bool, arrow: Bool = false) -> some View {
+        HStack(spacing: 3) {
+            Text(name)
+            if arrow { Image(systemName: "chevron.down").font(.caption2) }
+        }
+        .font(.footnote.weight(on ? .semibold : .regular)).lineLimit(1).fixedSize()
+        .foregroundStyle(on ? DTVTheme.groupedBackground : DTVTheme.textPrimary)
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .background(on ? DTVTheme.textPrimary : DTVTheme.surfaceHigh, in: Capsule())
+        .contentShape(Capsule())
+    }
+
+    /// idle：没筛选时按钮上写的字；选了别的就写选中的那项并点亮
+    private func drop(_ title: String, _ options: [(String, String)], _ pick: Binding<String>, idle: String?) -> some View {
+        let first = pick.wrappedValue == options[0].0
+        let name = options.first { $0.0 == pick.wrappedValue }?.1 ?? title
+        return Menu {
+            Picker(title, selection: pick) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }
+        } label: { chip(first ? idle ?? name : name, on: idle != nil && !first, arrow: true) }
+            .buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(name)
+    }
+
+    /// 名字和次数压在封面上，作者进详情看；按「最多赞」排时次数换成赞
+    private func cell(_ i: DTVPlazaItem) -> some View {
+        DTVPlazaThumb(item: i, tall: shape == "tall")
+            .overlay(alignment: .bottom) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    DTVPlazaName(item: i).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Group {
+                        if sort == "likes" { Label("\(i.likes)", systemImage: i.liked ? "heart.fill" : "heart") } else { Text("用过 \(i.downloads)") }
+                    }
+                    .font(.caption).monospacedDigit().fixedSize().opacity(0.85)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10).padding(.bottom, 8).padding(.top, 26)
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+            }
+            .overlay(alignment: .topLeading) { if i.isDouyin { badge(Text("抖音")) } }
+            .overlay(alignment: .topTrailing) {
+                if i.isVideo { badge(Label(i.duration > 0 ? "\(Int(i.duration.rounded())) 秒" : "视频", systemImage: "play.fill")) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: DTVTheme.radius))
+    }
+
+    private func badge(_ v: some View) -> some View {
+        v.font(.caption2).foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 3).background(.black.opacity(0.55), in: Capsule()).padding(6)
     }
 
     private func load(reset: Bool) async {
@@ -120,16 +162,6 @@ struct DTVPlazaThumb: View {
             .task(id: item.id) {
                 image = item.linkOnly ? await DTVDouyinCovers.shared.image(item.link ?? "") : await DTVApp.image(DTVPlaza.url(item.thumb))
             }
-    }
-}
-
-/// 封面下面那行名字：抖音作品写原作者，自己上传的写上传者
-private struct DTVPlazaBy: View {
-    let item: DTVPlazaItem
-    @State private var author = ""
-    var body: some View {
-        Text(item.isDouyin ? (author.isEmpty ? "抖音作品" : "@" + author) : item.signed ? item.author ?? "" : "匿名")
-            .task(id: item.id) { if item.isDouyin { author = await DTVDouyinCovers.shared.meta(item.link ?? "")?.author ?? "" } }
     }
 }
 

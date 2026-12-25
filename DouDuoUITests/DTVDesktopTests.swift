@@ -189,8 +189,10 @@ final class DTVDesktopTests: XCTestCase {
         defer { app.terminate() }
         let wide = app.staticTexts["横图样张"].firstMatch, tall = app.staticTexts["竖图样张"].firstMatch
         XCTAssertTrue(wide.waitForExistence(timeout: 20)); XCTAssertTrue(tall.waitForExistence(timeout: 5)); sleep(2); shot(app, "shape-all")
+        app.buttons["dtv.plaza.shape"].firstMatch.tap()
         app.buttons["横屏"].firstMatch.tap()
         XCTAssertTrue(tall.waitForNonExistence(timeout: 10), "横屏里还有竖图"); XCTAssertTrue(wide.waitForExistence(timeout: 10)); sleep(1); shot(app, "shape-wide")
+        app.buttons["dtv.plaza.shape"].firstMatch.tap()
         app.buttons["竖屏"].firstMatch.tap()
         XCTAssertTrue(wide.waitForNonExistence(timeout: 10), "竖屏里还有横图"); XCTAssertTrue(tall.waitForExistence(timeout: 10)); sleep(2); shot(app, "shape-tall")
         tall.tap(); sleep(3); shot(app, "shape-detail")
