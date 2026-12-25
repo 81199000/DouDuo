@@ -89,7 +89,7 @@ final class DTVForward {
             var added = 0, had = 0, why: String?
             for a in list {
                 do {
-                    let r = try await DTVPlaza.share(a.webURL.absoluteString, video: a.images.isEmpty, author: signed ? sign.me : nil)
+                    let r = try await DTVPlaza.share(a.webURL.absoluteString, video: a.images.isEmpty, author: signed ? sign.me : nil, own: true)
                     if r.existed { had += 1 } else { added += 1 }
                 } catch { why = error.localizedDescription }
             }
@@ -102,16 +102,16 @@ final class DTVForward {
     }
 
     /// signed：用户在确认框里选了用抖音名
-    func shareToPlaza(_ url: URL, video: Bool, signed: Bool) {
+    func shareToPlaza(_ url: URL, video: Bool, signed: Bool, own: Bool) {
         guard !sharing else { return }
         sharing = true
-        DYActionHUD.show("正在确认作者是否开放下载…", icon: "hourglass", duration: 2.2)
+        DYActionHUD.show(own ? "正在发到壁纸广场…" : "正在确认作者是否开放下载…", icon: "hourglass", duration: 2.2)
         Task {
             defer { sharing = false }
             do {
                 let sign = DTVPlazaSign()
                 if signed { await sign.load() }
-                let r = try await DTVPlaza.share(url.absoluteString, video: video, author: signed ? sign.me : nil)
+                let r = try await DTVPlaza.share(url.absoluteString, video: video, author: signed ? sign.me : nil, own: own)
                 DYActionHUD.show(r.existed ? "壁纸广场里已经有这个作品了" : "已发到壁纸广场", icon: "photo.on.rectangle.angled", duration: 2.2)
             } catch {
                 DYActionHUD.show("没发成功：" + error.localizedDescription, icon: "exclamationmark.circle.fill", duration: 4)

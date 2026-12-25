@@ -4337,7 +4337,7 @@ struct DYForwardScreen: View {
     }
     private var webPicker: Bool { onlineActionsAllowed && !DYForwardWebModel.nativeCard && (!model.layoutFixture || DYForwardWebModel.pickerFixture) }
     private func sharePlaza(signed: Bool) {
-        DTVForward.shared.shareToPlaza(item.webURL, video: item.images.isEmpty, signed: signed)
+        DTVForward.shared.shareToPlaza(item.webURL, video: item.images.isEmpty, signed: signed, own: DTVForward.isMine(item))
         close()
     }
     private var nativeSend: Bool {
