@@ -451,9 +451,9 @@ private struct DTVPlazaShare: View {
                         .labelStyle(.iconOnly).buttonBorderShape(.capsule).tint(DTVTheme.accent)
                         .disabled(working).accessibilityIdentifier("dtv.plaza.paste")
                 }
-                if working { HStack(spacing: 10) { ProgressView(); Text("正在分享…").font(.subheadline) } }
+                if working { HStack(spacing: 10) { ProgressView(); Text("正在确认作者是否开放下载并分享…").font(.subheadline) } }
                 if let error { Text(error).font(.footnote).foregroundStyle(DTVTheme.accent).accessibilityIdentifier("dtv.plaza.shareerror") }
-            } footer: { Text("不用审核，分享后所有人都能看到。服务器只保存链接，封面和视频由观看的手机直接从抖音读取。请只分享公开且适合当壁纸的作品。如涉及侵权或违规，我们会下架。") }
+            } footer: { Text("只能分享作者开放了下载的作品，AI 作品也一样。不用审核，分享后所有人都能看到。服务器只保存链接，封面和视频由观看的手机直接从抖音读取。请只分享公开且适合当壁纸的作品。如涉及侵权或违规，我们会下架。") }
             DTVPlazaSignSection(sign: sign, on: $signOn, locked: working)
             if let i = shared {
                 Section {

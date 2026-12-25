@@ -4308,7 +4308,7 @@ struct DYForwardScreen: View {
             Button("匿名发布") { sharePlaza(signed: false) }
             if let plazaName { Button("用抖音名「\(plazaName)」发布") { sharePlaza(signed: true) } }
             Button("取消", role: .cancel) {}
-        } message: { Text("发布后所有人都能看到这个作品。" + (plazaName == nil ? "" : "用抖音名发布会显示你的昵称和头像。") + "只保存链接，不保存视频。请只分享公开且适合当壁纸的作品，如涉及侵权或违规，我们会下架。") }
+        } message: { Text("发布后所有人都能看到这个作品。" + (plazaName == nil ? "" : "用抖音名发布会显示你的昵称和头像。") + "只保存链接，不保存视频。作者开放了下载的作品才能发布，请只分享适合当壁纸的作品，如涉及侵权或违规，我们会下架。") }
         .task(id: onlineActionsAllowed) { if onlineActionsAllowed { await restorePeople() } }
         .onAppear {
             panelVisible = true

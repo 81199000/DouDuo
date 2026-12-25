@@ -105,6 +105,7 @@ final class DTVForward {
     func shareToPlaza(_ url: URL, video: Bool, signed: Bool) {
         guard !sharing else { return }
         sharing = true
+        DYActionHUD.show("正在确认作者是否开放下载…", icon: "hourglass", duration: 2.2)
         Task {
             defer { sharing = false }
             do {

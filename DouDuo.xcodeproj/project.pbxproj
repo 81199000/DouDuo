@@ -157,6 +157,7 @@
 		B6C12A97D054814FFFCCE8A0 /* DouyinVideoCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 008B7FB68E974359DCF77E02 /* DouyinVideoCache.swift */; };
 		B7C0F2CC1569F353AB0FDAFE /* DYChatWebSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 115FA22F7152BD2498D80583 /* DYChatWebSender.swift */; };
 		B997399CB67040F58E36AD7F /* DYStreakKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 505B6AC167C773407A516F22 /* DYStreakKeeper.swift */; };
+		B99D7AA4B609506246BDE5C7 /* DTVDouyinPermit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E786EE1B54EAC647B212BA /* DTVDouyinPermit.swift */; };
 		BEE5A22C2C2DD5A8496C8697 /* DYPhotoViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E359CF1C55B73A97512BA23D /* DYPhotoViewer.swift */; };
 		C1166D7EF9108A4F07FDFA35 /* DYPagerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6D70EC03370C3E82A74E8D1 /* DYPagerWindow.swift */; };
 		C1F616D391061A91893A35CD /* DYForwardLayoutProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 532CF765F5503BE70F2B7BBE /* DYForwardLayoutProbe.swift */; };
@@ -306,6 +307,7 @@
 		53034ACDCBDC31BB8960F1B5 /* DYForwardConversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYForwardConversation.swift; sourceTree = "<group>"; };
 		532CF765F5503BE70F2B7BBE /* DYForwardLayoutProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYForwardLayoutProbe.swift; sourceTree = "<group>"; };
 		54934A09C570DF5D3F0042DC /* DouyinExpandableTitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouyinExpandableTitle.swift; sourceTree = "<group>"; };
+		56E786EE1B54EAC647B212BA /* DTVDouyinPermit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DTVDouyinPermit.swift; sourceTree = "<group>"; };
 		5763C978AEF95B5187351667 /* DYTouchpad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYTouchpad.swift; sourceTree = "<group>"; };
 		591344CAF2A91E0D7CC452C4 /* DDReleaseNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DDReleaseNotes.swift; sourceTree = "<group>"; };
 		595FE5CE5D6D10A299C8E468 /* DYChatOptionsPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DYChatOptionsPopover.swift; sourceTree = "<group>"; };
@@ -662,6 +664,7 @@
 				50673879A26B7347C2F3C553 /* DTVApkVerify.swift */,
 				99CC0F5ADB949F3D840710BE /* DTVDesktopView.swift */,
 				D047E31B66E259AB3EF97CCB /* DTVDouyinLink.swift */,
+				56E786EE1B54EAC647B212BA /* DTVDouyinPermit.swift */,
 				2C1636512077BC3699F23047 /* DTVInstall.swift */,
 				4900609D15956BF22FEE8E18 /* DTVInstallView.swift */,
 				EFB0A046F828199D4969F841 /* DTVNow.swift */,
@@ -891,6 +894,7 @@
 				5714D5DD1251A0B1266A4ED9 /* DTVApp.swift in Sources */,
 				58B8B0426C38B6AD74412985 /* DTVDesktopView.swift in Sources */,
 				2153EF476065B43FF6BF9514 /* DTVDouyinLink.swift in Sources */,
+				B99D7AA4B609506246BDE5C7 /* DTVDouyinPermit.swift in Sources */,
 				32F6B1E8C5106F1BB4D670E2 /* DTVForward.swift in Sources */,
 				EF9E5F04E2E263C35783B3FA /* DTVInstall.swift in Sources */,
 				54CCF1DEDCA17D579B11BC2C /* DTVInstallView.swift in Sources */,
