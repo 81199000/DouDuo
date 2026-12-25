@@ -134,11 +134,14 @@ enum DTVPlaza {
     /// 服务器没从抖音读到作品时的提示（oneduo-site 的 lib/douyin.js）
     private static let emptyPage = "抖音没有返回作品内容"
 
-    /// 分享抖音链接：免审，直接公开。existed = 广场里已经有这个作品
+    /// 分享抖音链接：作者开放下载的才能分享，免审，直接公开。existed = 广场里已经有这个作品
     static func share(_ text: String, video: Bool, author: DTVPlazaAuthor?) async throws -> (item: DTVPlazaItem, existed: Bool) {
+        let work = try await DTVDouyinLink.id(from: text)
+        try await DTVDouyinPermit.require(work)
         var q = request("share", "POST")
         q.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var body = ["text": String(text.prefix(2000)), "kind": video ? "video" : "photo"]
+        // 只发查过的那个编号；allow_download 告诉服务器这一版查过了，不带的旧版会被拒
+        var body = ["text": "https://www.douyin.com/video/\(work)", "kind": video ? "video" : "photo", "allow_download": "1"]
         if let a = author { body["author"] = a.name; body["author_from"] = a.from; body["avatar"] = a.avatar?.base64EncodedString() }
         q.httpBody = try JSONEncoder().encode(body)
         // 抖音时不时给服务器回一个空页面，隔一会儿再问就有；这时还没写入，也不占每天的次数

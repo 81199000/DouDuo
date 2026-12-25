@@ -58,15 +58,19 @@ enum DTVDouyinLink {
 
     // MARK: 取作品
 
-    static func work(from text: String) async throws -> Work {
+    /// 从口令或链接里认出作品编号；短链要先跳转一次
+    static func id(from text: String) async throws -> String {
         guard let t = target(in: text) else { throw Failure(errorDescription: "剪贴板里没有抖音作品链接，先在抖音或抖多里点「复制链接」") }
-        let id: String
         switch t {
-        case .work(let v): id = v
+        case .work(let v): return v
         case .short(let u):
             guard let end = try await get(u).1.url, let v = workID(end) else { throw Failure(errorDescription: "这个链接不是视频或图文作品，可能是主页或直播") }
-            id = v
+            return v
         }
+    }
+
+    static func work(from text: String) async throws -> Work {
+        let id = try await id(from: text)
         let (d, _) = try await get(URL(string: "https://www.iesdouyin.com/share/video/\(id)/")!)
         return try parse(String(decoding: d, as: UTF8.self))
     }
