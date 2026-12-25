@@ -67,6 +67,40 @@ final class DTVForward {
         }
     }
 
+    /// 本机分享过、还在广场上的抖音作品号
+    private(set) var sharedWorks: Set<String> = []
+    func loadShared() async {
+        guard let l = try? await DTVPlaza.mine() else { return }
+        sharedWorks = Set(l.filter { $0.status == "live" }.compactMap { $0.link.flatMap(URL.init(string:))?.lastPathComponent })
+    }
+
+    /// 在「我的」里分享自己的作品，可以一次多个；挨个发，最后报一次结果
+    func shareMine(_ list: [DYAweme], signed: Bool) {
+        guard !sharing, !list.isEmpty else { return }
+        sharing = true
+        DYActionHUD.show(list.count > 1 ? "正在发 \(list.count) 个作品…" : "正在发到壁纸广场…", icon: "hourglass", duration: 2.2)
+        Task {
+            defer { sharing = false }
+            let sign = DTVPlazaSign()
+            if signed {
+                await sign.load()
+                guard sign.me != nil else { DYActionHUD.show("没读到抖音昵称，没有发布", icon: "exclamationmark.circle.fill", duration: 3); return }
+            }
+            var added = 0, had = 0, why: String?
+            for a in list {
+                do {
+                    let r = try await DTVPlaza.share(a.webURL.absoluteString, video: a.images.isEmpty, author: signed ? sign.me : nil)
+                    if r.existed { had += 1 } else { added += 1 }
+                } catch { why = error.localizedDescription }
+            }
+            await loadShared()
+            let failed = list.count - added - had
+            var text = [added > 0 ? "已发 \(added) 个" : nil, had > 0 ? "\(had) 个广场里已经有了" : nil, failed > 0 ? "\(failed) 个没发成" : nil].compactMap { $0 }.joined(separator: "，")
+            if let why { text += "：" + why }
+            DYActionHUD.show(text, icon: failed > 0 ? "exclamationmark.circle.fill" : "photo.on.rectangle.angled", duration: failed > 0 ? 4 : 2.5)
+        }
+    }
+
     /// signed：用户在确认框里选了用抖音名
     func shareToPlaza(_ url: URL, video: Bool, signed: Bool) {
         guard !sharing else { return }
@@ -114,5 +148,33 @@ struct DTVForwardTiles: View {
                 .accessibilityIdentifier("douyin.forward.action.\(a.id)")
             }
         }
+    }
+}
+
+/// 「我的」页：发布前确认署名，管理自己发过的作品
+struct DYMinePlaza: ViewModifier {
+    @Binding var pick: [DYAweme]
+    @Binding var managing: Bool
+    let onShare: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .task { await DTVForward.shared.loadShared() }
+            .alert(pick.count > 1 ? "把 \(pick.count) 个作品发到壁纸广场？" : "发到壁纸广场？",
+                   isPresented: Binding(get: { !pick.isEmpty }, set: { if !$0 { pick = [] } }), presenting: pick) { list in
+                if let n = DTVForward.signName { Button("用抖音名「\(n)」发布") { share(list, signed: true) } }
+                Button("匿名发布") { share(list, signed: false) }
+                Button("取消", role: .cancel) {}
+            } message: { _ in Text("所有人都能看到，并带上抖音原链接。用抖音名发布会显示你的昵称和头像。") }
+            .sheet(isPresented: $managing, onDismiss: { Task { await DTVForward.shared.loadShared() } }) {
+                NavigationStack {
+                    DTVPlazaMineView()
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { managing = false } } }
+                }
+            }
+    }
+    private func share(_ list: [DYAweme], signed: Bool) {
+        DTVForward.shared.shareMine(list, signed: signed)
+        onShare()
     }
 }

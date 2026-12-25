@@ -67,6 +67,8 @@ struct DYAweme: Identifiable, Codable, Equatable, Sendable {
     var isAd: Bool? = nil
     /// 作者有没有开放下载（video_control.allow_download）；nil = 抖音没给，不能当成开放
     var allowDownload: Bool? = nil
+    /// 不是公开作品（私密或仅好友可见）；nil = 抖音没给
+    var limited: Bool? = nil
     /// 推荐流里混进来的直播间卡片（cell_room）。有值时这一页是直播，不是视频。
     var live: FeedLive? = nil
     struct FeedLive: Codable, Hashable, Sendable {
@@ -1459,6 +1461,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         author: { name: (a.author && a.author.nickname) || '', avatar: a.author && first(a.author.avatar_thumb), secUid: a.author && a.author.sec_uid, uid: a.author && a.author.uid ? String(a.author.uid) : null, follow: a.author ? (a.author.follow_status || 0) : 0 },
         awemeType: a.aweme_type || 0,
         allowDownload: a.video_control && typeof a.video_control.allow_download === 'boolean' ? a.video_control.allow_download : null,
+        limited: a.status && a.status.private_status != null ? Number(a.status.private_status) !== 0 : null,
         publishedAt: typeof a.create_time === 'number' && Number.isFinite(a.create_time) && a.create_time > 0 ? a.create_time : null,
         publicationCityCode: typeof a.city === 'string' ? a.city : Number.isSafeInteger(a.city) ? String(a.city) : null,
         publicationCountry: a.region == null ? null : typeof a.region === 'string' ? a.region : '?',
@@ -7080,7 +7083,8 @@ extension DYFeedModel {
             if let u = URL(string: stream) { DYStreamStore.shared.register(item, remote: u) }
             return [item]
         }
-        return hashtagFixtureItems
+        guard ProcessInfo.processInfo.environment["DOUDUO_SELF_FIXTURE"] == "1" else { return hashtagFixtureItems }
+        return hashtagFixtureItems.map { var a = $0; a.limited = a.id == "hashtag-cat"; return a }
     }
     private static var hashtagFixtureItems: [DYAweme] {
         let grid = ProcessInfo.processInfo.environment["DOUDUO_GRID_FIXTURE"] == "1"

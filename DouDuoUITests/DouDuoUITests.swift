@@ -504,6 +504,50 @@ final class DouDuoUITests: XCTestCase {
         app.buttons["douyin.messages.back"].firstMatch.tap()
     }
 
+    /// 「我的」：长按和多选都能发到壁纸广场，发之前先确认署名；只看到确认框，不真发
+    func testMinePlaza() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["DOUDUO_CHROME_MODE": "classic", "DOUDUO_GRID_FIXTURE": "1", "DOUDUO_SELF_FIXTURE": "1", "DOUDUO_OPEN": "mine",
+                                 "DTV_PLAZA_SIGN": "测试昵称", "DTV_PLAZA_BASE": "http://127.0.0.1:9"]
+        app.launchArguments = ["-douyin_muted_v1", "YES", "-douyin_autoplay_v1", "NO"]
+        addTeardownBlock { app.terminate() }
+        app.launch()
+        let cell = app.buttons["douyin.grid.item.hashtag-travel"].firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 20))
+        attach(app, "mine-plaza-page")
+        func confirm(_ name: String) {
+            XCTAssertTrue(app.alerts.buttons["用抖音名「测试昵称」发布"].waitForExistence(timeout: 5), name)
+            XCTAssertTrue(app.alerts.buttons["匿名发布"].exists, name)
+            attach(app, name)
+            app.alerts.buttons["取消"].tap()
+        }
+        cell.press(forDuration: 1.2)
+        let item = app.buttons["发到壁纸广场"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "长按没有分享项")
+        item.tap()
+        confirm("mine-plaza-confirm")
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["douyin.mine.batch"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["douyin.mine.batch.done"].firstMatch.waitForExistence(timeout: 5), "没进管理")
+        let friends = app.buttons["douyin.grid.item.hashtag-cat"].firstMatch
+        friends.tap()
+        app.buttons["douyin.mine.batch.plaza"].firstMatch.tap()
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "未公开的作品不能发")
+        cell.tap()
+        attach(app, "mine-plaza-batch")
+        app.buttons["douyin.mine.batch.plaza"].firstMatch.tap()
+        confirm("mine-plaza-batch-confirm")
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["douyin.mine.batch.done"].firstMatch.tap()
+        app.buttons["douyin.mine.secret"].firstMatch.tap()
+        app.buttons["douyin.mine.batch"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["douyin.mine.batch.plaza"].exists, "私密作品不能发")
+        app.buttons["douyin.mine.batch.done"].firstMatch.tap()
+        app.buttons["douyin.mine.plaza"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["我上传的"].waitForExistence(timeout: 5))
+    }
+
     /// 作者没开放下载：「发到壁纸广场」变灰，点了只提示，不弹发布确认
     func testSharePlazaClosed() throws {
         let app = XCUIApplication()

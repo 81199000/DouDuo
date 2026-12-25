@@ -4017,14 +4017,17 @@ struct DYForwardScreen: View {
         guard onlineActionsAllowed else { return [] }
         let tv = DTVForward.shared
         let plaza = DYForwardPanelAction(id: DTVForward.plazaID, title: "发到壁纸广场", symbol: "photo.on.rectangle.angled",
-                                         detail: plazaClosed ? "作者没开放下载" : tv.sharing ? "正在发…" : "所有人都能看到", dimmed: plazaClosed)
+                                         detail: plazaClosed ?? (tv.sharing ? "正在发…" : "所有人都能看到"), dimmed: plazaClosed != nil)
         guard tvKnown else { return [plaza] }
         return [.init(id: DTVForward.wallpaperID, title: "设为电视壁纸", symbol: "tv",
                       detail: tv.wallpaperNote ?? (tvLinked ? (DTVAerialLink.all().count > 1 ? "选一台电视" : "传完直接换上") : "先扫一次电视上的码")),
                 plaza]
     }
     /// 作者明确关了下载才变灰；自己的作品不受限。抖音没给这个字段的，发的时候再查
-    private var plazaClosed: Bool { item.allowDownload == false && !DTVForward.isMine(item) }
+    private var plazaClosed: String? {
+        if item.limited == true { return "作品没有公开" }
+        return item.allowDownload == false && !DTVForward.isMine(item) ? "作者没开放下载" : nil
+    }
     private func checkTV() {
         tvKnown = DTVForward.everConnected()
         tvLinked = DTVForward.canSendWallpaper
@@ -4506,7 +4509,7 @@ struct DYForwardScreen: View {
             DTVForward.shared.setWallpaper(item.webURL)
             close()
         case DTVForward.plazaID:
-            guard !plazaClosed else { DYActionHUD.show("作者没有开放下载，不能分享到壁纸广场", icon: "lock.fill", duration: 2.5); return }
+            guard plazaClosed == nil else { DYActionHUD.show(item.limited == true ? "作品没有公开，不能分享到壁纸广场" : "作者没有开放下载，不能分享到壁纸广场", icon: "lock.fill", duration: 2.5); return }
             plazaName = DTVForward.signName; confirmPlaza = true
         case "other": showOtherApps = true
         case "login": showLogin = true
