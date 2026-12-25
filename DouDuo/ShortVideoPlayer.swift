@@ -1262,7 +1262,7 @@ struct PlayerPage: View {
     private var gestures: some View {
         PlayerGestureView(
             onSingleTap: { togglePlay() },
-            onDoubleTap: { _, _ in onDoubleTap?() },
+            onDoubleTap: onDoubleTap,
             onLongPress: { pressing in handleLongPress(pressing) },
             // 下滑：锁住本条视频的 2 倍速（不写设置、不影响下一条）
             onLongPressLock: { lockedBoost = true },
