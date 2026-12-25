@@ -181,6 +181,32 @@ final class DTVDesktopTests: XCTestCase {
         XCTAssertTrue(by.waitForExistence(timeout: 10)); XCTAssertTrue(by.label.contains("测试昵称") && by.label.contains("抖音"), by.label); sleep(2); shot(app, "sign-detail")
     }
 
+    /// 横竖筛选：本机广场里要先有「横图样张」「竖图样张」各一张
+    func testPlazaShape() throws {
+        guard let base = ProcessInfo.processInfo.environment["DTV_PLAZA_BASE"], base.contains("127.0.0.1") else { throw XCTSkip("没给本机广场后台") }
+        continueAfterFailure = false
+        let app = open("settings.tvPlaza", env: ["DTV_PLAZA_BASE": base])
+        defer { app.terminate() }
+        let wide = app.staticTexts["横图样张"].firstMatch, tall = app.staticTexts["竖图样张"].firstMatch
+        XCTAssertTrue(wide.waitForExistence(timeout: 20)); XCTAssertTrue(tall.waitForExistence(timeout: 5)); sleep(2); shot(app, "shape-all")
+        app.buttons["横屏"].firstMatch.tap()
+        XCTAssertTrue(tall.waitForNonExistence(timeout: 10), "横屏里还有竖图"); XCTAssertTrue(wide.waitForExistence(timeout: 10)); sleep(1); shot(app, "shape-wide")
+        app.buttons["竖屏"].firstMatch.tap()
+        XCTAssertTrue(wide.waitForNonExistence(timeout: 10), "竖屏里还有横图"); XCTAssertTrue(tall.waitForExistence(timeout: 10)); sleep(2); shot(app, "shape-tall")
+        tall.tap(); sleep(3); shot(app, "shape-detail")
+        let save = app.buttons["dtv.plaza.save"].firstMatch
+        for _ in 0..<5 where !(save.exists && save.isHittable) { app.swipeUp() }
+        XCTAssertTrue(save.exists, "没有下载到手机"); save.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "好", "Allow", "OK", "允许添加照片"])).firstMatch
+        if allow.waitForExistence(timeout: 6) { allow.tap() }
+        let note = any(app, "dtv.plaza.note")
+        // 提示在按钮下面，屏幕矮时要滚下去才有
+        for _ in 0..<4 where !note.waitForExistence(timeout: 4) { app.swipeUp() }
+        let ok = note.exists; shot(app, "shape-saved")
+        XCTAssertTrue(ok, any(app, "dtv.plaza.senderror").exists ? any(app, "dtv.plaza.senderror").label : "没存成功")
+        XCTAssertTrue(note.label.contains("已存到手机相册"), note.label)
+    }
+
     /// 从转发面板发到本机广场：匿名、抖音名各一条，后台只有链接；广场里封面标题由手机取
     func testPlazaForward() throws {
         let e = ProcessInfo.processInfo.environment

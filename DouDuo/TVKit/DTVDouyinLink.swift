@@ -154,7 +154,7 @@ enum DTVDouyinLink {
 
     /// 竖屏视频转成 1920×1080；本来就是横屏的返回 nil，直接用原文件
     static func widenVideo(_ src: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL? {
-        let bad = Failure(errorDescription: "视频处理失败，可以关掉「抖音竖屏作品完整显示」再试")
+        let bad = Failure(errorDescription: "视频处理失败，可以关掉「竖屏作品完整显示」再试")
         let asset = AVURLAsset(url: src)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw bad }
         let (size, turn) = try await track.load(.naturalSize, .preferredTransform)

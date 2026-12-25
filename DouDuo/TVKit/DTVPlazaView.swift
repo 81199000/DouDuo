@@ -1,4 +1,4 @@
-// 「壁纸广场」：看大家上传的电视壁纸，点一下传到电视。自己上传的审核通过后公开；分享抖音链接不用审核。
+// 「壁纸广场」：看大家分享的壁纸，能存到手机，也能传到电视。自己上传的审核通过后公开；分享抖音链接不用审核。
 import SwiftUI
 import AVKit
 import PhotosUI
@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct DTVPlazaView: View {
     @State private var sort = "new"
     @State private var kind = ""
+    @State private var shape = ""
     @State private var items: [DTVPlazaItem] = []
     @State private var page = 0
     @State private var more = false
@@ -16,18 +17,19 @@ struct DTVPlazaView: View {
     @State private var uploading = false
     @State private var sharing = false
 
-    private var query: String { sort + "|" + kind }
+    private var query: String { sort + "|" + kind + "|" + shape }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 Picker("排序", selection: $sort) { Text("最新").tag("new"); Text("最多使用").tag("downloads"); Text("最多赞").tag("likes") }.pickerStyle(.segmented)
                 Picker("类型", selection: $kind) { Text("全部").tag(""); Text("图片").tag("photo"); Text("视频").tag("video"); Text("抖音").tag("douyin") }.pickerStyle(.segmented)
+                Picker("横竖", selection: $shape) { Text("横竖都看").tag(""); Text("横屏").tag("wide"); Text("竖屏").tag("tall") }.pickerStyle(.segmented)
                 if let error {
                     VStack(spacing: 10) { Text(error).foregroundStyle(DTVTheme.accent).multilineTextAlignment(.center); Button("重试") { Task { await load(reset: true) } } }
                         .font(.subheadline).padding(.top, 40).accessibilityIdentifier("dtv.plaza.error")
                 } else if items.isEmpty, !loading {
-                    Text("还没有壁纸，来传第一张吧").font(.subheadline).foregroundStyle(DTVTheme.textSecondary).padding(.top, 60)
+                    Text(kind.isEmpty && shape.isEmpty ? "还没有壁纸，来传第一张吧" : "这个分类还没有壁纸").font(.subheadline).foregroundStyle(DTVTheme.textSecondary).padding(.top, 60)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 14) {
                     ForEach(items) { i in
@@ -63,7 +65,7 @@ struct DTVPlazaView: View {
 
     private func cell(_ i: DTVPlazaItem) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            DTVPlazaThumb(item: i)
+            DTVPlazaThumb(item: i, tall: shape == "tall")
                 .overlay(alignment: .bottomTrailing) {
                     if i.isVideo {
                         Label(i.duration > 0 ? "\(Int(i.duration.rounded())) 秒" : "视频", systemImage: "play.fill").font(.caption2).foregroundStyle(.white)
@@ -90,7 +92,7 @@ struct DTVPlazaView: View {
         let q = query, p = reset ? 0 : page + 1
         loading = true
         do {
-            let r = try await DTVPlaza.list(sort: sort, kind: kind, page: p)
+            let r = try await DTVPlaza.list(sort: sort, kind: kind, shape: shape, page: p)
             guard q == query, !Task.isCancelled else { return }
             let have = Set(reset ? [] : items.map(\.id))
             items = (reset ? [] : items) + r.items.filter { !have.contains($0.id) }
@@ -106,10 +108,12 @@ struct DTVPlazaView: View {
 
 struct DTVPlazaThumb: View {
     let item: DTVPlazaItem
+    /// 只看竖屏时格子也用竖的，不然封面只剩中间一条
+    var tall = false
     @State private var image: UIImage?
     var body: some View {
         DTVTheme.surfaceHigh
-            .aspectRatio(16 / 9, contentMode: .fit)
+            .aspectRatio(tall ? 9 / 16 : 16 / 9, contentMode: .fit)
             .overlay { if let image { Image(uiImage: image).resizable().scaledToFill().allowsHitTesting(false) } else { Image(systemName: "photo").foregroundStyle(DTVTheme.textTertiary) } }
             .clipShape(RoundedRectangle(cornerRadius: DTVTheme.radius))
             .contentShape(Rectangle())      // 竖屏封面裁掉的部分不能接收点击，否则会盖住上面的分类
@@ -248,7 +252,7 @@ private struct DTVPlazaDetail: View {
                     } else if let link { LabeledContent("传到", value: link.label) }
                     Button("传到电视") { Task { await send() } }.disabled(step != nil).accessibilityIdentifier("dtv.plaza.send")
                     Toggle("传完直接设为壁纸", isOn: $useNow).tint(DTVTheme.toggleOn)
-                    if item.isDouyin { Toggle("抖音竖屏作品完整显示", isOn: $whole).tint(DTVTheme.toggleOn) }
+                    if item.isDouyin || item.form == "tall" { Toggle("竖屏作品完整显示", isOn: $whole).tint(DTVTheme.toggleOn) }
                 }
                 if let s = step {
                     VStack(alignment: .leading, spacing: 8) {
@@ -416,14 +420,20 @@ private struct DTVPlazaDetail: View {
         do {
             let f = try await DTVPlaza.download(item) { p in Task { @MainActor in if sending != nil { sending = ("正在下载…", p) } } }
             defer { try? FileManager.default.removeItem(at: f) }
+            var wide: URL?
+            if item.isVideo, whole {
+                wide = try await DTVDouyinLink.widenVideo(f) { p in Task { @MainActor in if sending != nil { sending = ("正在处理竖屏画面…", p) } } }
+            }
+            defer { if let wide { try? FileManager.default.removeItem(at: wide) } }
             sending = ("正在传到电视…", 0)
             let report: @Sendable (Double) -> Void = { p in Task { @MainActor in if sending != nil { sending = (p >= 1 ? "电视正在保存…" : "正在传到电视…", p) } } }
             let c = DTVAerialClient(link: link)
             if item.isVideo {
                 let name = item.name.replacingOccurrences(of: "/", with: "-")
-                _ = try await c.sendVideo(f, name: "\(name).mp4", use: useNow, progress: report)
+                _ = try await c.sendVideo(wide ?? f, name: "\(name).mp4", use: useNow, progress: report)
             } else {
-                _ = try await c.sendPhoto(try Data(contentsOf: f), use: useNow, progress: report)
+                let jpg = try Data(contentsOf: f)
+                _ = try await c.sendPhoto(whole ? DTVDouyinLink.widenPhoto(jpg) ?? jpg : jpg, use: useNow, progress: report)
             }
             note = (useNow ? "已设为壁纸：" : "已传到：") + link.label
             if let n = await DTVPlaza.countDownload(item.id) { item.downloads = n; onChange(item) }
@@ -477,7 +487,7 @@ private struct DTVPlazaShare: View {
         do {
             // 手机先读一遍：确认作品能看，也分清是视频还是图文
             let w = try await DTVDouyinLink.work(from: text)
-            let r = try await DTVPlaza.share(text, video: w.video != nil, author: signOn ? sign.me : nil); (shared, existed) = (r.item, r.existed); onShared() } catch { self.error = error.localizedDescription }
+            let r = try await DTVPlaza.share(text, video: w.video != nil, author: signOn ? sign.me : nil, size: w.size); (shared, existed) = (r.item, r.existed); onShared() } catch { self.error = error.localizedDescription }
     }
 }
 
@@ -509,7 +519,7 @@ private struct DTVPlazaUpload: View {
                     }
                     PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) { Text(ready == nil ? "从相册选图片或视频" : "换一个") }
                         .disabled(working != nil).accessibilityIdentifier("dtv.plaza.pick")
-                } footer: { Text("只收横屏，宽度至少 1280；视频不限时长和大小，按原画质上传，声音也会保留。拍摄地点等信息不会上传。") }
+                } footer: { Text("横屏竖屏都收，长边至少 1280；视频不限时长和大小，按原画质上传，声音也会保留。拍摄地点等信息不会上传。") }
                 Section { TextField("给壁纸起个名字（最多 20 字）", text: $name).accessibilityIdentifier("dtv.plaza.name") }
                 DTVPlazaSignSection(sign: sign, on: $signOn, locked: working != nil)
                 Section {
