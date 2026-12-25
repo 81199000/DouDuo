@@ -46,6 +46,7 @@ final class DDPlayback {
 
     func endSettingsCover(_ owner: UUID) {
         guard settingsCovers.remove(owner) != nil else { return }
+        Task { @MainActor in DYTVKnown.shared.refresh() }   // 刚在设置或遥控器里连上电视
         resumeAfterLastCover()
     }
     @MainActor private var offlineLibraryPresentations: Set<UUID> = []

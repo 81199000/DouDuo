@@ -504,7 +504,34 @@ final class DouDuoUITests: XCTestCase {
         app.buttons["douyin.messages.back"].firstMatch.tap()
     }
 
-    /// TikTok 概念版：转发面板贴底铺宽；连接过电视才有两个电视入口
+    /// 作者没开放下载：「发到壁纸广场」变灰，点了只提示，不弹发布确认
+    func testSharePlazaClosed() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["DOUDUO_SHARE_LAYOUT": "1", "DOUDUO_FORWARD_LAYOUT_FIXTURE": "1", "DOUDUO_MESSAGE_FIXTURE": "1",
+                                 "DOUDUO_CHROME_MODE": "conceptTikTok", "DOUDUO_TV_FIXTURE": "0", "DOUDUO_SHARE_CLOSED": "1"]
+        app.launchArguments += ["-douyin_muted_v1", "YES", "-douyin_autoplay_v1", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["douyin.share"].waitForExistence(timeout: 15))
+        app.buttons["douyin.share"].tap()
+        let plaza = app.buttons["douyin.forward.action.tvplaza"]
+        XCTAssertTrue(plaza.waitForExistence(timeout: 10))
+        XCTAssertTrue(plaza.label.contains("作者没开放下载"), plaza.label)
+        sleep(1)
+        attach(app, "share-plaza-closed")
+        plaza.tap()
+        print("TIPTAP", Date().timeIntervalSince1970)
+        let tip = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '作者没有开放下载'")).firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 3), "没有提示原因")
+        for n in 0..<4 {   // 直接截整块屏幕，提示在单独的窗口里
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "share-plaza-closed-tip\(n)"; shot.lifetime = .keepAlways; add(shot)
+            print("TIPSHOT", n, Date().timeIntervalSince1970)
+            usleep(200_000)
+        }
+        XCTAssertFalse(app.alerts.buttons["匿名发布"].exists, "没开放下载还能发布")
+    }
+
+    /// TikTok 概念版：转发面板贴底铺宽；「设为电视壁纸」连接过电视才有，「发到壁纸广场」谁都有
     func testShareTikTokPanel() throws {
         continueAfterFailure = false
         for tv in [true, false] {
@@ -529,8 +556,8 @@ final class DouDuoUITests: XCTestCase {
             }
             let wall = app.buttons["douyin.forward.action.tvwallpaper"], plaza = app.buttons["douyin.forward.action.tvplaza"]
             XCTAssertEqual(wall.exists, tv)
-            XCTAssertEqual(plaza.exists, tv)
-            if tv {
+            XCTAssertTrue(plaza.exists, "壁纸广场不该要求连过电视")
+            do {
                 plaza.tap()
                 let cancel = app.alerts.buttons["取消"]
                 XCTAssertTrue(cancel.waitForExistence(timeout: 5), "发到广场前要先确认")

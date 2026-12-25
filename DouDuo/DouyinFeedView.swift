@@ -65,6 +65,8 @@ struct DYAweme: Identifiable, Codable, Equatable, Sendable {
     var hashtagNames: [String]? = nil
     /// 网页推荐里的广告（is_ads / raw_ad_data）。以前直接丢，现在保留并在简介下方标「广告」，设置可关（DYFeedExtras.adKey）
     var isAd: Bool? = nil
+    /// 作者有没有开放下载（video_control.allow_download）；nil = 抖音没给，不能当成开放
+    var allowDownload: Bool? = nil
     /// 推荐流里混进来的直播间卡片（cell_room）。有值时这一页是直播，不是视频。
     var live: FeedLive? = nil
     struct FeedLive: Codable, Hashable, Sendable {
@@ -1456,6 +1458,7 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
         liveVideos: liveVideoList(a),
         author: { name: (a.author && a.author.nickname) || '', avatar: a.author && first(a.author.avatar_thumb), secUid: a.author && a.author.sec_uid, uid: a.author && a.author.uid ? String(a.author.uid) : null, follow: a.author ? (a.author.follow_status || 0) : 0 },
         awemeType: a.aweme_type || 0,
+        allowDownload: a.video_control && typeof a.video_control.allow_download === 'boolean' ? a.video_control.allow_download : null,
         publishedAt: typeof a.create_time === 'number' && Number.isFinite(a.create_time) && a.create_time > 0 ? a.create_time : null,
         publicationCityCode: typeof a.city === 'string' ? a.city : Number.isSafeInteger(a.city) ? String(a.city) : null,
         publicationCountry: a.region == null ? null : typeof a.region === 'string' ? a.region : '?',
@@ -3010,10 +3013,12 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
             DYConceptMoreItem(id: "douyin.dislike", title: "不感兴趣", icon: "hand.thumbsdown") {
                 if let id = currentID, tab == .recommend { dislike(id) } else { showToast("只有推荐页能标不感兴趣") }
             },
-            DYConceptMoreItem(id: "douyin.tvnow", title: "电视", icon: "tv") { NotificationCenter.default.post(name: .dyOpenTVNow, object: nil) },
             DYConceptMoreItem(id: "douyin.plaza", title: "壁纸广场", icon: "photo.stack") { NotificationCenter.default.post(name: .dyOpenPlaza, object: nil) },
             DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") { showSettings = true },
         ]
+        if DYTVKnown.shared.on, let i = out.firstIndex(where: { $0.id == "douyin.plaza" }) {
+            out.insert(DYConceptMoreItem(id: "douyin.tvnow", title: "电视", icon: "tv") { NotificationCenter.default.post(name: .dyOpenTVNow, object: nil) }, at: i)
+        }
         // 「更多」里直接两格胶囊换边
         out.insert(DYConceptMoreItem(id: "douyin.concept.capsuleLeft", title: "胶囊靠左",
                                      icon: "arrow.left.arrow.right",
@@ -4567,9 +4572,11 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                 return DYConceptMoreItem(id: DYOrientationLock.moreIdentifier, title: o.shortTitle, icon: o.icon,
                                          isOn: o != .auto, closes: false) { DYOrientationLock.set(o.next) }
             }(),
-            DYConceptMoreItem(id: "douyin.tvnow", title: "电视", icon: "tv") { NotificationCenter.default.post(name: .dyOpenTVNow, object: nil) },
             DYConceptMoreItem(id: "douyin.plaza", title: "壁纸广场", icon: "photo.stack") { NotificationCenter.default.post(name: .dyOpenPlaza, object: nil) },
         ]
+        if DYTVKnown.shared.on, let i = out.firstIndex(where: { $0.id == "douyin.plaza" }) {
+            out.insert(DYConceptMoreItem(id: "douyin.tvnow", title: "电视", icon: "tv") { NotificationCenter.default.post(name: .dyOpenTVNow, object: nil) }, at: i)
+        }
         return out
     }
 

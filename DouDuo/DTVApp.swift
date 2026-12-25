@@ -220,6 +220,17 @@ extension Notification.Name {
     static let dyOpenPlaza = Notification.Name("douduo.openPlaza")
 }
 
+/// 连过电视没有：「更多」里的「电视」只在连过之后出现。读钥匙串不便宜，只在可能变化时重查
+@MainActor @Observable
+final class DYTVKnown {
+    static let shared = DYTVKnown()
+    private(set) var on = DTVForward.everConnected()
+    func refresh() {
+        let now = DTVForward.everConnected()
+        if now != on { on = now }
+    }
+}
+
 /// 首页「更多」里的「电视」：弹出「电视遥控器」，打开期间手机上的视频先停
 struct DYTVNowHost: ViewModifier {
     @State private var showing = false

@@ -1,4 +1,4 @@
-// 转发面板里的「设为电视壁纸」「发到壁纸广场」：只有连接过电视才出现。
+// 转发面板里的「设为电视壁纸」（连接过电视才出现）和「发到壁纸广场」（谁都有）。
 // 任务挂在单例上，面板收起后继续传，结果用轻提示告诉用户。
 import SwiftUI
 
@@ -22,6 +22,14 @@ final class DTVForward {
         let s = DYAccountStore.shared
         guard let me = s.accounts.first(where: { $0.id == s.currentID }), !me.name.isEmpty else { return nil }
         return me.name
+    }
+
+    /// 是不是当前登录账号自己的作品
+    static func isMine(_ a: DYAweme) -> Bool {
+        let s = DYAccountStore.shared
+        guard let me = s.accounts.first(where: { $0.id == s.currentID }) else { return false }
+        if let sec = a.author.secUid, !sec.isEmpty, sec == me.secUid { return true }
+        return a.author.uid == me.id
     }
 
     /// 连接过电视：扫过壁纸二维码、用过电视遥控器、或给电视装过应用，任一项留有记录
@@ -89,9 +97,9 @@ struct DTVForwardTiles: View {
             ForEach(actions) { a in
                 Button { onAction(a.id) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: a.symbol).font(.title3.weight(.semibold)).frame(width: 30).accessibilityHidden(true)
+                        Image(systemName: a.symbol).font(.title3.weight(.semibold)).frame(width: 30).opacity(a.dimmed ? 0.35 : 1).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(a.title).font(.subheadline.weight(.semibold))
+                            Text(a.title).font(.subheadline.weight(.semibold)).opacity(a.dimmed ? 0.35 : 1)
                             if let d = a.detail { Text(d).font(.caption).foregroundStyle(.themeTextSecondary) }
                         }
                         .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.75)
