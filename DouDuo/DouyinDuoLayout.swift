@@ -775,6 +775,8 @@ struct DYCommentSheet: View {
 
     var body: some View {
         DYCommentPanel(bridge: bridge, aweme: aweme, onClose: onClose, focus: focus)
+            // 评论开着时视频自动切到下一条：面板状态必须跟着作品重建，否则还显示上一条的评论
+            .id(aweme.id)
             .dyDisableVerticalToolbar()
     }
 }
