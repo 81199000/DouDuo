@@ -2979,6 +2979,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                 onLeft: capsuleOnLeft)
                 .frame(maxWidth: .infinity, maxHeight: .infinity,
                        alignment: capsuleOnLeft ? .bottomLeading : .bottomTrailing)
+                .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "msgNav"))
         }
     }
 
