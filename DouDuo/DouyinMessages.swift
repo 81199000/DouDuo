@@ -707,6 +707,13 @@ struct DYMessagesScreen: View {
     @AppStorage(DYConceptMetrics.capsuleLeftKey) private var capsuleLeftSetting = false
     /// 设置「胶囊靠左」：信息 / 我的页的胶囊和内容留白跟着换边（TikTok 概念版不参与）
     private var conceptCapsuleLeft: Bool { capsuleLeftSetting && chromeModeRaw == DDChromeMode.conceptRail.rawValue }
+    @Environment(\.dyHingeClosed) private var hingeClosed
+    @AppStorage(DYDuoStatusPrefs.alignOuterKey) private var alignOuter = false
+    @AppStorage(DYDuoStatusPrefs.alignInnerKey) private var alignInner = true
+    /// Duo 右侧有系统时间 / 电池列时，概念模式右缘胶囊对齐到那一列（条件同首页）
+    private var alignsConceptToStatusColumn: Bool {
+        !conceptCapsuleLeft && DYDuoMetrics.isDuoHardware && (hingeClosed ? alignOuter : alignInner)
+    }
     /// 设置「胶囊靠左」：简洁 / 极简的侧栏换到左边（概念模式另走 conceptCapsuleLeft）
     private var simpleCapsuleLeft: Bool {
         capsuleLeftSetting && (chromeModeRaw == DDChromeMode.rail.rawValue || chromeModeRaw == DDChromeMode.minimal.rawValue)
@@ -1399,6 +1406,7 @@ struct DYMessagesScreen: View {
                 .padding(.bottom, DYConceptMetrics.centeredRailBottom(screenHeight: h, railHeight: railHeight))
                 .frame(maxWidth: .infinity, maxHeight: .infinity,
                        alignment: conceptCapsuleLeft ? .bottomLeading : .bottomTrailing)
+                .modifier(DYStatusColumnAlign(enabled: alignsConceptToStatusColumn, tag: "msgRail"))
                 .themeShadow(.mediaLabel)
                 if keyboardFrame == nil, let conceptNav {
                     conceptNav(showingMine, liveEntryBadge) { mine in
