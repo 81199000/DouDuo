@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/brand/app-icon.png" width="112" alt="抖多图标"></p>
+<p align="center"><img src="docs/brand/app-icon.png" width="112" alt="douduo icon"></p>
 
-<h1 align="center">抖多</h1>
+<h1 align="center">douduo</h1>
 
 <p align="center">第三方抖音客户端，原生 SwiftUI，适配 iPhone、iPhone Duo 折叠屏和 iPad。<br>开源免费，非官方。</p>
 
