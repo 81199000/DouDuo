@@ -1,12 +1,12 @@
-<p align="center"><img src="docs/brand/app-icon.png" width="112" alt="douduo icon"></p>
+<p align="center"><img src="docs/brand/app-icon.png" width="128" alt="douduo icon"></p>
 
 <h1 align="center">douduo</h1>
 
-<p align="center">第三方抖音客户端，原生 SwiftUI，适配 iPhone、iPhone Duo 折叠屏和 iPad。<br>开源免费，非官方。</p>
+第三方抖音客户端，原生 SwiftUI，适配 iPhone、iPhone Duo 折叠屏和 iPad。开源免费，非官方。
 
-<p align="center"><a href="#下载安装"><b>下载安装</b></a> · <a href="#功能"><b>功能</b></a> · <a href="#常见问题"><b>常见问题</b></a></p>
+**[下载安装](#下载安装)** · **[功能](#功能)** · **[常见问题](#常见问题)**
 
-<p align="center"><a href="https://github.com/81199000/DouDuo/releases"><img src="https://img.shields.io/github/v/release/81199000/DouDuo?label=%E7%89%88%E6%9C%AC" alt="最新版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-GPL--3.0-blue" alt="许可 GPL-3.0"></a></p>
+<a href="https://github.com/81199000/DouDuo/releases"><img src="https://img.shields.io/github/v/release/81199000/DouDuo?label=%E7%89%88%E6%9C%AC" alt="最新版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-GPL--3.0-blue" alt="许可 GPL-3.0"></a>
 
 ![抖多：默认 / 简洁 / 极简 / 经典 四种界面](docs/screenshots/hero.png)
 
