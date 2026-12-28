@@ -213,6 +213,8 @@ struct DYComment: Identifiable, Decodable, Equatable {
     var replyTo: String? = nil
     /// 接口直接给的被回复者昵称（楼中楼回复他人时），目标没加载出来时兜底显示
     var replyToName: String? = nil
+    /// 正文里的 @用户（text_extra），没有就是空
+    var mentions: [DYMention]? = nil
 }
 
 /// 评论里的一张图：缩略图用于列表，原图用于点开全屏
@@ -1593,6 +1595,8 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
       return { thumb: st.u, full: an.u, w: s.width || st.w, h: s.height || st.h };
     };
     const ddStableID = v => typeof v === 'string' ? (v && v !== '0' ? v : null) : Number.isSafeInteger(v) && v > 0 ? String(v) : null;
+    const ddMentions = a => (a || []).filter(t => t && !t.hashtag_name && t.sec_uid && Number.isInteger(t.start) && Number.isInteger(t.end))
+      .map(t => ({ start: t.start, end: t.end, sec: t.sec_uid || null, uid: ddStableID(t.user_id) }));
     const ddCommentID = c => [c.cid, c.user && c.user.uid, c.reply_id, c.reply_to_reply_id].some(v => typeof v === 'number' && !Number.isSafeInteger(v)) ? '' : ddStableID(c.cid) || '';
     const one = c => ({
       id: ddCommentID(c), text: c.text || '', name: (c.user && c.user.nickname) || '', sec: (c.user && c.user.sec_uid) || null, avatar: c.user && first(c.user.avatar_thumb),
@@ -1601,7 +1605,8 @@ final class DouyinBridge: NSObject, ObservableObject, WKNavigationDelegate {
       parent: ddStableID(c.reply_id),
       uid: ddStableID(c.user && c.user.uid),
       replyTo: ddStableID(c.reply_to_reply_id),
-      replyToName: c.reply_to_username || null
+      replyToName: c.reply_to_username || null,
+      mentions: ddMentions(c.text_extra)
     });
     // insert_ids 定位楼中楼时，那条回复挂在一级评论的 reply_comment 里
     const items = (d.comments || []).map(c => Object.assign(one(c), (ins && c.reply_comment && c.reply_comment.length) ? { pinned: c.reply_comment.map(r => Object.assign(one(r), { replies: 0 })) } : {}));
@@ -6763,8 +6768,15 @@ struct DYCommentPanel: View {
                 }
                 .foregroundStyle(.themeTextSecondary)
                 if !c.text.isEmpty {
-                    DYEmojiStore.shared.rich(translated[c.id] ?? c.text).font(.subheadline).foregroundStyle(.themeTextPrimary)
+                    DYEmojiStore.shared.rich(translated[c.id] ?? c.text, mentions: translated[c.id] == nil ? c.mentions : nil)
+                        .font(.subheadline).foregroundStyle(.themeTextPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .environment(\.openURL, OpenURLAction { url in
+                            guard let m = DYMentionLink.parse(url), let sec = m.sec, let open = openCommentAuthor,
+                                  !DYPendingSend.isLocal(c.id) else { return .discarded }
+                            open(DYAweme.Author(name: m.name, avatar: nil, secUid: sec, uid: m.uid))
+                            return .handled
+                        })
                     if translated[c.id] != nil {
                         Text("已翻译 · 长按查看原文").font(.caption2).foregroundStyle(.themeTextSecondary)
                             .accessibilityIdentifier("douyin.comment.translated")
