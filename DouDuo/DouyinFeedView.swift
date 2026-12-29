@@ -6843,8 +6843,10 @@ struct DYCommentPanel: View {
                         Rectangle().fill(Color.secondary.opacity(0.5)).frame(width: 18, height: 1)
                         Text(replies[c.id] == nil ? "展开 \(c.replies) 条回复" : "展开更多回复")
                         if replyLoading.contains(c.id) { ProgressView().controlSize(.mini) }
+                        Spacer(minLength: 0)
                     }
                     .font(.caption.weight(.medium)).foregroundStyle(.themeTextSecondary)
+                    .contentShape(Rectangle())   // 同一行的空白处也能点开
                 }
                 .buttonStyle(.plain)
                 // 和上方回复拉开距离，避免误点到回复评论
