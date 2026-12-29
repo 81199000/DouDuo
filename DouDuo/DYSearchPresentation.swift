@@ -523,7 +523,7 @@ struct DYSearchUserRow: View {
         return user.uniqueId.isEmpty ? "粉丝 \(fans)" : "粉丝 \(fans)  ·  抖音号 \(user.uniqueId)"
     }
     static func count(_ n: Int) -> String {
-        n >= 10_000 ? String(format: "%.1f万", Double(n) / 10_000) : "\(n)"
+        n >= 10_000 ? String(format: "%.1fw", Double(n) / 10_000) : "\(n)"
     }
 }
 
