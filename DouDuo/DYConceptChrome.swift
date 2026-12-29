@@ -62,8 +62,7 @@ struct DYConceptMoreItem: Identifiable {
     var closes = true
     let action: () -> Void
     /// 自己会弹提示的格子（倍速报档位、屏幕方向报锁定状态），不再补一句「已开启 / 已关闭」
-    static let selfAnnouncing: Set<String> = ["douyin.concept.speed", "douyin.quick.speed", DYOrientationLock.moreIdentifier,
-                                               DYPiPControl.moreIdentifier]
+    static let selfAnnouncing: Set<String> = ["douyin.concept.speed", "douyin.quick.speed", DYOrientationLock.moreIdentifier]
 }
 
 /// 导航胶囊可自定义的三格（推荐固定在最上、更多固定在最下，中间三格自己挑；默认 搜索 / 信息 / 我的，直播在「更多」里）。
@@ -87,7 +86,7 @@ enum DYConceptNavSlots {
         Option(id: "douyin.quick.muted", title: "静音", icon: "speaker.wave.2"),
         Option(id: "douyin.quick.bgplay", title: "听书", icon: "headphones"),
         Option(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack"),
-        Option(id: DYPiPControl.moreIdentifier, title: "画中画", icon: "pip.enter"),
+        Option(id: "douyin.quick.pip", title: "画中画", icon: "pip.enter"),
         Option(id: DYOrientationLock.moreIdentifier, title: "锁横屏", icon: "lock.rotation"),
         Option(id: "douyin.concept.speed", title: "倍速", icon: "speedometer"),
         Option(id: "douyin.dislike", title: "不感兴趣", icon: "hand.thumbsdown"),

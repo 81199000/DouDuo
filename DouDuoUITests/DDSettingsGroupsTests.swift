@@ -165,10 +165,10 @@ final class DDSettingsGroupsTests: XCTestCase {
     func testMoreMenuCustomizeRail() { moreMenuCustomize("rail") }
 
     /// 要先把 search-playback-fixture.mp4 放进 App 的 Documents
-    func testManualPictureInPicture() throws {
+    func testPictureInPictureSwitch() throws {
         let app = XCUIApplication()
         app.launchEnvironment = ["DOUDUO_CHROME_MODE": "rail", "OD_NOTICE_OFF": "1", "DOUDUO_HASHTAG_FIXTURE": "1", "DOUDUO_PLAYBACK_FIXTURE": "1"]
-        app.launchArguments = ["-douyin_muted_v1", "NO", "-douyin_autoplay_v1", "NO", "-douyin_auto_pip_v1", "NO", "-douduo_dismissed_update_v1", "9.9.9"]
+        app.launchArguments = ["-douyin_muted_v1", "NO", "-douyin_autoplay_v1", "NO", "-douduo_dismissed_update_v1", "9.9.9"]
         app.launch()
         let news = app.buttons["whatsnew.close"].firstMatch
         if news.waitForExistence(timeout: 8) { news.tap(); _ = news.waitForNonExistence(timeout: 5) }
@@ -184,20 +184,26 @@ final class DDSettingsGroupsTests: XCTestCase {
         }
         try XCTSkipIf(pip.label == "unsupported", "这台模拟器不支持画中画")
         XCTAssertTrue(wait(play, "playing", 20), "测试视频没播起来")
-        openMore(app); app.buttons["douyin.quick.pip"].firstMatch.tap()
-        XCTAssertTrue(wait(pip, "active"), "小窗没打开：\(pip.label)")
-        XCTAssertEqual(play.label, "playing"); sleep(1); shot(app, "pip-open")
-        openMore(app)
-        let item = app.buttons["douyin.quick.pip"].firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 5)); XCTAssertEqual(item.value as? String, "开"); item.tap()
-        XCTAssertTrue(wait(pip, "waiting"), "再点一次没收回：\(pip.label)"); sleep(2)
-        XCTAssertEqual(play.label, "playing", "收回小窗后视频停了")
-        openMore(app); app.buttons["douyin.quick.pip"].firstMatch.tap()
-        XCTAssertTrue(wait(pip, "active"), "第二次没打开")
-        XCUIDevice.shared.press(.home); sleep(4)
-        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = "pip-home"; a.lifetime = .keepAlways; add(a)
-        app.activate(); sleep(3)
-        XCTAssertTrue(wait(pip, "waiting"), "回到 App 小窗没收回：\(pip.label)")
-        XCTAssertEqual(play.label, "playing", "回到 App 后视频停了"); shot(app, "pip-back")
+        func set(_ on: Bool) {
+            openMore(app)
+            let item = app.buttons["douyin.quick.pip"].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5)); XCTAssertEqual(item.value as? String, on ? "关" : "开")
+            item.tap(); sleep(2)
+            XCTAssertEqual(item.value as? String, on ? "开" : "关", "开关没切过去")
+            XCTAssertNotEqual(pip.label, "active", "点开关不该当场开小窗")
+            shot(app, "pip-switch-\(on)")
+            app.buttons["douyin.more.close"].firstMatch.tap()
+            XCTAssertTrue(item.waitForNonExistence(timeout: 5)); sleep(1)
+            XCTAssertEqual(play.label, "playing")
+        }
+        func leaveAndReturn(_ name: String) {
+            XCUIDevice.shared.press(.home); sleep(5)
+            let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
+            app.activate(); sleep(3)
+            XCTAssertNotEqual(pip.label, "active", "回到 App 小窗没收回")
+        }
+        set(true); leaveAndReturn("pip-home-on")
+        XCTAssertEqual(play.label, "playing", "回到 App 后视频停了")
+        set(false); leaveAndReturn("pip-home-off")
     }
 }

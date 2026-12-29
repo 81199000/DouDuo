@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""「更多」面板自定义显示 + 手动画中画：真跑勾选规则，再查接线。"""
+"""「更多」面板自定义显示 + 画中画开关：真跑勾选规则，再查接线。"""
 import re, subprocess, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 read = lambda n: (ROOT / "DouDuo" / n).read_text()
 MENU, FEED, CHROME = read("DYMoreMenu.swift"), read("DouyinFeedView.swift"), read("DYConceptChrome.swift")
-PIP, PAGE, FIT = read("DYPictureInPicture.swift"), read("ShortVideoPlayer.swift"), read("DYVideoFit.swift")
+FIT = read("DYVideoFit.swift")
 
 
 class Prefs(unittest.TestCase):
@@ -50,7 +50,6 @@ print("PASS")
                     self.assertIn(f'"{alias.get(lit, lit)}"', opts, f"{lit} 没进设置列表")
 
     def test_wiring(self):
-        self.assertEqual(FEED.count("DYPiPControl.shared.moreItem"), 3)
         self.assertEqual(FEED.count("return DYMoreMenu.arrange(out)"), 2)
         panel = CHROME[CHROME.index("private var panelItems"):CHROME.index("private var unreadText")]
         self.assertEqual(panel.count("DYMoreMenu.arrange("), 2)
@@ -59,21 +58,16 @@ print("PASS")
         self.assertIn("DYMoreMenuScreen()", read("DYSettingsScreen.swift"))
 
 
-class ManualPiP(unittest.TestCase):
-    def test_released_with_page(self):
-        inv = PIP[PIP.index("func invalidate()"):PIP.index("private func releaseController")]
-        self.assertIn("clearManual()", inv)
-        gone = PAGE[PAGE.index(".onDisappear {\n            releaseTouchpad()"):]
-        self.assertIn("bindPiPControl(false)", gone[:600])
-
-    def test_start_retries_until_open(self):
-        body = PIP[PIP.index("func startManually("):PIP.index("func stopWindow()")]
-        after = body[body.index("c.startPictureInPicture()"):body.index("self?.failManual()")]
-        self.assertNotIn("return\n", after.split("do {", 1)[0], "启动一次就退出，第一次点会没反应")
-        self.assertIn("if self.windowOpen { return }", body)
-
-    def test_no_chain_in_foreground(self):
-        self.assertIn("applicationState != .active", PAGE.split("DYAutoPiP.chainsInPiP(", 1)[1][:260])
+class PiPSwitch(unittest.TestCase):
+    def test_switch_only(self):
+        """「画中画」只是「退出 App 自动进小窗」的开关，跟设置页同一个值，点了不当场开小窗"""
+        parts = FEED.split('DYConceptMoreItem(id: "douyin.quick.pip"')[1:]
+        self.assertEqual(len(parts), 3)
+        for x in parts:
+            self.assertRegex(x[:220], r"isOn: (conceptAutoPiP|autoPiP), closes: false\) \{ \1\.toggle\(\) \}")
+        self.assertEqual(FEED.count("@AppStorage(DYAutoPiP.storageKey)"), 3)
+        self.assertIn("@AppStorage(DYAutoPiP.storageKey)", read("DYSettingsScreen.swift"))
+        self.assertNotIn("DYAutoPiP.storageKey", MENU, "别再加一个重复的开关")
 
 
 if __name__ == "__main__":
