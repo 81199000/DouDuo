@@ -851,6 +851,7 @@ struct PlayerPage: View {
             releaseTouchpad()
             DDScreenAwake.set(playbackID, awake: false)
             DYPlaybackVisibility.shared.report(playbackID, active: false, userPaused: false)
+            bindPiPControl(false)
             if playbackIsActive { DYLiveModel.log("DDB13 disappear \(id.suffix(6)) at=\(String(format: "%.2f", DDNowPlaying.time))") }
             DDNowPlaying.release(playbackID, whilePlaying: playbackIsActive)
             playbackIsActive = false
@@ -876,7 +877,9 @@ struct PlayerPage: View {
         }
         // 播放器一被系统停住就立刻接上（不等上面的定时检查，定时检查最多晚 0.4 秒，肉眼能看到一顿）
         .onReceive(NotificationCenter.default.publisher(for: AVPlayer.rateDidChangeNotification)) { note in
-            guard let p = player, (note.object as AnyObject?) === p, p.rate == 0 else { return }
+            guard let p = player, (note.object as AnyObject?) === p else { return }
+            if pictureInPicture.active { syncWithPiPWindow(p) }
+            guard p.rate == 0 else { return }
             let reason = note.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
             guard reason == .audioSessionInterrupted || DDAudioSessionGate.recentlyLost else { return }
             resumeIfStolen(reason: reason?.rawValue ?? "-")
@@ -943,6 +946,7 @@ struct PlayerPage: View {
         }
         .onChange(of: isActive, initial: true) { _, active in
             DYPlaybackVisibility.shared.report(playbackID, active: active, userPaused: userPaused)
+            bindPiPControl(active)
             syncScreenAwake()
         }
         .onChange(of: seeking) { _, _ in pushRailProgress() }
@@ -2110,6 +2114,7 @@ struct PlayerPage: View {
             seamAudio.returnToNativeAudio(reason: "pip-exit")
             return
         }
+        if DDPlayback.shared.coverHold { pictureInPicture.endManual() }   // 打开设置 / 信息等页面：这条要停，小窗一起收
         if !behindOfflineLibrary && DDPlayback.bgPlay { return }
         pauseInlineForBackground()
     }
@@ -2408,7 +2413,8 @@ struct PlayerPage: View {
                 // 小窗开着 → 列表不动，同一个播放器换片放下一条（跳过直播间 / 图文），小窗画面跟着走；
                 // 小窗没开 → 照常切下一条；自动连播关 → 本条循环（下面 else）
                 if pageLife.onEnded != nil, let hooks = pipChainHooks,
-                   DYAutoPiP.chainsInPiP(autoNext: true, pictureInPictureWindowOpen: pictureInPicture.windowOpen) {
+                   DYAutoPiP.chainsInPiP(autoNext: true, pictureInPictureWindowOpen: pictureInPicture.windowOpen
+                                             && UIApplication.shared.applicationState != .active) {
                     // 借出去之后这个播放器放的是别的视频：先摘掉本页的进度 / 播完监听，免得把别人的进度记到本条
                     if let t = timeToken { p.removeTimeObserver(t); timeToken = nil }
                     if let o = endObserver { NotificationCenter.default.removeObserver(o); endObserver = nil }
@@ -2509,6 +2515,56 @@ struct PlayerPage: View {
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(playRate) : 0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
         ]
+    }
+
+    /// 「更多」里的画中画只作用于正在看的这一页；滑走时收掉手动开的小窗
+    private func bindPiPControl(_ active: Bool) {
+        if active {
+            DYPiPControl.shared.bind(playbackID) { togglePictureInPicture() }
+        } else {
+            DYPiPControl.shared.unbind(playbackID)
+            pictureInPicture.endManual()
+        }
+    }
+
+    private func togglePictureInPicture() {
+        if pictureInPicture.windowOpen { pictureInPicture.stopWindow(); return }
+        guard pictureInPicture.supported else {
+            DYActionHUD.show("这台设备不支持画中画", icon: "pip.exit"); return
+        }
+        guard vlc == nil else {
+            DYActionHUD.show("这条视频不支持画中画", icon: "pip.exit"); return
+        }
+        guard canControlPlayback, let p = player, p.currentItem?.status == .readyToPlay else {
+            DYActionHUD.show("视频还没加载好，稍后再试", icon: "pip.exit"); return
+        }
+        seamAudio.returnToNativeAudio(reason: "pip-manual")   // 小窗只认原生声音
+        if !isPlaying { togglePlay() }
+        DYLiveModel.log("DDPIP manual start \(id.suffix(6))")
+        pictureInPicture.startManually(onStop: { resumeAfterPiPWindow() }, onFail: {
+            DYLiveModel.log("DDPIP manual failed \(id.suffix(6))")
+            DYActionHUD.show("画中画没打开，请再试一次", icon: "pip.exit")
+        })
+    }
+
+    /// 在 App 里关掉小窗：系统会顺手暂停播放器，原来在放就接着放
+    private func resumeAfterPiPWindow() {
+        guard canControlPlayback, vlc == nil, let p = player, isPlaying, !userPaused, p.rate == 0 else { return }
+        seamAudio.play(rate: playRate, muted: outMuted)
+    }
+
+    /// 人在 App 里、用小窗上的键暂停 / 播放：页面状态跟上。等一下再看，跳转和循环时速率会短暂归零
+    private func syncWithPiPWindow(_ p: AVPlayer) {
+        guard UIApplication.shared.applicationState == .active else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard player === p, pictureInPicture.active, canControlPlayback, !seeking,
+                  UIApplication.shared.applicationState == .active else { return }
+            let playing = p.timeControlStatus != .paused
+            guard playing != isPlaying, playing || !isParkedAtEnd(p) else { return }
+            isPlaying = playing
+            userPaused = !playing
+            if playing { seamAudio.play(rate: playRate, muted: outMuted) } else { seamAudio.pause() }
+        }
     }
 
     private func togglePlay() {

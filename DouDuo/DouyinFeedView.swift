@@ -3007,6 +3007,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                               isOn: conceptBgPlay, closes: false) { conceptBgPlay.toggle() },
             DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
                               isOn: conceptAutoNext, closes: false) { conceptAutoNext.toggle() },
+            DYPiPControl.shared.moreItem,
             {
                 let o = DYOrientationLock(rawValue: conceptOrientation) ?? .auto
                 return DYConceptMoreItem(id: DYOrientationLock.moreIdentifier, title: o.shortTitle, icon: o.icon,
@@ -3081,7 +3082,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
         // 默认 / 简洁 / 极简：全屏（铺满）键收进「更多」，更多弹概念同款对话框
         DYRailColumn(slots: liveChannelSlots.filter { $0.id != "douyin.live.rail.fill" },
                      tint: theme.media.onMedia.color(for: scheme), moreID: "douyin.live.rail.more") {
-            [
+            DYMoreMenu.arrange([
                 DYConceptMoreItem(id: "douyin.live.more.search", title: "搜索", icon: "magnifyingglass") { openSearch() },
                 DYConceptMoreItem(id: "douyin.live.more.fill", title: "铺满", icon: "rectangle.expand.vertical",
                                   isOn: live.fillScreen, closes: false) {
@@ -3092,7 +3093,7 @@ struct DYUpstreamFeedScreen: DYRecommendFeedHost {
                                   isOn: live.muted, closes: false) { live.muted.toggle() },
                 DYConceptMoreItem(id: "douyin.live.more.retry", title: "重新连接", icon: "arrow.clockwise") { live.retry() },
                 DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape") { showSettings = true },
-            ]
+            ], addsExtras: false)
         }
     }
 
@@ -4571,6 +4572,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
                               isOn: bgPlay, closes: false) { bgPlay.toggle() },
             DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
                               isOn: autoNext, closes: false) { autoNext.toggle() },
+            DYPiPControl.shared.moreItem,
             {
                 let o = DYOrientationLock(rawValue: orientationLock) ?? .auto
                 return DYConceptMoreItem(id: DYOrientationLock.moreIdentifier, title: o.shortTitle, icon: o.icon,
@@ -4581,7 +4583,7 @@ struct DYClassicFeedScreen: DYRecommendFeedHost {
         if DYTVKnown.shared.on, let i = out.firstIndex(where: { $0.id == "douyin.plaza" }) {
             out.insert(DYConceptMoreItem(id: "douyin.tvnow", title: "电视", icon: "tv") { NotificationCenter.default.post(name: .dyOpenTVNow, object: nil) }, at: i)
         }
-        return out
+        return DYMoreMenu.arrange(out)
     }
 
 }
@@ -5166,6 +5168,7 @@ struct DYUpstreamVideoPage: View {
             DYConceptMoreItem(id: "douyin.quick.autonext", title: "连播", icon: "play.square.stack",
                               isOn: autoNext, closes: false) { autoNext.toggle() },
         ]
+        if item.images.isEmpty { out.append(DYPiPControl.shared.moreItem) }
         let o = DYOrientationLock(rawValue: orientationLock) ?? .auto
         out.append(DYConceptMoreItem(id: DYOrientationLock.moreIdentifier, title: o.shortTitle, icon: o.icon,
                                      isOn: o != .auto, closes: false) { DYOrientationLock.set(o.next) })
@@ -5187,7 +5190,7 @@ struct DYUpstreamVideoPage: View {
         if let openSettings, offlinePlayback?.inLibrary != true {
             out.append(DYConceptMoreItem(id: "douyin.settings", title: "设置", icon: "gearshape", action: openSettings))
         }
-        return out
+        return DYMoreMenu.arrange(out)
     }
 
     /// 倍速：点一下换一档（1 → 1.25 → 1.5 → 2 → 0.75 → 1），弹提示
