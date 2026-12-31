@@ -78,6 +78,7 @@ targets:
       - path: DouDuo/DYVideoFit.swift
       - path: DouDuo/DYShareLinkParse.swift
       - path: DouDuo/DYKeyStateProbe.swift
+      - path: DouDuo/DYMention.swift
       - path: DouDuoTests
     settings:
       base:
